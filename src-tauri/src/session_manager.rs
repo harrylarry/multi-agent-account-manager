@@ -4969,64 +4969,7 @@ impl SessionManager {
       return (false, None);
     };
 
-    let mut changed = false;
-    let mut alias_updated = None;
-
-    if target.auth_state != AuthState::Authenticated {
-      target.auth_state = AuthState::Authenticated;
-      changed = true;
-    }
-
-    if target.auto_alias {
-      if let Some(raw_id) = identity_opt {
-        let cleaned = raw_id.trim();
-        if !cleaned.is_empty() && cleaned.len() <= 80 {
-          target.alias = cleaned.to_string();
-          target.auto_alias = false;
-          alias_updated = Some(cleaned.to_string());
-          changed = true;
-        }
-      }
-    }
-
-    if let Some(av) = avatar_opt {
-      if av.starts_with("data:image/") && av.len() < 80_000 && target.avatar_url.as_ref() != Some(&av) {
-        target.avatar_url = Some(av);
-        changed = true;
-      }
-    }
-
-    // WebView metadata lacks the native quota window and reset time. Keep
-    // quota fields from the same source, including while a native sample is stale.
-    if target.has_native_quota() {
-      return (changed, alias_updated);
-    }
-
-    if let Some(detail) = quota_detail_opt {
-      if target.quota_detail.as_ref() != Some(&detail) {
-        target.quota_detail = Some(detail);
-        changed = true;
-      }
-    }
-
-    if let Some(qt) = quota_text_opt {
-      let cleaned_qt = qt.trim();
-      if !cleaned_qt.is_empty() && cleaned_qt.len() <= 60 {
-        let is_placeholder = cleaned_qt == "额度充足" || cleaned_qt == "正在同步额度…";
-        let should_overwrite = match (&target.quota_text, is_placeholder) {
-          (Some(existing), true) if existing != "额度充足" && existing != "正在同步额度…" => false,
-          (Some(existing), _) if existing == cleaned_qt && target.quota_percent == quota_pct_opt => false,
-          _ => true,
-        };
-        if should_overwrite {
-          target.quota_text = Some(cleaned_qt.to_string());
-          target.quota_percent = quota_pct_opt;
-          changed = true;
-        }
-      }
-    }
-
-    (changed, alias_updated)
+    target.apply_detected_metadata(identity_opt, avatar_opt, quota_text_opt, quota_pct_opt, quota_detail_opt)
   }
 
   #[allow(clippy::too_many_arguments)]

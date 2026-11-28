@@ -11,6 +11,7 @@ const bridge = (window as Window & {
 
 export const isSwiftHost = bridge !== undefined;
 let navigation: ((payload: unknown) => void) | undefined;
+const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
 class SwiftNavigationChannel<T> {
   constructor(callback?: (payload: T) => void) { navigation = payload => callback?.(payload as T); }
@@ -24,6 +25,11 @@ if (bridge) {
   Object.defineProperty(window, "diehaoManagerNavigation", {
     value: (payload: unknown) => navigation?.(payload),
   });
+  Object.defineProperty(window, "diehaoManagerEvent", {
+    value: (name: string, payload: unknown) => {
+      for (const listener of listeners.get(name) ?? []) listener(payload);
+    },
+  });
 }
 
 export async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -33,7 +39,13 @@ export async function invoke<T>(command: string, args: Record<string, unknown> =
 }
 
 export async function listen<T>(event: string, callback: EventCallback<T>): Promise<() => void> {
-  // This slice exposes only request/reply and the navigation event channel.
-  if (bridge) return () => {};
-  return tauriListen(event, callback);
+  if (!bridge) return tauriListen(event, callback);
+  const handlers = listeners.get(event) ?? new Set<(payload: unknown) => void>();
+  const listener = (payload: unknown) => callback({ event, id: 0, payload: payload as T });
+  handlers.add(listener);
+  listeners.set(event, handlers);
+  return () => {
+    handlers.delete(listener);
+    if (!handlers.size) listeners.delete(event);
+  };
 }

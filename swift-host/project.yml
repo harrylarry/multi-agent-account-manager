@@ -12,19 +12,32 @@ targets:
     sources:
       - App.swift
       - ManagerSnapshot.swift
+      - ManagerSessions.swift
       - ../src-tauri/plugins/account-session/ios/Sources/ManagerGlassNavigation.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/AccountSessionCoordinator.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/AccountProxy.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/RecentAccountPages.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/TaskWatcher.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/AccountTimeZone.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/MuseAvatarVideo.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/Scripts.swift
       - path: Assets
         type: folder
         buildPhase: resources
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager.migration-preview
-      SWIFT_OBJC_BRIDGING_HEADER: ManagerBridge.h
-      OTHER_LDFLAGS: "$(inherited) $(DIEHAO_MANAGER_LIB)"
-      GENERATE_INFOPLIST_FILE: YES
-      INFOPLIST_KEY_CFBundleDisplayName: 叠号迁移预览
-      INFOPLIST_KEY_UILaunchScreen_Generation: YES
-      MARKETING_VERSION: "0.1.26"
-      CURRENT_PROJECT_VERSION: "1"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager.migration-preview
+        SWIFT_OBJC_BRIDGING_HEADER: ManagerBridge.h
+        OTHER_LDFLAGS: "$(inherited) $(DIEHAO_MANAGER_LIB)"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 叠号迁移预览
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        MARKETING_VERSION: "0.1.26"
+        CURRENT_PROJECT_VERSION: "1"
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG DIEHAO_SESSION_TESTS"
   DiehaoManagerTests:
     type: bundle.ui-testing
     platform: iOS

@@ -318,7 +318,7 @@ class AccountSessionPlugin: Plugin {
 
   @objc public func subscribeEvents(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SubscribeEventsArgs.self)
-    AccountSessionCoordinator.shared.setEventChannel(args.channel)
+    AccountSessionCoordinator.shared.setEventChannel { event in args.channel.send(event) }
     invoke.resolve()
   }
 

@@ -453,6 +453,55 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     egressBlockLabel?.isHidden = true
   }
 
+  #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+  var useSessionFixture = false
+  private var fixtureControls: UIView?
+
+  private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL) {
+    guard let host = entry.host else { return }
+    let store = webView.configuration.websiteDataStore.httpCookieStore
+    let label = UILabel()
+    label.accessibilityIdentifier = "session.fixture.state"
+    label.text = "正在读取测试登录态"
+    let signIn = UIButton(type: .system)
+    signIn.setTitle("模拟网页登录", for: .normal)
+    signIn.accessibilityIdentifier = "session.fixture.login"
+    let controls = UIStackView(arrangedSubviews: [label, signIn])
+    controls.axis = .vertical
+    controls.spacing = 12
+    controls.translatesAutoresizingMaskIntoConstraints = false
+    mainWebContainer.addSubview(controls)
+    NSLayoutConstraint.activate([
+      controls.centerXAnchor.constraint(equalTo: mainWebContainer.centerXAnchor),
+      controls.centerYAnchor.constraint(equalTo: mainWebContainer.centerYAnchor),
+    ])
+    fixtureControls = controls
+    let refresh = { [weak self] in
+      store.getAllCookies { cookies in
+        DispatchQueue.main.async {
+          guard let self, self.ownsMainView(webView, spec: spec) else { return }
+          let marker = cookies.first(where: { $0.name == "diehao_fixture_session" && $0.domain == host })
+          label.text = marker?.value == spec.uuid ? "已保留本账号登录态" :
+            (marker == nil ? "当前账号未登录" : "检测到其他账号登录态")
+          if marker?.value == spec.uuid {
+            AccountSessionCoordinator.shared.emitIdentityDetected(
+              spec: spec, identity: "", avatarUrl: nil, quotaText: nil, quotaPercent: nil, quotaDetailJson: nil)
+          }
+        }
+      }
+    }
+    signIn.addAction(UIAction { _ in
+      guard let cookie = HTTPCookie(properties: [
+        .name: "diehao_fixture_session", .value: spec.uuid, .domain: host, .path: "/",
+        .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 3600),
+      ]) else { return }
+      store.setCookie(cookie, completionHandler: refresh)
+    }, for: .touchUpInside)
+    AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+    refresh()
+  }
+  #endif
+
   func bindSessionSpec(_ spec: IosAccountSessionSpec) {
     // The plugin binds a fresh controller before presenting it; force the
     // view to load so the outlets below are initialized.
@@ -594,6 +643,12 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       }
       var request = URLRequest(url: entryURL)
       if let language = spec.language { request.setValue(language, forHTTPHeaderField: "Accept-Language") }
+      #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+      if useSessionFixture {
+        showSessionFixture(webView, spec: spec, entry: entryURL)
+        return
+      }
+      #endif
       webView.load(request)
     }
   }
@@ -618,6 +673,12 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     if view.window != nil {
       startIdentityProbeLoop(spec: spec)
     }
+  }
+
+  func updateCommittedTitle(switchSeq: Int64, viewInstanceId: Int64, title: String) {
+    guard mainInputEnabled, currentSpec?.switchSeq == switchSeq,
+          currentSpec?.viewInstanceId == viewInstanceId else { return }
+    headerTitleLabel.text = title
   }
 
   // MARK: - WKNavigationDelegate
@@ -1305,6 +1366,10 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   }
 
   private func releaseSessionViews(keepPage: Bool = false) {
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    fixtureControls?.removeFromSuperview()
+    fixtureControls = nil
+    #endif
     let spec = currentSpec
     let view = mainWebView
     let retain = keepPage && mainInputEnabled && popupWebView == nil

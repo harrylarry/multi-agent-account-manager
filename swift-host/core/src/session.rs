@@ -1,0 +1,127 @@
+use crate::{load_store, manager_payload, providers, storage};
+use muse_native_client::proxy::ProxyConfig;
+use providers::{classify_top_level_url, get_provider, NavigationDecision, ProviderId};
+use serde_json::{json, Value};
+use std::{fs, path::Path};
+use storage::{AccountKey, AccountRecord, AccountsStoreFile, AuthState};
+use url::Url;
+use uuid::Uuid;
+
+fn checked_account(store: &AccountsStoreFile, request: &Value) -> Result<usize, String> {
+    let provider = request["providerId"].as_str().and_then(ProviderId::parse).ok_or("服务标识无效。")?;
+    let uuid = request["uuid"].as_str().and_then(storage::normalize_uuid).ok_or("账号 UUID 无效。")?;
+    if store.pending_cleanup.iter().any(|key| key.uuid == uuid) {
+        return Err("此账号资料正在清理。".into());
+    }
+    store.accounts.iter().position(|account| account.uuid == uuid && account.provider_id == provider)
+        .ok_or_else(|| "未找到该服务下的账号。".into())
+}
+
+fn session_spec(account: &AccountRecord) -> Result<Value, String> {
+    let provider = get_provider(account.provider_id);
+    let proxy = match account.proxy.as_ref().filter(|proxy| proxy.enabled) {
+        Some(setting) => {
+            let invalid = |_| "账号代理配置无效，已阻止打开会话。".to_string();
+            setting.validate().map_err(invalid)?;
+            let endpoint = ProxyConfig::parse_endpoint(&setting.uri)
+                .map_err(|_| "账号代理端点无效，已阻止打开会话。")?;
+            json!({
+                "scheme": endpoint.scheme.to_string(), "host": endpoint.host, "port": endpoint.port,
+                "username": endpoint.username.or_else(|| setting.effective_username()), "enabled": true
+            })
+        }
+        None => Value::Null,
+    };
+    Ok(json!({
+        "providerId": account.provider_id, "providerName": provider.info.short_name,
+        "uuid": account.uuid, "alias": account.alias, "autoAlias": account.auto_alias,
+        "timezone": account.timezone, "language": account.language,
+        "entryUrl": provider.info.entry_url, "allowedHosts": provider.allowed_hosts, "proxy": proxy,
+    }))
+}
+
+pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
+    let mut store = load_store(path).map_err(|_| "无法读取原版账号资料。")?;
+    if !storage::detect_conflicts(&store.accounts).is_empty() {
+        return Err("请先处理账号 UUID 归属冲突。".into());
+    }
+    match request["kind"].as_str() {
+        Some("add") => {
+            let provider_id = request["providerId"].as_str().and_then(ProviderId::parse).ok_or("服务标识无效。")?;
+            let alias = request["alias"].as_str().unwrap_or_default().trim();
+            let timezone = storage::normalize_account_timezone(request["timezone"].as_str().unwrap_or_default())?;
+            let language = storage::normalize_account_language(request["language"].as_str().unwrap_or_default())?;
+            let uuid = loop {
+                let candidate = Uuid::new_v4().to_string();
+                if !store.accounts.iter().any(|a| a.uuid == candidate) && !store.pending_cleanup.iter().any(|a| a.uuid == candidate) {
+                    break candidate;
+                }
+            };
+            let account = AccountRecord {
+                provider_id, uuid, timezone, language,
+                alias: if alias.is_empty() { "待登录账号".into() } else { alias.into() },
+                auto_alias: alias.is_empty(), created_at_ms: storage::now_ms(),
+                auth_state: AuthState::LoggedOut, group: None, last_muse_thread: None,
+                fingerprint_settings: Default::default(), fingerprint_history: Vec::new(),
+                avatar_url: None, quota_text: None, quota_percent: None, quota_detail: None, quota_observation: None,
+                has_unread_reply: false, muse_unread_counts: Default::default(), muse_unread_status: None,
+                last_task_reply_at_ms: None, task_notifications: false, task_notice_keys: Vec::new(),
+                pending_approval_count: None, proxy: None,
+            };
+            let spec = session_spec(&account)?;
+            store.accounts.push(account);
+            write_store(path, &store)?;
+            Ok(json!({ "spec": spec, "snapshot": manager_payload(store)? }))
+        }
+        Some("open") => session_spec(&store.accounts[checked_account(&store, &request)?]),
+        Some("commit" | "identityDetected" | "sessionLoggedOut") => {
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let changed = match request["kind"].as_str() {
+                Some("commit") => {
+                    let url = request["url"].as_str().and_then(|raw| Url::parse(raw).ok()).ok_or("会话地址无效。")?;
+                    if classify_top_level_url(account.provider_id, &url, false) != NavigationDecision::AllowHttps {
+                        return Err("顶层页面来源核验未通过。".into());
+                    }
+                    let key = AccountKey { provider_id: account.provider_id, uuid: account.uuid.clone() };
+                    let thread = if account.provider_id == ProviderId::Muse && matches!(url.host_str(), Some("muse.ai" | "www.muse.ai")) {
+                        url.path().trim_end_matches('/').strip_prefix("/thread/").and_then(|id| Uuid::parse_str(id).ok())
+                    } else { None };
+                    let changed = store.last_committed.as_ref() != Some(&key) || account.has_unread_reply
+                        || thread.is_some_and(|id| account.last_muse_thread != Some(id));
+                    if let Some(thread) = thread { account.last_muse_thread = Some(thread); }
+                    account.has_unread_reply = false;
+                    store.last_committed = Some(key);
+                    changed
+                }
+                Some("identityDetected") => {
+                    let string = |key: &str| request[key].as_str().map(str::to_owned);
+                    account.apply_detected_metadata(
+                        string("identity"), string("avatarUrl"), string("quotaText"),
+                        request["quotaPercent"].as_u64().and_then(|n| u8::try_from(n).ok()).filter(|n| *n <= 100),
+                        request["quotaDetailJson"].as_str().and_then(|raw| serde_json::from_str(raw).ok()),
+                    ).0
+                }
+                _ => {
+                    let changed = account.auth_state != AuthState::LoggedOut || account.quota_detail.is_some()
+                        || account.quota_text.is_some() || account.quota_percent.is_some() || account.quota_observation.is_some();
+                    account.auth_state = AuthState::LoggedOut;
+                    account.quota_detail = None;
+                    account.quota_text = None;
+                    account.quota_observation = None;
+                    account.quota_percent = None;
+                    changed
+                }
+            };
+            if changed { write_store(path, &store)?; }
+            manager_payload(store)
+        }
+        _ => Err("会话操作无效。".into()),
+    }
+}
+
+fn write_store(path: &Path, store: &AccountsStoreFile) -> Result<(), String> {
+    let directory = path.parent().ok_or("无法定位账号资料目录。")?;
+    fs::create_dir_all(directory).map_err(|_| "无法打开账号资料目录。")?;
+    storage::save_store_atomic(path, store).map_err(|_| "无法保存账号资料。".into())
+}

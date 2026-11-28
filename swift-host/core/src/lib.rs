@@ -1,10 +1,12 @@
-//! Read-only adapter to the original account store. Tauri's migration writer is not called.
+//! Adapter to the original account store and iPhone session contract.
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/providers.rs"]
 mod providers;
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/storage.rs"]
 mod storage;
+mod session;
+pub use session::session_command;
 
 use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
@@ -14,11 +16,24 @@ use std::path::Path;
 use std::ptr;
 
 pub fn read_manager(path: &Path) -> Result<Value, String> {
-    let (store, _) = match fs::read(path) {
-        Ok(bytes) => storage::migrate_from_value(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)?,
-        Err(error) if error.kind() == ErrorKind::NotFound => (storage::AccountsStoreFile::default(), false),
-        Err(error) => return Err(error.to_string()),
-    };
+    manager_payload(load_store(path)?)
+}
+
+fn load_store(path: &Path) -> Result<storage::AccountsStoreFile, String> {
+    match fs::read(path) {
+        Ok(bytes) => {
+            let raw: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            if raw["version"].as_u64().is_some_and(|version| version > u64::from(storage::STORE_VERSION)) {
+                return Err("账号资料需要较新版本的叠号。".into());
+            }
+            Ok(storage::migrate_from_value(raw)?.0)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(storage::AccountsStoreFile::default()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn manager_payload(store: storage::AccountsStoreFile) -> Result<Value, String> {
     let conflicts = storage::detect_conflicts(&store.accounts);
     let last_committed = store.last_committed.filter(|_| conflicts.is_empty());
     let selected_provider = last_committed.as_ref().map(|key| key.provider_id).unwrap_or(providers::ProviderId::Muse);
@@ -67,4 +82,23 @@ pub unsafe extern "C" fn diehao_manager_snapshot_free(bytes: *mut c_char) {
     if !bytes.is_null() {
         drop(CString::from_raw(bytes));
     }
+}
+
+/// # Safety
+/// Both pointers must be valid NUL-terminated strings for this call.
+#[no_mangle]
+pub unsafe extern "C" fn diehao_manager_session(path: *const c_char, request: *const c_char) -> *mut c_char {
+    if path.is_null() || request.is_null() {
+        return ptr::null_mut();
+    }
+    let response = (|| {
+        let path = CStr::from_ptr(path).to_str().map_err(|_| "账号资料路径无效。")?;
+        let input = serde_json::from_slice(CStr::from_ptr(request).to_bytes()).map_err(|_| "会话请求无效。")?;
+        session_command(Path::new(path), input)
+    })();
+    let json = match response {
+        Ok(value) => json!({ "value": value }),
+        Err(error) => json!({ "error": error }),
+    };
+    CString::new(json.to_string()).map(CString::into_raw).unwrap_or(ptr::null_mut())
 }

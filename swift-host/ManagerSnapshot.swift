@@ -16,6 +16,21 @@ struct ManagerSnapshot {
     mutating func selectProvider(_ id: String) { payload["selectedProviderId"] = id }
     mutating func setModalActive(_ active: Bool) { payload["modalActive"] = active }
 
+    mutating func restoreTransientState(from previous: Self) {
+        for key in ["selectedProviderId", "modalActive", "activeAccount", "switchingAccount", "notice"] {
+            payload[key] = previous.payload[key]
+        }
+    }
+
+    mutating func setSession(_ spec: IosAccountSessionSpec?, committed: Bool = false, notice: String? = nil) {
+        let key: [String: String]? = spec.map { ["providerId": $0.providerId, "uuid": $0.uuid] }
+        payload["activeAccount"] = committed ? key as Any? ?? NSNull() : NSNull()
+        payload["switchingAccount"] = committed ? NSNull() : key as Any? ?? NSNull()
+        payload["notice"] = notice as Any? ?? NSNull()
+    }
+
+    init(payload: [String: Any]) { self.payload = payload }
+
     static func load(from file: URL) throws -> Self {
         guard let bytes = file.path.withCString({ diehao_manager_snapshot($0) }) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -27,4 +42,24 @@ struct ManagerSnapshot {
         }
         return Self(payload: payload)
     }
+
+    static func session(_ request: [String: Any], file: URL) throws -> [String: Any] {
+        let input = try JSONSerialization.data(withJSONObject: request)
+        let json = String(decoding: input, as: UTF8.self)
+        guard let bytes = file.path.withCString({ path in
+            json.withCString { diehao_manager_session(path, $0) }
+        }) else { throw SessionError(message: "原版会话服务暂不可用。") }
+        defer { diehao_manager_snapshot_free(bytes) }
+        let response = try JSONSerialization.jsonObject(with: Data(String(cString: bytes).utf8)) as? [String: Any]
+        if let error = response?["error"] as? String { throw SessionError(message: error) }
+        guard let value = response?["value"] as? [String: Any] else {
+            throw SessionError(message: "无法读取原版会话响应。")
+        }
+        return value
+    }
+}
+
+struct SessionError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }

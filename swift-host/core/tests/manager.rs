@@ -1,7 +1,35 @@
-use diehao_manager_core::read_manager;
+use diehao_manager_core::{read_manager, session_command};
 use serde_json::json;
 use std::fs;
 use uuid::Uuid;
+
+#[test]
+fn switches_original_uuids_and_keeps_authentication_scoped() {
+    let directory = std::env::temp_dir().join(format!("diehao-switch-{}", Uuid::new_v4()));
+    let file = directory.join("accounts.json");
+    let m = session_command(&file, json!({"kind":"add", "providerId":"muse", "alias":"Muse A"})).unwrap();
+    let h = session_command(&file, json!({"kind":"add", "providerId":"hark", "alias":"Hark A"})).unwrap();
+    let m_id = m["spec"]["uuid"].as_str().unwrap();
+    let h_id = h["spec"]["uuid"].as_str().unwrap();
+    assert_ne!(m_id, h_id);
+    assert_eq!(m["spec"]["entryUrl"], "https://muse.ai/");
+    assert_eq!(h["spec"]["entryUrl"], "https://app.hark.com/");
+    assert!(session_command(&file, json!({"kind":"open", "providerId":"hark", "uuid":m_id})).is_err());
+    let before = fs::read(&file).unwrap();
+    assert!(session_command(&file, json!({"kind":"commit", "providerId":"muse", "uuid":m_id, "url":"https://app.hark.com/"})).is_err());
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let command = |kind, provider, uuid, url| session_command(&file, json!({"kind":kind, "providerId":provider, "uuid":uuid, "url":url})).unwrap();
+    command("commit", "muse", m_id, "https://muse.ai/");
+    command("identityDetected", "muse", m_id, "");
+    command("commit", "hark", h_id, "https://app.hark.com/");
+    command("commit", "muse", m_id, "https://muse.ai/");
+    let reopened = read_manager(&file).unwrap();
+    assert_eq!(reopened["lastCommitted"]["uuid"], m_id);
+    assert_eq!(reopened["accounts"][0]["authState"], "authenticated");
+    assert_eq!(reopened["accounts"][1]["authState"], "logged_out");
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(directory).unwrap();
+}
 
 #[test]
 fn reads_original_account_metadata_without_writes_or_proxy_credentials() {

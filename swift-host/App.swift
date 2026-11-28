@@ -21,6 +21,17 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     private var webView: WKWebView?
     private var snapshot: ManagerSnapshot?
     private lazy var bridge = ManagerMessageHandler(controller: self)
+    private lazy var sessions = ManagerSessions(presenter: self, accountFile: accountFile) { [weak self] payload, spec, committed, notice in
+        self?.applySession(payload, spec: spec, committed: committed, notice: notice)
+    }
+    private var accountFile: URL {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture = ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"], let id = UUID(uuidString: fixture) {
+            return URL.applicationSupportDirectory.appending(path: "ManagerTests/\(id.uuidString)/accounts.json")
+        }
+        #endif
+        return ManagerSnapshot.accountFile
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -29,7 +40,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             return
         }
         do {
-            snapshot = try ManagerSnapshot.load(from: ManagerSnapshot.accountFile)
+            snapshot = try ManagerSnapshot.load(from: accountFile)
         } catch {
             showError("无法读取原版账号资料。资料未修改。")
             return
@@ -66,6 +77,18 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         label.numberOfLines = 0
         view.backgroundColor = .systemBackground
         pin(label)
+    }
+
+    private func applySession(_ payload: [String: Any]?, spec: IosAccountSessionSpec?, committed: Bool, notice: String?) {
+        guard let previous = snapshot else { return }
+        var current = payload.map(ManagerSnapshot.init(payload:)) ?? previous
+        current.restoreTransientState(from: previous)
+        if let spec { current.selectProvider(spec.providerId) }
+        current.setSession(spec, committed: committed, notice: notice)
+        snapshot = current
+        guard payload != nil || spec == nil else { return }
+        webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.('manager-state-changed', snapshot)",
+                                     arguments: ["snapshot": current.payload], in: nil, in: .page, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -137,6 +160,26 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             snapshot.setModalActive(active)
         case "get_manager_state":
             break
+        case "switch_account", "add_account":
+            do {
+                if command == "switch_account" {
+                    guard let provider = args["providerId"] as? String, let id = args["uuid"] as? String else {
+                        throw SessionError(message: "账号或服务标识无效。")
+                    }
+                    try sessions.open(provider: provider, id: id)
+                } else {
+                    let result = try sessions.add(args)
+                    if let current = self.snapshot {
+                        var added = ManagerSnapshot(payload: result)
+                        added.restoreTransientState(from: current)
+                        self.snapshot = added
+                    }
+                }
+                reply(self.snapshot?.payload, nil)
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+            return
         default:
             reply(nil, "这个入口的原版服务尚未接入 Swift 宿主。")
             return
