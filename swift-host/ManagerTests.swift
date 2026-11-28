@@ -8,18 +8,18 @@ final class ManagerTests: XCTestCase {
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
         app.launch()
 
-        add("Muse A", provider: "Muse", in: app)
+        open("Muse A", in: app)
         assertFixtureState("当前账号未登录", in: app)
         app.buttons["session.fixture.login"].tap()
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
 
-        add("Muse B", provider: "Muse", in: app)
+        open("Muse B", in: app)
         assertFixtureState("当前账号未登录", in: app)
         returnToManager(app)
 
         select("Hark", whileShowing: "Muse", in: app)
-        add("Hark A", provider: "Hark", in: app)
+        open("Hark A", in: app)
         assertFixtureState("当前账号未登录", in: app)
         app.buttons["session.fixture.login"].tap()
         assertFixtureState("已保留本账号登录态", in: app)
@@ -42,23 +42,6 @@ final class ManagerTests: XCTestCase {
         select("Muse", whileShowing: "Hark", in: app)
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)
-    }
-
-    @MainActor
-    private func add(_ alias: String, provider: String, in app: XCUIApplication) {
-        let picker = app.buttons["当前服务，\(provider)"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 20), app.debugDescription)
-        picker.tap()
-        app.buttons["新增账号"].firstMatch.tap()
-        let name = app.webViews.textFields.firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 10), app.debugDescription)
-        name.tap()
-        name.typeText(alias)
-        let create = app.webViews.buttons["创建并打开"].firstMatch
-        if !create.isHittable { app.webViews.firstMatch.swipeUp() }
-        if !create.isHittable { app.webViews.firstMatch.swipeUp() }
-        XCTAssertTrue(create.isHittable, app.debugDescription)
-        create.tap()
     }
 
     @MainActor

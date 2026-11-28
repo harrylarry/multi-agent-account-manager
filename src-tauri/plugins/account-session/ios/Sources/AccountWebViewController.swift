@@ -480,7 +480,9 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       store.getAllCookies { cookies in
         DispatchQueue.main.async {
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
-          let marker = cookies.first(where: { $0.name == "diehao_fixture_session" && $0.domain == host })
+          let marker = cookies.first {
+            $0.name == "diehao_fixture_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
+          }
           label.text = marker?.value == spec.uuid ? "已保留本账号登录态" :
             (marker == nil ? "当前账号未登录" : "检测到其他账号登录态")
           if marker?.value == spec.uuid {

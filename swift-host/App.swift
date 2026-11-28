@@ -40,6 +40,14 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             return
         }
         do {
+            #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+            if ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
+               !FileManager.default.fileExists(atPath: accountFile.path) {
+                for (provider, alias) in [("muse", "Muse A"), ("muse", "Muse B"), ("hark", "Hark A")] {
+                    _ = try ManagerSnapshot.session(["kind": "add", "providerId": provider, "alias": alias], file: accountFile)
+                }
+            }
+            #endif
             snapshot = try ManagerSnapshot.load(from: accountFile)
         } catch {
             showError("无法读取原版账号资料。资料未修改。")

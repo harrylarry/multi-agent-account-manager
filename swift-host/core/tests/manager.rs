@@ -59,6 +59,9 @@ fn reads_original_account_metadata_without_writes_or_proxy_credentials() {
     assert_eq!(account["proxy"], json!({ "enabled": true, "poolEntryId": null }));
     assert_eq!(result["selectedProviderId"], "hark");
     assert_eq!(result["accountGroups"]["hark"], json!(["原分组", "测试组"]));
+    let spec = session_command(&file, json!({"kind":"open", "providerId":"hark", "uuid":account_id})).unwrap();
+    assert_eq!(spec["uuid"], account_id);
+    assert_eq!(spec["proxy"]["scheme"], "socks5");
     assert_eq!(fs::read_to_string(&file).unwrap(), original);
     fs::write(&file, "broken").unwrap();
     assert!(read_manager(&file).is_err());
