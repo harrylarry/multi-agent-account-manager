@@ -182,9 +182,10 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
                     ).0
                 }
                 _ => {
-                    let changed = account.auth_state != AuthState::LoggedOut || account.quota_detail.is_some()
+                    let changed = account.auth_state != AuthState::LoggedOut || account.has_unread_reply || account.quota_detail.is_some()
                         || account.quota_text.is_some() || account.quota_percent.is_some() || account.quota_observation.is_some();
                     account.auth_state = AuthState::LoggedOut;
+                    account.has_unread_reply = false;
                     account.quota_detail = None;
                     account.quota_text = None;
                     account.quota_observation = None;

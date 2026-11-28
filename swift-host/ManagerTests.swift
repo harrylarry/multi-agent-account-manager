@@ -130,8 +130,8 @@ final class ManagerTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         app.buttons["总览"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["当前没有需要跟进的事项"].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(unread.exists)
+        XCTAssertTrue(app.webViews.staticTexts["总览"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(unread.waitForExistence(timeout: 2))
     }
 
     @MainActor

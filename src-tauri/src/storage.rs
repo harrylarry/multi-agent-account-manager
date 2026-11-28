@@ -488,6 +488,10 @@ fn parse_key_or_legacy_muse(val: &Value) -> Option<AccountKey> {
 }
 
 pub(crate) fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> {
+  parse_account_store(root, false)
+}
+
+pub(crate) fn parse_account_store(root: Value, restore_unread: bool) -> Result<(AccountsStoreFile, bool), String> {
   let obj = root
     .as_object()
     .ok_or_else(|| "accounts.json 根节点不是对象".to_string())?;
@@ -617,7 +621,10 @@ pub(crate) fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool
           .and_then(|value| serde_json::from_value(value.clone()).ok())
           .filter(|_: &QuotaObservation| auth_state != AuthState::LoggedOut),
         auth_state,
-        has_unread_reply: false,
+        // The Swift host reopens this store for each command. Preserve flags across
+        // those reads so updating one account cannot clear another's unread reply.
+        has_unread_reply: restore_unread && auth_state == AuthState::Authenticated
+          && item_obj.get("hasUnreadReply").and_then(Value::as_bool).unwrap_or(false),
         last_task_reply_at_ms: item_obj.get("lastTaskReplyAtMs").and_then(Value::as_u64),
         muse_unread_counts: item_obj.get("museUnreadCounts").and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
         muse_unread_status: item_obj.get("museUnreadStatus").and_then(Value::as_str).map(str::to_string),

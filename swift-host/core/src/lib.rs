@@ -48,7 +48,7 @@ fn load_store(path: &Path) -> Result<storage::AccountsStoreFile, String> {
             if raw["version"].as_u64().is_some_and(|version| version > u64::from(storage::STORE_VERSION)) {
                 return Err("账号资料需要较新版本的叠号。".into());
             }
-            Ok(storage::migrate_from_value(raw)?.0)
+            Ok(storage::parse_account_store(raw, true)?.0)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(storage::AccountsStoreFile::default()),
         Err(error) => Err(error.to_string()),

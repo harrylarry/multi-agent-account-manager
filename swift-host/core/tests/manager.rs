@@ -26,12 +26,18 @@ fn switches_original_uuids_and_keeps_authentication_scoped() {
     assert_eq!(notice["accounts"][0]["hasUnreadReply"], true);
     assert_eq!(notice["accounts"][1]["hasUnreadReply"], false);
     assert!(notice["accounts"][0]["lastTaskReplyAtMs"].is_u64());
+    let reopened = read_manager(&file).unwrap();
+    assert_eq!(reopened["accounts"][0]["hasUnreadReply"], true);
+    assert_eq!(reopened["accounts"][1]["hasUnreadReply"], false);
+    let other = command("identityDetected", "hark", h_id, "");
+    assert_eq!(other["accounts"][0]["hasUnreadReply"], true);
+    assert_eq!(other["accounts"][1]["hasUnreadReply"], false);
     command("commit", "muse", m_id, "https://muse.ai/");
     let reopened = read_manager(&file).unwrap();
     assert_eq!(reopened["lastCommitted"]["uuid"], m_id);
     assert_eq!(reopened["accounts"][0]["authState"], "authenticated");
     assert_eq!(reopened["accounts"][0]["hasUnreadReply"], false);
-    assert_eq!(reopened["accounts"][1]["authState"], "logged_out");
+    assert_eq!(reopened["accounts"][1]["authState"], "authenticated");
     fs::remove_file(file).unwrap();
     fs::remove_dir(directory).unwrap();
 }
