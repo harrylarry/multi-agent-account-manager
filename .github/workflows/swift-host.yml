@@ -72,6 +72,8 @@ jobs:
               sys.exit("No available iOS 26 iPhone simulator. Install an iOS 26 runtime in Xcode.")
           print(device)
           ')
+          # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
+          xcrun simctl bootstatus "$device" -b
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test

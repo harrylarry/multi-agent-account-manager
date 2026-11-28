@@ -142,6 +142,7 @@ final class ManagerTests: XCTestCase {
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
         app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
         app.launch()
+        XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 45), app.debugDescription)
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
         assertFixtureState("当前账号未登录", in: app)
