@@ -131,12 +131,17 @@ pub unsafe extern "C" fn diehao_manager_query(
     if path.is_null() || input.is_null() || cookie_pairs.is_null() { return ptr::null_mut(); }
     encode_response((|| {
         let path = CStr::from_ptr(path).to_str().map_err(|_| "账号资料路径无效。")?;
-        let input = serde_json::from_slice(CStr::from_ptr(input).to_bytes()).map_err(|_| "会话读取请求无效。")?;
+        let input: Value = serde_json::from_slice(CStr::from_ptr(input).to_bytes()).map_err(|_| "会话读取请求无效。")?;
         let raw: Vec<(String, String)> = serde_json::from_slice(CStr::from_ptr(cookie_pairs).to_bytes())
             .map_err(|_| "账号登录态格式无效。")?;
         let cookies = SessionCookies {
             cookies: raw.into_iter().map(|(name, value)| SessionCookie { name, value }).collect(),
         };
-        request(Path::new(path), &input, &cookies, || is_cancelled.is_some_and(|cancelled| cancelled(context)))
+        let cancelled = || is_cancelled.is_some_and(|callback| callback(context));
+        let path = Path::new(path);
+        match input["kind"].as_str() {
+            Some("sendConversation" | "verifyConversation") => crate::send::conversation(path, &input, cookies, cancelled),
+            _ => request(path, &input, &cookies, cancelled),
+        }
     })())
 }

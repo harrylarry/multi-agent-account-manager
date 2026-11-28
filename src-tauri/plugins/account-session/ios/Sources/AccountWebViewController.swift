@@ -459,7 +459,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private var fixtureControls: UIView?
 
   private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL) {
-    guard let host = entry.host else { return }
+    guard let entryHost = entry.host else { return }
+    let host = spec.providerId == "hark" ? "app.hark.com" : entryHost
     let store = webView.configuration.websiteDataStore.httpCookieStore
     let label = UILabel()
     label.accessibilityIdentifier = "session.fixture.state"
@@ -468,6 +469,12 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     signIn.setTitle("模拟网页登录", for: .normal)
     signIn.accessibilityIdentifier = "session.fixture.login"
     let controls = UIStackView(arrangedSubviews: [label, signIn])
+    if ProcessInfo.processInfo.environment["DIEHAO_SEND_FIXTURE"] == "1" {
+      let destination = UILabel()
+      destination.text = entry.path
+      destination.accessibilityIdentifier = "session.fixture.destination"
+      controls.addArrangedSubview(destination)
+    }
     controls.axis = .vertical
     controls.spacing = 12
     controls.translatesAutoresizingMaskIntoConstraints = false

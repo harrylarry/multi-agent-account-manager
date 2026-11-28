@@ -3,9 +3,13 @@ mod account_backup;
 #[cfg(any(target_os = "ios", test))]
 mod lan_backup;
 mod muse_native;
+mod muse_send;
+mod product_send;
 mod muse_sessions;
 mod platform;
 mod hark_native;
+#[cfg(target_os = "ios")]
+mod hark_tauri;
 #[cfg(any(target_os = "ios", test))]
 mod hark_send;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
@@ -343,7 +347,7 @@ async fn observe_account_tasks(
             })
           }
           providers::ProviderId::Hark => {
-            let probe = Box::pin(hark_native::diagnose(&app, &uuid, proxy.as_ref(), &timezone)).await;
+            let probe = Box::pin(hark_tauri::diagnose(&app, &uuid, proxy.as_ref(), &timezone)).await;
             (probe.task_status(), probe.completed_ids)
           }
         }
@@ -425,7 +429,7 @@ async fn refresh_account_unread(
       let request = Box::pin(async {
         match provider {
           providers::ProviderId::Muse => Box::pin(muse_native::fetch_unread_total(&app, &uuid, route.as_ref())).await,
-          providers::ProviderId::Hark => Box::pin(hark_send::fetch_unread_total(&app, &uuid, route.as_ref(), &timezone)).await,
+          providers::ProviderId::Hark => Box::pin(hark_tauri::fetch_unread_total(&app, &uuid, route.as_ref(), &timezone)).await,
         }
       });
       let count = tokio::select! {
@@ -807,7 +811,7 @@ async fn list_hark_sessions(
       biased;
       _ = token.cancelled() => Err("账号设置有变化，会话读取已停止".into()),
       result = tokio::time::timeout(std::time::Duration::from_secs(25), async {
-        let (client, cookie) = hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+        let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
         hark_send::list_projects(&transport).await
       }) => result.map_err(|_| "Hark 会话读取超时")?,
@@ -836,7 +840,7 @@ async fn list_hark_thread_artifacts(
       biased;
       _ = token.cancelled() => Err("账号设置有变化，已停止读取项目产物".into()),
       response = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let (client, cookie) = hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+        let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
         hark_send::project_is_main(&transport, &thread_id).await?;
         let response = hark_send::read_project_snapshot(&transport, &thread_id).await?;
@@ -869,7 +873,7 @@ async fn open_hark_thread(
       biased;
       _ = token.cancelled() => return Err("账号设置有变化，已停止打开会话".into()),
       response = tokio::time::timeout(std::time::Duration::from_secs(25), async {
-        let (client, cookie) = hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+        let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
         hark_send::project_is_main(&transport, &thread_id).await
       }) => response.map_err(|_| "Hark 项目归属核对超时")??,
@@ -1228,12 +1232,7 @@ async fn muse_native_lease_probe(
   }
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NewConversationResult {
-  status: String,
-  session_id: Option<String>,
-}
+use product_send::NewConversationResult;
 
 #[tauri::command]
 #[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
@@ -1267,8 +1266,7 @@ async fn send_new_muse_conversation(
     let outcome = muse_native::send_muse_message(
       &app, &ledger, &uuid, text, "", None, account.proxy.as_ref(), &secrets, token, true,
     ).await;
-    let session_id = outcome.session_id.filter(|id| outcome.ok && uuid::Uuid::parse_str(id).is_ok());
-    Ok(NewConversationResult { status: outcome.status, session_id })
+    Ok(product_send::muse_result(&ledger, outcome))
   }
   #[cfg(not(target_os = "ios"))]
   Err("此操作仅支持 iOS".into())
@@ -1285,8 +1283,6 @@ async fn check_new_muse_conversation(
   {
     let unknown = || NewConversationResult { status: "UNKNOWN".into(), session_id: None };
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
-    let Some(attempt) = ledger.pending_conversation(&uuid, text.trim(), send_ledger::SendKind::NewMuseConversation) else { return Ok(unknown()); };
-    let Ok(session) = uuid::Uuid::parse_str(&attempt.conversation_id) else { return Ok(unknown()); };
     let proxy_guard = mgr.proxy_write_lock.lock().await;
     let (mut token, _guard) = cancel.register(&uuid, "verify_new_conversation");
     let snapshot = mgr.get_snapshot().await;
@@ -1298,20 +1294,13 @@ async fn check_new_muse_conversation(
     let Some(account) = snapshot.accounts.iter().find(|item| item.uuid == uuid
       && item.provider_id == providers::ProviderId::Muse && item.auth_state == storage::AuthState::Authenticated)
       else { return Ok(unknown()); };
-    let verified = tokio::select! {
-      biased;
-      _ = token.cancelled() => false,
-      result = tokio::time::timeout(std::time::Duration::from_secs(26), async {
-        let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
-        if header.is_empty() { return Ok::<_, String>(false); }
-        let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
-        let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-        muse_sessions::verify_first_message(&egress, &cookies, session, &attempt.digest).await
-      }) => result.is_ok_and(|result| result.unwrap_or(false)),
+    let credentials = async {
+      let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
+      let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
+      Ok((egress, muse_native_client::cookie::SessionCookies::from_header(&header)))
     };
-    if !verified { return Ok(unknown()); }
-    ledger.confirm(&attempt.send_id);
-    Ok(NewConversationResult { status: "CONFIRMED".into(), session_id: Some(session.to_string()) })
+    Ok(product_send::verify_muse(&ledger, &uuid, text.trim(), &mut token, credentials,
+      std::time::Duration::from_secs(26)).await)
   }
   #[cfg(not(target_os = "ios"))]
   Err("此操作仅支持 iOS".into())
@@ -1326,11 +1315,9 @@ async fn send_new_hark_conversation(
 ) -> Result<NewConversationResult, String> {
   #[cfg(target_os = "ios")]
   {
-    use send_ledger::SendKind;
-    let no_session = |status: &str| NewConversationResult { status: status.to_owned(), session_id: None };
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > 16000 { return Ok(no_session("DEFINITIVELY_FAILED")); }
+    if text.is_empty() || text.chars().count() > 16000 { return Ok(NewConversationResult::without_session("DEFINITIVELY_FAILED")); }
     let proxy_guard = mgr.proxy_write_lock.lock().await;
     let task = uuid::Uuid::new_v4();
     let (mut token, _guard) = cancel.register_task(&uuid, "new_hark_conversation", task);
@@ -1338,35 +1325,11 @@ async fn send_new_hark_conversation(
     drop(proxy_guard);
     let account = authenticated_hark_account(&snapshot, &uuid)?;
     let timezone = account.timezone.as_deref().unwrap_or("UTC");
-    let mission = match ledger.mission(&uuid) {
-      Ok(mission) => mission,
-      Err(send_ledger::SendError::Busy(_)) => return Ok(no_session("BUSY")),
-      Err(_) => return Ok(no_session("UNKNOWN")),
+    let connection = async {
+      let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+      Ok(hark_sessions::Transport { client, cookie, timezone, origin: "https://app.hark.com" })
     };
-    let pending = ledger.pending_conversation(&uuid, text, SendKind::HarkMessage);
-    if verify != pending.is_some() { return Ok(no_session("UNKNOWN")); }
-    let (client, cookie) = match hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await {
-      Ok(connected) => connected,
-      Err(_) => return Ok(no_session(if verify { "UNKNOWN" } else { "DEFINITIVELY_FAILED" })),
-    };
-    let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-    if let Some(attempt) = pending {
-      let checked = tokio::select! {
-        biased;
-        _ = token.cancelled() => false,
-        response = tokio::time::timeout(std::time::Duration::from_secs(25), hark_send::verify_product_reply(&transport, &attempt.conversation_id, &attempt.send_id)) => response.unwrap_or(false),
-      };
-      if !checked { return Ok(no_session("UNKNOWN")); }
-      ledger.confirm(&attempt.send_id);
-      return Ok(NewConversationResult { status: "CONFIRMED".into(), session_id: Some(attempt.conversation_id) });
-    }
-    match Box::pin(hark_send::send_isolated(&transport, &ledger, &mission, text, &mut token,
-      std::time::Duration::from_secs(24), hark_send::Purpose::Product)).await {
-      Ok(report) if report.confirmed => Ok(NewConversationResult { status: "CONFIRMED".into(), session_id: Some(report.conversation_id) }),
-      Ok(_) => Ok(no_session("UNKNOWN")),
-      Err(_) if ledger.is_poisoned() || ledger.busy_account(&uuid).is_some() => Ok(no_session("UNKNOWN")),
-      Err(_) => Ok(no_session("DEFINITIVELY_FAILED")),
-    }
+    Ok(product_send::send_hark(&ledger, &uuid, text, verify, &mut token, connection).await)
   }
   #[cfg(not(target_os = "ios"))]
   Err("此操作仅支持 iOS".into())
@@ -1575,7 +1538,7 @@ async fn hark_native_watch_probe(
       .find(|account| account.provider_id == providers::ProviderId::Hark && account.uuid == uuid
         && account.auth_state == storage::AuthState::Authenticated)
       .ok_or_else(|| "没有匹配的 Hark 测试账号".to_string())?;
-    Ok(hark_native::diagnose(&app, &uuid, account.proxy.as_ref(), &timezone).await)
+    Ok(hark_tauri::diagnose(&app, &uuid, account.proxy.as_ref(), &timezone).await)
   }
 }
 
@@ -1601,7 +1564,7 @@ async fn hark_isolated_send_probe(
       .unwrap_or_else(|| "UTC".into());
     let (mut token, _guard) = cancel.register_task(&uuid, "hark_send", task_id);
     drop(proxy_guard);
-    let (client, cookie) = hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+    let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
     let transport = hark_send::Transport { client, cookie, timezone:&timezone, origin:"https://app.hark.com" };
     if token.is_cancelled() { return Err("已取消，未发送".into()); }
     let mission = ledger.mission(&uuid).map_err(|_| "该账号有其他发送任务或台账不可用")?;
@@ -1661,7 +1624,7 @@ async fn hark_fingerprint_probe(
     if automatic { mgr.claim_automatic_fingerprint(provider, &uuid).await?; }
     let detector = tokio::task::spawn_blocking(FingerprintDetector::load).await
       .map_err(|_| "指纹参考库加载任务失败")?.map_err(|e| e.to_string())?;
-    let (client, cookie) = hark_native::account_http(&app, &uuid, account.proxy.as_ref()).await?;
+    let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
     let transport = hark_send::Transport { client, cookie, timezone:&timezone, origin:"https://app.hark.com" };
     let probes = fingerprint::generate_probes().map_err(|e| e.to_string())?;
     let mission = ledger.mission(&uuid).map_err(|_| "该账号有其他发送任务或台账不可用")?;
@@ -1729,7 +1692,7 @@ async fn hark_recover_replies(
       biased;
       _ = token.cancelled() => Err("账号出站配置已变化，已停止读取".into()),
       result = tokio::time::timeout(std::time::Duration::from_secs(44),
-        Box::pin(hark_native::recover(&app, &uuid, account.proxy.as_ref(), timezone))
+        Box::pin(hark_tauri::recover(&app, &uuid, account.proxy.as_ref(), timezone))
       ) => result.map_err(|_| "Hark 回复补同步达到总时限".into()),
     }
   }

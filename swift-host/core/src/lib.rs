@@ -26,6 +26,28 @@ mod secrets;
 #[path = "../../../src-tauri/src/send_ledger.rs"]
 mod send_ledger;
 #[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/hark_native.rs"]
+mod hark_native;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/hark_send.rs"]
+mod hark_send;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/muse_send.rs"]
+mod muse_send;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/probe_cancel.rs"]
+mod probe_cancel;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/product_send.rs"]
+mod product_send;
+#[cfg(target_os = "ios")]
+mod send;
+#[cfg(target_os = "ios")]
 mod query;
 mod session;
 pub use session::session_command;

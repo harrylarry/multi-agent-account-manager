@@ -168,6 +168,56 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testComposeUsesReceiptAndReadOnlyReconciliation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_SEND_FIXTURE"] = "1"
+        app.launch()
+
+        open("Muse A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        compose("Fixture Muse", in: app).doubleTap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(app.staticTexts["session.fixture.destination"].label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
+        returnToManager(app)
+
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        let send = compose("Fixture Hark", in: app)
+        send.doubleTap()
+        let check = app.webViews.buttons["检查发送结果"]
+        XCTAssertTrue(check.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(send.isEnabled)
+        check.tap()
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        XCTAssertFalse(send.isEnabled)
+        check.tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(app.staticTexts["session.fixture.destination"].label, "/project/hark-fixture")
+    }
+
+    @MainActor
+    private func compose(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        let compose = app.buttons["新建对话"].firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 12), app.debugDescription)
+        compose.tap()
+        let input = app.webViews.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 12), app.debugDescription)
+        input.tap()
+        input.typeText(text)
+        let send = app.webViews.buttons["发送并打开"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(send.isEnabled, app.debugDescription)
+        return send
+    }
+
+    @MainActor
     private func open(_ alias: String, in app: XCUIApplication) {
         let row = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", alias)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)

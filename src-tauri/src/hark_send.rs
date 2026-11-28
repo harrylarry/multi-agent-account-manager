@@ -24,15 +24,6 @@ pub struct SendReport {
   pub completed_text: Option<String>,
 }
 
-#[cfg(target_os = "ios")]
-pub(crate) async fn fetch_unread_total(
-  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>, timezone: &str,
-) -> Result<Option<u64>, String> {
-  let (client, cookie) = crate::hark_native::account_http(app, uuid, setting).await?;
-  let transport = Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-  crate::hark_sessions::fetch_unread_total(&transport).await
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Purpose { IsolationProbe, Fingerprint, Product }
 

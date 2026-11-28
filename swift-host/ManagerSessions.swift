@@ -24,6 +24,11 @@ final class ManagerSessions {
     private var session: IosAccountSessionSpec?
     private var committed = false
     private var catchUp: Task<Void, Never>?
+    private var sending = Set<UUID>()
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    private var fixtureSendCounts: [String: Int] = [:]
+    private var fixtureChecks = 0
+    #endif
     private let onUpdate: ([String: Any]?, IosAccountSessionSpec?, Bool, String?) -> Void
     private let onEvent: (String, [String: Any]) -> Void
     private let logger = Logger(subsystem: "com.ldjx.accountmanager", category: "manager-events")
@@ -64,6 +69,31 @@ final class ManagerSessions {
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
+        if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil, env["DIEHAO_SEND_FIXTURE"] == "1" {
+            let museThread = "9473b732-2493-40c2-b2de-6e45a1813116"
+            switch request["kind"] as? String {
+            case "sendConversation":
+                fixtureSendCounts[provider, default: 0] += 1
+                try await Task.sleep(for: .milliseconds(750))
+                if provider == "muse", fixtureSendCounts[provider] == 1 {
+                    return ["status": "CONFIRMED", "sessionId": museThread]
+                }
+                return ["status": "UNKNOWN", "sessionId": NSNull()]
+            case "verifyConversation":
+                fixtureChecks += 1
+                if provider == "hark", fixtureSendCounts[provider] == 1, fixtureChecks == 2 {
+                    return ["status": "CONFIRMED", "sessionId": "hark-fixture"]
+                }
+                return ["status": "UNKNOWN", "sessionId": NSNull()]
+            case "verifyHarkThread":
+                guard request["threadId"] as? String == "hark-fixture" else {
+                    throw SessionError(message: "Hark 测试会话归属无效。")
+                }
+                return ["main": false]
+            default:
+                break
+            }
+        }
         if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
            let fixture = env["DIEHAO_HISTORY_FIXTURE"] {
             switch request["kind"] as? String {
@@ -126,6 +156,18 @@ final class ManagerSessions {
         request["kind"] = kind
         request["context"] = context
         return request
+    }
+
+    func sendConversation(provider: String, uuid: String, text: String, verify: Bool) async throws -> [String: Any] {
+        guard let id = UUID(uuidString: uuid), session == nil else {
+            throw SessionError(message: "请从账号管理页发送。")
+        }
+        guard sending.insert(id).inserted else { return ["status": "BUSY", "sessionId": NSNull()] }
+        defer { sending.remove(id) }
+        let kind = verify ? "verifyConversation" : "sendConversation"
+        var request = try queryRequest(kind: kind, provider: provider, uuid: uuid)
+        request["text"] = text
+        return try await query(request, provider: provider, uuid: uuid)
     }
 
     func list(provider: String, uuid: String) async throws -> [[String: Any]] {

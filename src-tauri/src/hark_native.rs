@@ -355,6 +355,17 @@ pub struct HarkProbe {
 
 #[cfg(target_os = "ios")]
 impl HarkProbe {
+  pub(crate) fn into_recovery(self) -> HarkRecovery {
+    HarkRecovery {
+      replies: self.replies, stream_end: self.sse_end, poll_status: self.poll_status,
+      error: self.error.or_else(|| (self.summary.malformed_frames > 0).then(|| "部分回复无法核对".to_string())),
+    }
+  }
+
+  pub(crate) fn from_error(error: String) -> Self {
+    Self { error: Some(error), ..Self::default() }
+  }
+
   pub fn task_status(&self) -> Option<&'static str> {
     if !self.rest_status.is_some_and(|status| (200..300).contains(&status))
       || self.summary.malformed_frames > 0 || self.summary.known_messages == 0
@@ -365,84 +376,8 @@ impl HarkProbe {
     Some(if self.summary.running_now > 0 { "working" } else { "idle" })
   }
 }
-#[cfg(target_os = "ios")]
-pub async fn diagnose(
-  app: &tauri::AppHandle,
-  uuid: &str,
-  setting: Option<&crate::storage::ProxySetting>,
-  timezone: &str,
-) -> HarkProbe {
-  read_account(app, uuid, setting, timezone, false).await
-}
-
-#[cfg(target_os = "ios")]
-pub async fn recover(
-  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>, timezone: &str,
-) -> HarkRecovery {
-  let probe = Box::pin(read_account(app, uuid, setting, timezone, true)).await;
-  HarkRecovery {
-    replies: probe.replies, stream_end: probe.sse_end, poll_status: probe.poll_status,
-    error: probe.error.or_else(|| (probe.summary.malformed_frames > 0).then(|| "部分回复无法核对".to_string())),
-  }
-}
-
-#[cfg(target_os = "ios")]
-pub(crate) async fn account_http(
-  app: &tauri::AppHandle,
-  uuid: &str,
-  setting: Option<&crate::storage::ProxySetting>,
-) -> Result<(reqwest::Client, reqwest::header::HeaderValue), String> {
-  use muse_native_client::cookie::{SessionCookie, SessionCookies};
-  use reqwest::header::HeaderValue;
-  use std::time::Duration;
-  use zeroize::Zeroizing;
-
-    let egress = crate::resolve_account_egress(app, setting)?;
-    let client = egress
-      .http_client_no_retry(Duration::from_secs(18))
-      .map_err(|e| e.to_string())?;
-    let cookies = tokio::time::timeout(
-      Duration::from_secs(10),
-      tauri_plugin_account_session::get_hark_api_cookies(app, uuid),
-    )
-    .await
-    .map_err(|_| "Hark 登录态读取超时".to_string())?
-    .map_err(|_| "无法读取 Hark 登录态".to_string())?;
-    let cookies = SessionCookies {
-      cookies: cookies
-        .into_iter()
-        .map(|c| SessionCookie {
-          name: c.name,
-          value: c.value,
-        })
-        .collect(),
-    };
-    if cookies.is_empty() {
-      return Err("请在 Spike 中登录非主力 Hark 账号".to_string());
-    }
-    let cookie = Zeroizing::new(cookies.cookie_header());
-    let mut header =
-      HeaderValue::from_str(&cookie).map_err(|_| "Hark 登录态格式无效".to_string())?;
-    header.set_sensitive(true);
-    Ok((client, header))
-}
-
-#[cfg(target_os = "ios")]
-async fn read_account(
-  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>,
-  timezone: &str, collect_replies: bool,
-) -> HarkProbe {
-  match account_http(app, uuid, setting).await {
-    Ok((client, header)) => run_probe(client, header, timezone, "https://app.hark.com", collect_replies).await,
-    Err(e) => HarkProbe {
-      error: Some(e),
-      ..HarkProbe::default()
-    },
-  }
-}
-
 #[cfg(any(target_os = "ios", test))]
-async fn run_probe(
+pub(crate) async fn run_probe(
   client: reqwest::Client,
   cookie: reqwest::header::HeaderValue,
   timezone: &str,

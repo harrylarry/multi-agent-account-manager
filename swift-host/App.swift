@@ -224,6 +224,21 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 }
             }
             return
+        case "send_new_muse_conversation", "check_new_muse_conversation", "send_new_hark_conversation":
+            guard let uuid = args["uuid"] as? String, let text = args["text"] as? String else {
+                reply(nil, "账号或首条消息无效。")
+                return
+            }
+            let provider = command == "send_new_hark_conversation" ? "hark" : "muse"
+            let verify = command == "check_new_muse_conversation" || (provider == "hark" && args["verify"] as? Bool == true)
+            Task { @MainActor in
+                do {
+                    reply(try await sessions.sendConversation(provider: provider, uuid: uuid, text: text, verify: verify), nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            return
         case "list_muse_sessions", "list_hark_sessions", "open_muse_thread", "open_hark_thread":
             guard let uuid = args["uuid"] as? String else {
                 reply(nil, "账号标识无效。")
