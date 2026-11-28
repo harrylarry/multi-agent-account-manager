@@ -813,7 +813,7 @@ async fn list_hark_sessions(
       result = tokio::time::timeout(std::time::Duration::from_secs(25), async {
         let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-        hark_send::list_projects(&transport).await
+        hark_sessions::list_projects(&transport).await
       }) => result.map_err(|_| "Hark 会话读取超时")?,
     }
   }
@@ -842,7 +842,7 @@ async fn list_hark_thread_artifacts(
       response = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-        hark_send::project_is_main(&transport, &thread_id).await?;
+        hark_sessions::project_is_main(&transport, &thread_id).await?;
         let response = hark_send::read_project_snapshot(&transport, &thread_id).await?;
         let names = hark_native::project_artifact_names(&response, &thread_id)?;
         Ok(serde_json::json!({ "names": names, "unscoped": 0 }))
@@ -875,7 +875,7 @@ async fn open_hark_thread(
       response = tokio::time::timeout(std::time::Duration::from_secs(25), async {
         let (client, cookie) = hark_tauri::account_http(&app, &uuid, account.proxy.as_ref()).await?;
         let transport = hark_send::Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-        hark_send::project_is_main(&transport, &thread_id).await
+        hark_sessions::project_is_main(&transport, &thread_id).await
       }) => response.map_err(|_| "Hark 项目归属核对超时")??,
     };
     mgr.open_hark_project(&app, uuid, &thread_id, main).await

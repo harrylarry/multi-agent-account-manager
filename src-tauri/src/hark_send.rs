@@ -1,10 +1,8 @@
 use crate::{probe_cancel::CancelToken, send_ledger::{MissionGuard, SendLedger}};
 use reqwest::{header::CONTENT_TYPE, Method};
-#[cfg(target_os = "ios")]
-pub(crate) use crate::hark_sessions::{list_projects, project_is_main};
 pub(crate) use crate::hark_sessions::Transport;
 use crate::hark_sessions::{checked_json, project_id, projects};
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 use crate::hark_sessions::valid_project_id;
 #[cfg(test)]
 use reqwest::{header::HeaderValue, Client};
@@ -41,7 +39,7 @@ fn receipt(payload: &Value, conversation: &str, key: &str, reply: &str) -> bool 
   exact || (scope == Some(conversation) && payload["userMessageId"].as_str().is_some_and(|id| !id.is_empty()))
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 pub(crate) async fn read_project_snapshot(transport: &Transport<'_>, conversation: &str) -> Result<Value, String> {
   if !valid_project_id(conversation) { return Err("Hark 项目标识无效".into()); }
   let manager = Uuid::new_v4().to_string();
@@ -51,7 +49,7 @@ pub(crate) async fn read_project_snapshot(transport: &Transport<'_>, conversatio
   transport.read(request).await
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 pub(crate) async fn verify_product_reply(transport: &Transport<'_>, conversation: &str, send_id: &str) -> bool {
   let Ok(reply_id) = response_id(send_id) else { return false; };
   let Ok(value) = read_project_snapshot(transport, conversation).await else { return false; };
@@ -156,6 +154,58 @@ pub(crate) async fn send_isolated(
 mod tests {
   use super::*;
   use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+
+  #[tokio::test]
+  async fn unknown_product_send_reconciles_read_only_with_a_bound_reply() {
+    let ledger = SendLedger::new();
+    let account = "account";
+    let message = "fixture message";
+    let conversation = "project";
+    let mission = ledger.mission(account).unwrap();
+    let id = mission.begin_hark_message(conversation, &SendLedger::new_muse_conversation_digest(message)).unwrap();
+    let reply_id = response_id(&id).unwrap();
+    ledger.mark_in_flight_in(&id, Some(conversation)).unwrap();
+    ledger.mark_unknown(&id, "fixture transport timeout".into());
+    drop(mission);
+
+    let cancel = crate::probe_cancel::ProbeCancel::new();
+    let (mut token, _guard) = cancel.register(account, "test");
+    let blocked = crate::product_send::send_hark(&ledger, account, message, false, &mut token, async {
+      panic!("an unresolved message cannot open a send transport");
+    }).await;
+    assert_eq!(blocked.status, "UNKNOWN");
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+      for scope in ["other", conversation] {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+          request.push(conn.read_u8().await.unwrap());
+        }
+        assert!(String::from_utf8_lossy(&request).starts_with("GET /api/sync/poll?conversationId=project&"));
+        let frame = json!({"type":"snapshot","conversationId":scope,"data":{"messages":[
+          {"id":reply_id,"role":"assistant","jobStatus":"completed","content":"ok"}
+        ]}}).to_string();
+        let body = json!({"frames":[frame]}).to_string();
+        conn.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+          .as_bytes()).await.unwrap();
+      }
+    });
+    let transport = || async {
+      Ok(Transport { client: Client::builder().no_proxy().timeout(std::time::Duration::from_secs(2)).build().unwrap(),
+        cookie: HeaderValue::from_static("mock=1"), timezone: "UTC", origin: &origin })
+    };
+    let first = crate::product_send::send_hark(&ledger, account, message, true, &mut token, transport()).await;
+    assert_eq!(first.status, "UNKNOWN");
+    let verified = crate::product_send::send_hark(&ledger, account, message, true, &mut token, transport()).await;
+    assert_eq!(verified.session_id.as_deref(), Some(conversation));
+    assert_eq!(verified.status, "CONFIRMED");
+    assert_eq!(ledger.attempts().len(), 1);
+    assert_eq!(ledger.attempts()[0].status, crate::send_ledger::SendStatus::Confirmed);
+    server.await.unwrap();
+  }
 
   #[tokio::test]
   async fn sends_once_to_new_project_and_marks_an_unbound_ack_unknown() {

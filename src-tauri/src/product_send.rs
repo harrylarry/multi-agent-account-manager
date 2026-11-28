@@ -7,7 +7,7 @@ pub(crate) struct NewConversationResult {
   pub(crate) session_id: Option<String>,
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 impl NewConversationResult {
   pub(crate) fn without_session(status: &str) -> Self {
     Self { status: status.to_owned(), session_id: None }
@@ -28,17 +28,22 @@ pub(crate) fn muse_result(
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) use ios::{send_hark, verify_muse};
+pub(crate) use ios::verify_muse;
+#[cfg(any(target_os = "ios", test))]
+pub(crate) use ios::send_hark;
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 mod ios {
   use super::NewConversationResult as ResultView;
-  use crate::{egress::AccountEgress, hark_send, hark_sessions::Transport,
-    muse_sessions, probe_cancel::CancelToken, send_ledger::{SendError, SendKind, SendLedger}};
-  use muse_native_client::cookie::SessionCookies;
+  use crate::{hark_send, hark_sessions::Transport, probe_cancel::CancelToken,
+    send_ledger::{SendError, SendKind, SendLedger}};
+  #[cfg(target_os = "ios")]
+  use {crate::{egress::AccountEgress, muse_sessions}, muse_native_client::cookie::SessionCookies};
   use std::{future::Future, time::Duration};
+  #[cfg(target_os = "ios")]
   use uuid::Uuid;
 
+  #[cfg(target_os = "ios")]
   pub(crate) async fn verify_muse(
     ledger: &SendLedger, uuid: &str, text: &str, token: &mut CancelToken,
     credentials: impl Future<Output = Result<(AccountEgress, SessionCookies), String>>,
