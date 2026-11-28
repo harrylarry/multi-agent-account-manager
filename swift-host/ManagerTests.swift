@@ -179,7 +179,7 @@ final class ManagerTests: XCTestCase {
         app.buttons["session.fixture.login"].tap()
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
-        compose("Fixture Muse", in: app).doubleTap()
+        compose("Fixture Muse", account: "Muse A", in: app).doubleTap()
         assertFixtureState("已保留本账号登录态", in: app)
         XCTAssertEqual(app.staticTexts["session.fixture.destination"].label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
         returnToManager(app)
@@ -189,7 +189,7 @@ final class ManagerTests: XCTestCase {
         app.buttons["session.fixture.login"].tap()
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
-        let send = compose("Fixture Hark", in: app)
+        let send = compose("Fixture Hark", account: "Hark A", in: app)
         send.doubleTap()
         let check = app.webViews.buttons["检查发送结果"]
         XCTAssertTrue(check.waitForExistence(timeout: 15), app.debugDescription)
@@ -203,10 +203,17 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
-    private func compose(_ text: String, in app: XCUIApplication) -> XCUIElement {
+    private func compose(_ text: String, account: String, in app: XCUIApplication) -> XCUIElement {
         let compose = app.buttons["新建对话"].firstMatch
         XCTAssertTrue(compose.waitForExistence(timeout: 12), app.debugDescription)
         compose.tap()
+        let choices = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", account))
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        guard let choice = choices.allElementsBoundByIndex.first(where: \.isHittable) else {
+            XCTFail("找不到可点击的发送账号。\(app.debugDescription)")
+            return app.webViews.buttons["发送并打开"]
+        }
+        choice.tap()
         let input = app.webViews.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 12), app.debugDescription)
         input.tap()
