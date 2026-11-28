@@ -74,6 +74,14 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
             Ok(json!({ "spec": spec, "snapshot": manager_payload(store)? }))
         }
         Some("open") => session_spec(&store.accounts[checked_account(&store, &request)?]),
+        Some("taskReplyDetected") => {
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            account.has_unread_reply = true;
+            account.last_task_reply_at_ms = Some(storage::now_ms());
+            write_store(path, &store)?;
+            manager_payload(store)
+        }
         Some("commit" | "identityDetected" | "sessionLoggedOut") => {
             let index = checked_account(&store, &request)?;
             let account = &mut store.accounts[index];

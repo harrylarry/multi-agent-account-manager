@@ -4,6 +4,11 @@ name: Build unsigned iOS IPA
 # via AltStore / Sideloadly / Xcode. Runs on pushes to main
 # and on manual dispatch.
 on:
+  workflow_call:
+    inputs:
+      spike:
+        type: boolean
+        default: false
   push:
     branches: ["main"]
     # Docs-only pushes (markdown + graph files) don't need a build.

@@ -8,6 +8,10 @@ Swift 管理应用生命周期、管理页 WebView、本地资源和消息桥。
 
 本轮是宿主与管理页的预览。完整会话和原版后端服务接线仍在迁移。预览使用独立安装标识。它读取自己容器里的原格式文件，因此留待使用原签名身份的覆盖升级验证账号续用。
 
+- 管理页使用原 Tauri 的本地来源和 WebKit 默认持久数据槽。Muse/Hark 账号仍使用原 UUID 专属数据槽。模拟器直接读写管理页的 localStorage 并重启验证，原安装的既有缓存续用留待同签名覆盖升级验证。
+- 停驻页面的任务完成事件更新原格式未读记录与徽章。更新进度事件已接到原前端监听。前台恢复后会检查停驻页面，原生历史补同步仍待接入。代理池变更与指纹进度的前端监听已经存在，对应服务和事件生产端待迁移。
+- 返回管理页会结束全屏控制器，重新打开时创建新的控制器。符合原版停驻条件的 WebView 仍由共用的 RecentAccountPages 复用。切换测试的登录状态来自模拟器专用 Cookie 和合成身份事件。
+
 ## 对照表
 
 | 范围 | 对照场景 | 验收证据 |
@@ -23,7 +27,21 @@ Swift 管理应用生命周期、管理页 WebView、本地资源和消息桥。
 
 ## 开发验证
 
-运行原版前端构建和已有测试，再运行 Swift 资源构建。在装有 Xcode 26 和 XcodeGen 的 Mac 上，用 [Swift 宿主 CI](../../.github/workflows/swift-host.yml) 内相同命令生成工程、构建 Rust 静态库并运行模拟器。
+每个相关 PR 都运行主 crate 的库测试、原版 Tauri iOS 构建、Swift 宿主模拟器和未签名 Swift 预览 IPA 构建。下载 CI 的 `diehao-swift-preview-unsigned`，校验随附 SHA-256 后按原方式签名侧载。它使用 `com.ldjx.accountmanager.migration-preview`，适用于不同容器的并排对照。
+
+本地用 Apple Silicon Mac、Xcode 26 和 XcodeGen。生成资源和静态库后，可以用 Xcode 打开生成的工程，模拟器与真机各自自动链接对应的库。
+
+```sh
+npm ci
+npm run build:swift-manager
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios-sim
+cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios
+xcodegen generate --spec swift-host/project.yml
+open swift-host/DiehaoManager.xcodeproj
+```
+
+命令行的模拟器选择、Release 构建和 IPA 打包步骤见 [Swift 宿主 CI](../../.github/workflows/swift-host.yml)。没有安装 iOS 26 模拟器时，工作流会指出缺少的运行时。
 
 ## Muse 和 Hark 真机对照
 

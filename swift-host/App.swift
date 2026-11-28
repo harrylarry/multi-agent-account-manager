@@ -20,10 +20,12 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     private let glass = ManagerGlassNavigation()
     private var webView: WKWebView?
     private var snapshot: ManagerSnapshot?
+    private var startupError: UILabel?
+    private var startupCheck: Task<Void, Never>?
     private lazy var bridge = ManagerMessageHandler(controller: self)
-    private lazy var sessions = ManagerSessions(presenter: self, accountFile: accountFile) { [weak self] payload, spec, committed, notice in
+    private lazy var sessions = ManagerSessions(presenter: self, accountFile: accountFile, onUpdate: { [weak self] payload, spec, committed, notice in
         self?.applySession(payload, spec: spec, committed: committed, notice: notice)
-    }
+    }, onEvent: { [weak self] name, payload in self?.publish(name, payload: payload) })
     private var accountFile: URL {
         #if DEBUG && targetEnvironment(simulator)
         if let fixture = ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"], let id = UUID(uuidString: fixture) {
@@ -54,15 +56,37 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             return
         }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = .default()
         configuration.setURLSchemeHandler(ManagerAssets(directory: bundle), forURLScheme: ManagerAssets.scheme)
         configuration.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "diehaoManager")
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if let action = ProcessInfo.processInfo.environment["DIEHAO_MANAGER_STORAGE_FIXTURE"],
+           ["write", "read"].contains(action) {
+            let operation = action == "write" ? "localStorage.setItem(key, 'saved');" : ""
+            let script = """
+                try {
+                    const key = 'diehao.test.manager-cache';
+                    \(operation)
+                    const status = document.createElement('div');
+                    status.textContent = localStorage.getItem(key) === 'saved' ? '管理页缓存已保留' : '管理页缓存缺失';
+                    document.body.prepend(status);
+                    if ('\(action)' === 'read') localStorage.removeItem(key);
+                } catch {
+                    document.body.prepend('管理页缓存不可用');
+                }
+                """
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        #endif
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.navigationDelegate = self
         self.webView = webView
         pin(webView)
         pin(glass)
+        _ = sessions
+        TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
 
@@ -78,13 +102,16 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     }
 
     private func showError(_ message: String) {
+        startupError?.removeFromSuperview()
         let label = UILabel()
         label.text = message
         label.accessibilityIdentifier = "manager.host.error"
         label.textAlignment = .center
         label.numberOfLines = 0
+        label.backgroundColor = .systemBackground
         view.backgroundColor = .systemBackground
         pin(label)
+        startupError = label
     }
 
     private func applySession(_ payload: [String: Any]?, spec: IosAccountSessionSpec?, committed: Bool, notice: String?) {
@@ -95,8 +122,12 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         current.setSession(spec, committed: committed, notice: notice)
         snapshot = current
         guard payload != nil || spec == nil else { return }
-        webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.('manager-state-changed', snapshot)",
-                                     arguments: ["snapshot": current.payload], in: nil, in: .page, completionHandler: nil)
+        publish("manager-state-changed", payload: current.payload)
+    }
+
+    private func publish(_ name: String, payload: [String: Any]) {
+        webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.(name, payload)",
+                                     arguments: ["name": name, "payload": payload], in: nil, in: .page, completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -105,22 +136,26 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        startupCheck?.cancel()
         showError("管理页资源加载失败（\((error as NSError).code)）。")
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        #if DEBUG
-        // The first app command can be pending on WebKit when navigation finishes.
-        Task { @MainActor [weak self, weak webView] in
-            try? await Task.sleep(for: .seconds(4))
+        startupCheck?.cancel()
+        startupCheck = Task { @MainActor [weak self, weak webView] in
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
             guard let self, let webView else { return }
             let hasPage = try? await webView.evaluateJavaScript("Boolean(document.querySelector('.iphone-shell'))") as? Bool
-            if hasPage != true {
+            if !Task.isCancelled, hasPage != true {
                 let hasBridge = try? await webView.evaluateJavaScript("Boolean(window.webkit?.messageHandlers?.diehaoManager)") as? Bool
+                guard !Task.isCancelled else { return }
                 self.showError(hasBridge == true ? "管理页脚本未完成启动。" : "管理页消息桥不可用。")
             }
         }
-        #endif
     }
 
     fileprivate func request(_ message: WKScriptMessage, reply: (Any?, String?) -> Void) {
@@ -149,6 +184,9 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             } : nil
             view.layoutIfNeeded()
             glass.apply(layout, events: events)
+            startupCheck?.cancel()
+            startupError?.removeFromSuperview()
+            startupError = nil
             reply(["ready": true], nil)
             return
         case "is_spike_build":
@@ -211,7 +249,8 @@ private final class ManagerMessageHandler: NSObject, WKScriptMessageHandlerWithR
 }
 
 private final class ManagerAssets: NSObject, WKURLSchemeHandler {
-    static let scheme = "diehao-manager"
+    // iOS Tauri and Swift share the same storage origin when signed into the same container.
+    static let scheme = "tauri"
     static let entry = URL(string: "\(scheme)://localhost/index.html")!
     private let directory: URL
     private let directoryPrefix: String
@@ -242,7 +281,7 @@ private final class ManagerAssets: NSObject, WKURLSchemeHandler {
         }
         let headers = [
             "Content-Type": type,
-            "Content-Security-Policy": "default-src 'none'; script-src diehao-manager:; style-src diehao-manager: 'unsafe-inline'; img-src diehao-manager: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'none'; script-src \(Self.scheme):; style-src \(Self.scheme): 'unsafe-inline'; img-src \(Self.scheme): data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         ]
         guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
             task.didFailWithError(URLError(.badServerResponse))

@@ -2,6 +2,18 @@ import XCTest
 
 final class ManagerTests: XCTestCase {
     @MainActor
+    func testManagerLocalStorageSurvivesProcessRestart() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_MANAGER_STORAGE_FIXTURE"] = "write"
+        app.launch()
+        let cached = app.webViews.staticTexts["管理页缓存已保留"]
+        XCTAssertTrue(cached.waitForExistence(timeout: 20), app.debugDescription)
+        app.terminate()
+        app.launchEnvironment["DIEHAO_MANAGER_STORAGE_FIXTURE"] = "read"
+        app.launch()
+        XCTAssertTrue(cached.waitForExistence(timeout: 20), app.debugDescription)
+    }
+    @MainActor
     func testMuseAndHarkSwitchPreservesOnlyTheirOriginalStore() {
         continueAfterFailure = false
         let app = XCUIApplication()

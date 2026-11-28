@@ -5,10 +5,14 @@ on:
     paths:
       - 'src/**'
       - 'src-tauri/src/**'
-      - 'src-tauri/plugins/account-session/ios/**'
+      - 'src-tauri/Cargo.*'
+      - 'src-tauri/plugins/account-session/**'
+      - 'src-tauri/muse-native/**'
       - 'swift-host/**'
       - 'scripts/package-swift-manager.mjs'
       - 'vite.config.ts'
+      - 'package*.json'
+      - '.github/workflows/ios.yml'
       - '.github/workflows/swift-host.yml'
 
 permissions:
@@ -19,6 +23,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  original-tauri-ipa:
+    uses: ./.github/workflows/ios.yml
+  original-rust:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   original-manager:
     runs-on: macos-15
     timeout-minutes: 30
@@ -34,9 +52,10 @@ jobs:
       - run: npm run build && npm test && npm run build:swift-manager
       - name: Build shared Rust service and test original account parsing
         run: |
-          rustup target add aarch64-apple-ios-sim
+          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
           cargo test --locked --manifest-path swift-host/core/Cargo.toml
           cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios-sim
+          cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios
       - name: Generate the Swift Xcode project
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -47,12 +66,33 @@ jobs:
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
-          print(next(d["udid"] for v in sorted(devices, reverse=True) if ".iOS-26" in v for d in devices[v] if d["name"].startswith("iPhone")))
+          device = next((d["udid"] for v in sorted(devices, reverse=True) if ".iOS-26" in v
+                         for d in devices[v] if d["name"].startswith("iPhone")), None)
+          if not device:
+              sys.exit("No available iOS 26 iPhone simulator. Install an iOS 26 runtime in Xcode.")
+          print(device)
           ')
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-            DIEHAO_MANAGER_LIB="$PWD/swift-host/core/target/aarch64-apple-ios-sim/release/libdiehao_manager_core.a" test
+            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+      - name: Build unsigned Swift preview IPA
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/SwiftPreview" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+          mkdir -p "$RUNNER_TEMP/SwiftIPA/Payload"
+          cp -R "$app" "$RUNNER_TEMP/SwiftIPA/Payload/"
+          cd "$RUNNER_TEMP/SwiftIPA"
+          ditto -c -k --keepParent Payload ../diehao-swift-preview-unsigned.ipa
+          cd "$RUNNER_TEMP"
+          shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-swift-preview-unsigned
+          path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
