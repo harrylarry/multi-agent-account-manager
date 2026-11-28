@@ -175,20 +175,6 @@ impl AccountEgress {
   }
 }
 
-/// 从 App 数据目录构造凭据存储并解析账号出站策略。
-pub fn resolve_for_app(
-  app: &tauri::AppHandle,
-  setting: Option<&ProxySetting>,
-) -> Result<AccountEgress, String> {
-  use tauri::Manager;
-  let dir = app
-    .path()
-    .app_data_dir()
-    .map_err(|e| format!("获取应用数据目录失败: {e}"))?;
-  let secrets = Secrets::new(&dir);
-  AccountEgress::resolve(setting, &secrets).map_err(|e| e.to_string())
-}
-
 /// 直连与代理两种底层流统一成一个句柄，调用方无需关心具体类型。
 pub enum AccountGateway {
   Direct(ConnectedGateway<DirectStream>),

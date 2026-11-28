@@ -85,7 +85,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         self.webView = webView
         pin(webView)
         pin(glass)
-        _ = sessions
+        if let snapshot { sessions.updateUnreadBadge(from: snapshot.payload) }
         TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
@@ -158,7 +158,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         }
     }
 
-    fileprivate func request(_ message: WKScriptMessage, reply: (Any?, String?) -> Void) {
+    fileprivate func request(_ message: WKScriptMessage, reply: @escaping (Any?, String?) -> Void) {
         guard message.webView === webView, message.frameInfo.isMainFrame,
               webView?.url == ManagerAssets.entry,
               let data = message.body as? [String: Any],
@@ -206,6 +206,26 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             snapshot.setModalActive(active)
         case "get_manager_state":
             break
+        case "list_muse_sessions", "list_hark_sessions", "open_muse_thread", "open_hark_thread":
+            guard let uuid = args["uuid"] as? String else {
+                reply(nil, "账号标识无效。")
+                return
+            }
+            let provider = command.contains("_muse_") ? "muse" : "hark"
+            Task { @MainActor in
+                do {
+                    if command.hasPrefix("list_") {
+                        reply(try await sessions.list(provider: provider, uuid: uuid), nil)
+                    } else {
+                        guard let id = args["threadId"] as? String else { throw SessionError(message: "会话标识无效。") }
+                        try await sessions.openThread(provider: provider, uuid: uuid, id: id)
+                        reply(self.snapshot?.payload, nil)
+                    }
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            return
         case "switch_account", "add_account":
             do {
                 if command == "switch_account" {

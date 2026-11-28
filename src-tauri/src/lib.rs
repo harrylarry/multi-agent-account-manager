@@ -8,6 +8,8 @@ mod platform;
 mod hark_native;
 #[cfg(any(target_os = "ios", test))]
 mod hark_send;
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod hark_sessions;
 mod probe_cancel;
 mod proxy_pool;
 mod retired_data;
@@ -27,6 +29,20 @@ use session_manager::{ManagerSnapshot, SessionManager, APP_TITLE};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use updater::{InstallUpdateOutcome, InstallUpdateRequest, UpdateCheckResult};
+
+#[cfg(not(target_os = "android"))]
+/// 从 App 数据目录构造凭据存储并解析账号出站策略。
+pub(crate) fn resolve_account_egress(
+  app: &tauri::AppHandle,
+  setting: Option<&storage::ProxySetting>,
+) -> Result<egress::AccountEgress, String> {
+  let dir = app
+    .path()
+    .app_data_dir()
+    .map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+  let secrets = secrets::Secrets::new(&dir);
+  egress::AccountEgress::resolve(setting, &secrets).map_err(|e| e.to_string())
+}
 
 /// #11/#16：取账号的代理设置，交给原生探针做统一出站决策。
 async fn account_proxy_setting(
@@ -408,7 +424,7 @@ async fn refresh_account_unread(
     tokio::spawn(async move {
       let request = Box::pin(async {
         match provider {
-          providers::ProviderId::Muse => Box::pin(muse_sessions::fetch_unread_total(&app, &uuid, route.as_ref())).await,
+          providers::ProviderId::Muse => Box::pin(muse_native::fetch_unread_total(&app, &uuid, route.as_ref())).await,
           providers::ProviderId::Hark => Box::pin(hark_send::fetch_unread_total(&app, &uuid, route.as_ref(), &timezone)).await,
         }
       });
@@ -548,7 +564,7 @@ async fn decide_muse_approval(
       let cookies = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
       if cookies.is_empty() { return Err("该账号没有登录态".into()); }
       let cookies = muse_native_client::cookie::SessionCookies::from_header(&cookies);
-      let mut gateway = egress::resolve_for_app(&app, account.proxy.as_ref())?
+      let mut gateway = resolve_account_egress(&app, account.proxy.as_ref())?
         .connect(&cookies).await.map_err(|_| "无法连接审批服务")?;
       let path = format!("/approvals/{}", request.approval_id);
       let (status, body) = gateway.request(HttpRequest {
@@ -721,7 +737,7 @@ async fn list_muse_sessions(
         let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
         if header.is_empty() { return Err("没有可用的 Muse 登录态".into()); }
         let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-        let egress = egress::resolve_for_app(&app, account.proxy.as_ref())?;
+        let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
         Box::pin(muse_sessions::fetch(&egress, &cookies)).await
       }) => result.map_err(|_| "会话查询超时".to_string())?,
     }
@@ -758,7 +774,7 @@ async fn list_muse_thread_artifacts(
         let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
         if header.is_empty() { return Err("没有可用的 Muse 登录态".into()); }
         let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-        let egress = egress::resolve_for_app(&app, account.proxy.as_ref())?;
+        let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
         muse_sessions::fetch_thread_artifacts(&egress, &cookies, thread).await
       }) => response.map_err(|_| "读取会话产物超时")?,
     }
@@ -771,7 +787,7 @@ async fn list_muse_thread_artifacts(
 #[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
 async fn list_hark_sessions(
   app: AppHandle, mgr: State<'_, Arc<SessionManager>>, cancel: State<'_, Arc<probe_cancel::ProbeCancel>>, uuid: String,
-) -> Result<Vec<hark_native::HarkSessionSummary>, String> {
+) -> Result<Vec<hark_sessions::HarkSessionSummary>, String> {
   #[cfg(target_os = "ios")]
   {
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
@@ -842,7 +858,7 @@ async fn open_hark_thread(
   #[cfg(target_os = "ios")]
   {
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
-    if !hark_send::valid_project_id(&thread_id) { return Err("Hark 项目标识无效".into()); }
+    if !hark_sessions::valid_project_id(&thread_id) { return Err("Hark 项目标识无效".into()); }
     let proxy_guard = mgr.proxy_write_lock.lock().await;
     let (mut token, _guard) = cancel.register(&uuid, "hark_open_thread");
     let snapshot = mgr.get_snapshot().await;
@@ -1111,7 +1127,7 @@ async fn muse_native_quota_probe(
     return Err("请先处理账号归属或清理状态".into());
   }
   let setting = account.proxy.as_ref();
-  let egress = match egress::resolve_for_app(&app, setting) {
+  let egress = match resolve_account_egress(&app, setting) {
     Ok(e) => e,
     Err(e) => {
       mgr.record_native_quota(&app, &uuid, None).await?;
@@ -1288,7 +1304,7 @@ async fn check_new_muse_conversation(
       result = tokio::time::timeout(std::time::Duration::from_secs(26), async {
         let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
         if header.is_empty() { return Ok::<_, String>(false); }
-        let egress = egress::resolve_for_app(&app, account.proxy.as_ref())?;
+        let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
         let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
         muse_sessions::verify_first_message(&egress, &cookies, session, &attempt.digest).await
       }) => result.is_ok_and(|result| result.unwrap_or(false)),
@@ -1996,7 +2012,7 @@ async fn measure_account_proxy(
     let Some(setting) = setting.filter(|setting| setting.enabled) else {
       return Err("该账号尚未启用代理".into());
     };
-    let client = egress::resolve_for_app(&app, Some(&setting))?
+    let client = resolve_account_egress(&app, Some(&setting))?
       .http_client(std::time::Duration::from_secs(15), false)
       .map_err(|_| "无法初始化代理测速")?;
     let started = std::time::Instant::now();

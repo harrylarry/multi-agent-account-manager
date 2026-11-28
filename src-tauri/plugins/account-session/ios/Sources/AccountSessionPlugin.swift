@@ -438,30 +438,17 @@ class AccountSessionPlugin: Plugin {
   @objc public func getSessionCookies(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(GetSessionCookiesArgs.self)
     DispatchQueue.main.async {
-      guard let identifier = UUID(uuidString: args.uuid) else {
+      let provider = args.provider ?? "muse"
+      guard ["muse", "hark"].contains(provider) else {
+        invoke.reject("不支持的登录态服务")
+        return
+      }
+      guard UUID(uuidString: args.uuid) != nil else {
         invoke.reject("无效的会话标识")
         return
       }
-      let store = RecentAccountPages.dataStore(providerId: args.provider ?? "muse", uuid: args.uuid)
-        ?? WKWebsiteDataStore(forIdentifier: identifier)
-      store.httpCookieStore.getAllCookies { [store] cookies in
-        defer { withExtendedLifetime(store) {} }
-        let mine: [HTTPCookie]
-        switch args.provider {
-        case nil, "muse":
-          mine = cookies.filter { $0.domain == "muse.ai" || $0.domain.hasSuffix(".muse.ai") }
-        case "hark":
-          mine = cookies.filter { cookie in
-            let domain = cookie.domain.lowercased()
-            let validDomain = domain == "app.hark.com" || domain == ".app.hark.com" || domain == ".hark.com"
-            let validPath = cookie.path == "/" || cookie.path == "/api" || cookie.path == "/api/"
-            return validDomain && validPath && (cookie.expiresDate.map { $0 > Date() } ?? true)
-          }
-        default:
-          invoke.reject("不支持的登录态服务")
-          return
-        }
-        invoke.resolve(["cookies": mine.map { ["name": $0.name, "value": $0.value] }])
+      AccountSessionCoordinator.readSessionCookies(provider: provider, uuid: args.uuid) { cookies in
+        invoke.resolve(["cookies": cookies.map { ["name": $0.name, "value": $0.value] }])
       }
     }
   }

@@ -1,5 +1,13 @@
-use crate::{hark_native::{checked_json, HarkSessionSummary}, probe_cancel::CancelToken, send_ledger::{MissionGuard, SendLedger}};
-use reqwest::{header::{HeaderValue, ACCEPT, CONTENT_TYPE, COOKIE, ORIGIN, REFERER}, Client, Method, RequestBuilder};
+use crate::{probe_cancel::CancelToken, send_ledger::{MissionGuard, SendLedger}};
+use reqwest::{header::{CONTENT_TYPE}, Method};
+#[cfg(target_os = "ios")]
+pub(crate) use crate::hark_sessions::{list_projects, project_is_main};
+pub(crate) use crate::hark_sessions::Transport;
+use crate::hark_sessions::{checked_json, project_id, projects};
+#[cfg(target_os = "ios")]
+use crate::hark_sessions::valid_project_id;
+#[cfg(test)]
+use reqwest::{header::HeaderValue, Client};
 use serde::Serialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -16,65 +24,6 @@ pub struct SendReport {
   pub completed_text: Option<String>,
 }
 
-pub(crate) struct Transport<'a> {
-  pub client: Client,
-  pub cookie: HeaderValue,
-  pub timezone: &'a str,
-  pub origin: &'a str,
-}
-
-impl Transport<'_> {
-  fn request(&self, method: Method, path: &str, query: &[(&str, &str)]) -> Result<RequestBuilder, String> {
-    let mut url = url::Url::parse(&format!("{}/api{path}", self.origin)).map_err(|_| "Hark 端点无效")?;
-    if !query.is_empty() { url.query_pairs_mut().extend_pairs(query); }
-    Ok(self.client.request(method, url)
-      .header(COOKIE, self.cookie.clone()).header(ACCEPT, "application/json")
-      .header(ORIGIN, self.origin).header(REFERER, format!("{}/", self.origin))
-      .header("X-Hark-Timezone", self.timezone))
-  }
-
-  async fn read(&self, req: RequestBuilder) -> Result<Value, String> {
-    checked_json(req.send().await.map_err(|e| crate::egress::safe_http_error("Hark 隔离会话", &e))?).await
-  }
-
-  async fn projects(&self) -> Result<Value, String> {
-    self.read(self.request(Method::GET, "/conversations", &[])?).await
-  }
-}
-
-pub(crate) fn valid_project_id(id: &str) -> bool {
-  !id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-}
-
-fn project_id(value: &Value) -> Option<&str> {
-  value["conversationId"].as_str().or_else(|| value["conversation_id"].as_str())
-    .or_else(|| value["conversation"]["id"].as_str()).or_else(|| value["id"].as_str())
-    .filter(|id| valid_project_id(id))
-}
-
-fn projects(list: &Value) -> Result<&[Value], String> {
-  list.as_array().or_else(|| list["conversations"].as_array()).map(Vec::as_slice)
-    .ok_or("Hark 会话列表格式无法核验".into())
-}
-
-pub(crate) async fn list_projects(transport: &Transport<'_>) -> Result<Vec<HarkSessionSummary>, String> {
-  let response = transport.projects().await?;
-  let rows = projects(&response)?;
-  let mut result = Vec::new();
-  for row in rows {
-    let Some(id) = project_id(row) else { return Err("Hark 会话列表含无法核验的标识".into()); };
-    let conversation = row.get("conversation").unwrap_or(row);
-    let title = conversation["title"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or("未命名会话");
-    let updated_at_ms = ["updatedAtMs", "updated_at_ms"].iter()
-      .find_map(|key| conversation[*key].as_u64()).filter(|time| *time <= 8_640_000_000_000_000);
-    result.push(HarkSessionSummary {
-      id: id.to_owned(), title: title.chars().take(500).collect(), updated_at_ms,
-      pinned: conversation["pinned"] == true, archived: conversation["archived"] == true,
-    });
-  }
-  Ok(result)
-}
-
 #[cfg(target_os = "ios")]
 pub(crate) async fn fetch_unread_total(
   app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>, timezone: &str,
@@ -85,16 +34,6 @@ pub(crate) async fn fetch_unread_total(
     .map_err(|error| crate::egress::safe_http_error("Hark 未读查询", &error))?;
   let raw = checked_json(response).await?;
   Ok(crate::muse_sessions::parse_unread_total(&raw))
-}
-
-pub(crate) async fn project_is_main(transport: &Transport<'_>, id: &str) -> Result<bool, String> {
-  if !valid_project_id(id) { return Err("Hark 项目标识无效".into()); }
-  let main = transport.read(transport.request(Method::GET, "/conversations/main", &[("timezone", transport.timezone)])?).await?;
-  let main_id = project_id(&main).or_else(|| main["main"]["id"].as_str()).ok_or("Hark 主会话不可核验")?;
-  if main_id == id { return Ok(true); }
-  let list = transport.projects().await?;
-  if projects(&list)?.iter().any(|row| project_id(row) == Some(id)) { Ok(false) }
-  else { Err("该会话不在所选账号的项目列表中".into()) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

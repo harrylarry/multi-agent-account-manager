@@ -1520,7 +1520,7 @@ impl SessionManager {
         let header = zeroize::Zeroizing::new(crate::muse_native::cookie_header_for(app, &uuid).await?);
         if header.is_empty() { return Err("缺少可用登录态".to_string()); }
         let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-        let egress = crate::egress::resolve_for_app(app, account.proxy.as_ref())?;
+        let egress = crate::resolve_account_egress(app, account.proxy.as_ref())?;
         Box::pin(crate::muse_sessions::fetch_unread(&egress, &cookies, thread, target.primary, target.parked_at_ms, &mut timing)).await
       });
       let result = tokio::select! {
@@ -1545,30 +1545,7 @@ impl SessionManager {
       ) else { continue; };
       let account = &mut locked.store.accounts[index];
       let previous = account.clone();
-      let status = match result {
-        Ok(Ok((_, Some(id), status))) => {
-          let digest = ring::digest::digest(&ring::digest::SHA256, format!("{uuid}|complete|{id}").as_bytes());
-          let key: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-          if !account.task_notice_keys.contains(&key) {
-            if account.task_notice_keys.len() >= 256 {
-              account.task_notice_keys.drain(..account.task_notice_keys.len() - 255);
-            }
-            account.task_notice_keys.push(key);
-            account.has_unread_reply = true;
-            account.last_task_reply_at_ms = Some(now_ms());
-          }
-          status
-        }
-        Ok(Ok((Some(counts), _, status))) => {
-          let new_reply = crate::muse_sessions::update_unread_counts(&mut account.muse_unread_counts, &counts);
-          if new_reply { account.has_unread_reply = true; }
-          if counts.values().any(|count| *count > 0) { "unread" } else if thread.is_some() || target.primary { status } else { "zero" }
-        }
-        Ok(Ok((None, _, status))) => status,
-        Ok(Err(_)) => "network_or_protocol",
-        Err(_) => "timeout",
-      };
-      account.muse_unread_status = Some(status.into());
+      let status = crate::muse_sessions::apply_unread(account, result.map_err(|_| ()), thread.is_some() || target.primary);
       timing.state = status;
       timing.expected_dot = Some(account.has_unread_reply);
       if *account == previous {

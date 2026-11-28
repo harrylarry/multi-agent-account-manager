@@ -23,6 +23,7 @@ final class ManagerSessions {
     private var nextSequence: Int64 = 0
     private var session: IosAccountSessionSpec?
     private var committed = false
+    private var catchUp: Task<Void, Never>?
     private let onUpdate: ([String: Any]?, IosAccountSessionSpec?, Bool, String?) -> Void
     private let onEvent: (String, [String: Any]) -> Void
     private let logger = Logger(subsystem: "com.ldjx.accountmanager", category: "manager-events")
@@ -58,6 +59,128 @@ final class ManagerSessions {
         try show(row)
     }
 
+    private func query(
+        _ request: [String: Any], provider: String, uuid: String
+    ) async throws -> [String: Any] {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        let env = ProcessInfo.processInfo.environment
+        if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
+           let fixture = env["DIEHAO_HISTORY_FIXTURE"] {
+            switch request["kind"] as? String {
+            case "history":
+                return ["state": "history_completed", "completed": "fixture-completion-1"]
+            case "verifyHarkThread":
+                guard request["threadId"] as? String == "hark-fixture" else {
+                    throw SessionError(message: "该会话不在所选账号的项目列表中。")
+                }
+                return ["main": false]
+            default:
+                guard fixture == "online" else { throw SessionError(message: "模拟会话读取失败。") }
+                let muse = provider == "muse"
+                return ["items": [[
+                    "id": muse ? "9473b732-2493-40c2-b2de-6e45a1813116" : "hark-fixture",
+                    "title": muse ? "Muse 缓存会话" : "Hark 缓存会话",
+                    "updatedAtMs": 1_700_000_000_000, "pinned": false, "archived": false,
+                ]]]
+            }
+        }
+        #endif
+        let cookies: [[String]] = await withCheckedContinuation { continuation in
+            var finished = false
+            let finish: ([[String]]) -> Void = { pairs in
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: pairs)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (provider == "muse" ? 15 : 10)) { finish([]) }
+            AccountSessionCoordinator.readSessionCookies(provider: provider, uuid: uuid) { cookies in
+                finish(cookies.map { [$0.name, $0.value] })
+            }
+        }
+        try Task.checkCancellation()
+        let file = accountFile
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try ManagerSnapshot.query(request, cookies: cookies, file: file) })
+            }
+        }
+    }
+
+    private func queryRequest(kind: String, provider: String, uuid: String) throws -> [String: Any] {
+        var request: [String: Any] = ["kind": "queryContext", "providerId": provider, "uuid": uuid]
+        let response = try ManagerSnapshot.session(request, file: accountFile)
+        guard let context = response["context"] as? String else { throw SessionError(message: "无法核对账号资料。") }
+        request["kind"] = kind
+        request["context"] = context
+        return request
+    }
+
+    func list(provider: String, uuid: String) async throws -> [[String: Any]] {
+        let request = try queryRequest(kind: "list", provider: provider, uuid: uuid)
+        let result = try await query(request, provider: provider, uuid: uuid)
+        guard let items = result["items"] as? [[String: Any]] else {
+            throw SessionError(message: "会话列表格式无效。")
+        }
+        return items
+    }
+
+    func openThread(provider: String, uuid: String, id: String) async throws {
+        let sequence = nextSequence
+        var request = try queryRequest(kind: "openThread", provider: provider, uuid: uuid)
+        request["threadId"] = id
+        if provider == "hark" {
+            request["kind"] = "verifyHarkThread"
+            let result = try await query(request, provider: provider, uuid: uuid)
+            guard let main = result["main"] as? Bool else { throw SessionError(message: "Hark 会话归属未核验。") }
+            request["kind"] = "openThread"
+            request["main"] = main
+        }
+        guard nextSequence == sequence, session == nil, UIApplication.shared.applicationState == .active else {
+            throw SessionError(message: "页面已切换，请重新选择会话。")
+        }
+        try show(ManagerSnapshot.session(request, file: accountFile))
+    }
+
+    private var canCatchUp: Bool {
+        session == nil && UIApplication.shared.applicationState == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    func updateUnreadBadge(from payload: [String: Any]) {
+        let accounts = payload["accounts"] as? [[String: Any]] ?? []
+        coordinator.setUnreadBadge(accounts.contains { $0["hasUnreadReply"] as? Bool == true })
+    }
+
+    private func beginCatchUp(_ targets: [[String: Any]]) {
+        guard canCatchUp, !targets.isEmpty else { return }
+        catchUp?.cancel()
+        let sequence = nextSequence
+        catchUp = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for target in targets.prefix(8) {
+                guard !Task.isCancelled, self.canCatchUp, self.nextSequence == sequence else { return }
+                guard let uuid = target["uuid"] as? String,
+                      let parked = target["parkedAtMs"] as? NSNumber, parked.int64Value > 0 else { continue }
+                do {
+                    var request = try self.queryRequest(kind: "history", provider: "muse", uuid: uuid)
+                    request["parkedAtMs"] = parked
+                    request["threadId"] = target["threadId"]
+                    request["primary"] = target["primary"]
+                    let observed = try await self.query(request, provider: "muse", uuid: uuid)
+                    guard !Task.isCancelled, self.canCatchUp, self.nextSequence == sequence else { return }
+                    request["kind"] = "applyUnread"
+                    request["hasHistoryTarget"] = target["threadId"] != nil || target["primary"] as? Bool == true
+                    request["observation"] = observed
+                    let payload = try ManagerSnapshot.session(request, file: self.accountFile)
+                    self.updateUnreadBadge(from: payload)
+                    self.onUpdate(payload, nil, false, nil)
+                } catch {
+                    // A signed-out or changed account cannot accept a stale observation.
+                    continue
+                }
+            }
+        }
+    }
+
     private func show(_ row: [String: Any]) throws {
         guard let presenter, presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
             throw SessionError(message: "请返回账号列表后再打开会话。")
@@ -76,6 +199,7 @@ final class ManagerSessions {
             throw SessionError(message: reason)
         }
 
+        catchUp?.cancel()
         nextSequence += 1
         let spec = IosAccountSessionSpec(
             providerId: account.providerId, providerName: account.providerName, uuid: account.uuid,
@@ -108,7 +232,7 @@ final class ManagerSessions {
                   session?.providerId != provider || session?.uuid != id else { return }
             do {
                 let payload = try ManagerSnapshot.session(["kind": kind, "providerId": provider, "uuid": id], file: accountFile)
-                coordinator.setUnreadBadge(true)
+                updateUnreadBadge(from: payload)
                 onUpdate(payload, session, committed, nil)
             } catch {
                 logger.error("Unable to save a parked account unread event")
@@ -122,8 +246,17 @@ final class ManagerSessions {
             onEvent("update-progress", progress)
             return
         case "foregroundTaskCatchUp":
-            // TaskWatcher already sweeps parked pages. The native history catch-up service is still pending.
-            logger.debug("Native foreground history reconciliation is pending in the Swift host")
+            var targets = event["targets"] as? [[String: Any]] ?? []
+            #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+            let env = ProcessInfo.processInfo.environment
+            if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil, env["DIEHAO_HISTORY_FIXTURE"] != nil,
+               let rows = try? ManagerSnapshot.load(from: accountFile).payload["accounts"] as? [[String: Any]],
+               let account = rows.first(where: { $0["alias"] as? String == "Muse A" }),
+               let uuid = account["uuid"] as? String {
+                targets = [["uuid": uuid, "primary": true, "parkedAtMs": 1_700_000_000_000]]
+            }
+            #endif
+            beginCatchUp(targets)
             return
         case "activityClosed", "sessionFailed", "pageCommitVisible", "identityDetected", "sessionLoggedOut":
             break
@@ -156,9 +289,7 @@ final class ManagerSessions {
                     coordinator.currentViewController()?.updateCommittedTitle(switchSeq: sequence, viewInstanceId: instance, title: title)
                 }
             }
-            if let rows = payload["accounts"] as? [[String: Any]] {
-                coordinator.setUnreadBadge(rows.contains { $0["hasUnreadReply"] as? Bool == true })
-            }
+            updateUnreadBadge(from: payload)
             onUpdate(payload, spec, committed, nil)
         } catch {
             if kind == "pageCommitVisible" {

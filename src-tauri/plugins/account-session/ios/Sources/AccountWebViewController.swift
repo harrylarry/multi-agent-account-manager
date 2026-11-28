@@ -165,9 +165,9 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     unreadDot.backgroundColor = UIColor(hex: 0xEF4444)
     unreadDot.layer.cornerRadius = 4
     unreadDot.translatesAutoresizingMaskIntoConstraints = false
-    unreadDot.isHidden = !AccountSessionCoordinator.shared.currentUnreadBadge()
     backButton.addSubview(unreadDot)
     unreadDotView = unreadDot
+    setUnreadDotVisible(AccountSessionCoordinator.shared.currentUnreadBadge())
     if let titleLabel = backButton.titleLabel {
       NSLayoutConstraint.activate([
         unreadDot.widthAnchor.constraint(equalToConstant: 8),
@@ -376,6 +376,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   /// stored state when the dot is created).
   func setUnreadDotVisible(_ visible: Bool) {
     unreadDotView?.isHidden = !visible
+    (unreadDotView?.superview as? UIButton)?.accessibilityValue = visible ? "有未读回复" : nil
   }
 
   // MARK: - Session binding

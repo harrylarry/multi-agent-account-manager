@@ -153,7 +153,7 @@ async fn diagnose_inner(
       cookies.len(),
       cookies.names()
     );
-    let egress = match crate::egress::resolve_for_app(app, setting) {
+    let egress = match crate::resolve_account_egress(app, setting) {
       Ok(e) => e,
       Err(e) => {
         cookies.zeroize();
@@ -1066,7 +1066,7 @@ pub fn liveness_start(
             });
             return;
           }
-          let egress = match crate::egress::resolve_for_app(&app_owned, setting.as_ref()) {
+          let egress = match crate::resolve_account_egress(&app_owned, setting.as_ref()) {
             Ok(e) => e,
             Err(e) => {
               state_owned.set(|l| {
@@ -1229,7 +1229,7 @@ pub async fn lease_probe(
   let cookie = cookie_header_for(app, uuid).await?;
   let cookies = muse_native_client::cookie::SessionCookies::from_header(&cookie);
   // 控制面 HTTP 走账号级出站策略（启用代理时经代理，失败不直连）。
-  let egress = crate::egress::resolve_for_app(app, setting)?;
+  let egress = crate::resolve_account_egress(app, setting)?;
   let fetch = egress.http().map_err(|e| e.to_string())?;
   let mut cp = muse_native_client::control_plane::MuseControlPlane::new(fetch, cookies);
   let note = concat!(
@@ -1396,7 +1396,7 @@ pub async fn watch_probe(
         error: Some("该账号在 Spike App 里还没有 muse.ai 登录态".to_string()),
       });
     }
-    let egress = crate::egress::resolve_for_app(app, setting)?;
+    let egress = crate::resolve_account_egress(app, setting)?;
     let connected = match egress.connect(&cookies).await {
       Ok(c) => c,
       Err(e) => {
@@ -1546,7 +1546,7 @@ pub async fn approvals_probe(
         items: Vec::new(), error: Some("该账号还没有 muse.ai 登录态".to_string()),
       });
     }
-    let egress = crate::egress::resolve_for_app(app, setting)?;
+    let egress = crate::resolve_account_egress(app, setting)?;
     let mut connected = match egress.connect(&cookies).await {
       Ok(c) => c,
       Err(e) => {
@@ -1920,4 +1920,17 @@ mod tests {
       assert_ne!(v, "extended");
     }
   }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) async fn fetch_unread_total(
+  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>,
+) -> Result<Option<u64>, String> {
+  let header = zeroize::Zeroizing::new(crate::muse_native::cookie_header_for(app, uuid).await?);
+  if header.is_empty() { return Ok(None); }
+  let egress = crate::resolve_account_egress(app, setting)?;
+  let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
+  let mut gateway = Box::pin(egress.connect(&cookies)).await.map_err(|_| "无法连接 Muse 网关")?;
+  let body = Box::pin(crate::muse_sessions::request(&mut gateway, "/chat/unread-count")).await?;
+  Ok(serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(crate::muse_sessions::parse_unread_total))
 }

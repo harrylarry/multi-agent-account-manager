@@ -1,6 +1,8 @@
 //! Hark Phase 0 read-only probe. The sync routes and frame shapes follow
 //! BotArk (MIT), src/main/hark/harkClient.ts.
 
+#[cfg(any(target_os = "ios", test))]
+use crate::hark_sessions::checked_json;
 use serde::Serialize;
 #[cfg(any(target_os = "ios", test))]
 use std::collections::HashMap;
@@ -11,16 +13,6 @@ enum JobState {
   Running,
   Completed,
   Failed,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HarkSessionSummary {
-  pub(crate) id: String,
-  pub(crate) title: String,
-  pub(crate) updated_at_ms: Option<u64>,
-  pub(crate) pinned: bool,
-  pub(crate) archived: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -405,7 +397,7 @@ pub(crate) async fn account_http(
   use std::time::Duration;
   use zeroize::Zeroizing;
 
-    let egress = crate::egress::resolve_for_app(app, setting)?;
+    let egress = crate::resolve_account_egress(app, setting)?;
     let client = egress
       .http_client_no_retry(Duration::from_secs(18))
       .map_err(|e| e.to_string())?;
@@ -557,25 +549,6 @@ async fn run_probe(
   result.completed_ids = tracker.completed_ids;
   result.replies = tracker.reply_order.iter().rev().take(20).filter_map(|id| tracker.replies.remove(id)).collect();
   result
-}
-
-#[cfg(any(target_os = "ios", test))]
-pub(crate) async fn checked_json(mut response: reqwest::Response) -> Result<serde_json::Value, String> {
-  if !response.status().is_success() {
-    return Err(format!("Hark HTTP {}", response.status().as_u16()));
-  }
-  let mut body = Vec::new();
-  while let Some(bytes) = response
-    .chunk()
-    .await
-    .map_err(|e| crate::egress::safe_http_error("读取 Hark 响应", &e))?
-  {
-    if body.len().saturating_add(bytes.len()) > 4 * 1024 * 1024 {
-      return Err("Hark 响应超出诊断容量".to_string());
-    }
-    body.extend(bytes);
-  }
-  serde_json::from_slice(&body).map_err(|_| "Hark JSON 响应无法解析".to_string())
 }
 
 #[cfg(any(target_os = "ios", test))]

@@ -57,6 +57,84 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testOriginalSessionsCacheAndForegroundUnread() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launch()
+        open("Muse A", in: app)
+        assertFixtureState("当前账号未登录", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        app.buttons["会话"].firstMatch.tap()
+        let muse = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Muse 缓存会话")).firstMatch
+        let hark = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Hark 缓存会话")).firstMatch
+        XCTAssertTrue(muse.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(hark.exists)
+        app.buttons["账号"].firstMatch.tap()
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        assertFixtureState("当前账号未登录", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        app.buttons["会话"].firstMatch.tap()
+        XCTAssertTrue(hark.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(muse.exists)
+
+        app.buttons["账号"].firstMatch.tap()
+        select("Muse", whileShowing: "Hark", in: app)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        app.buttons["总览"].tap()
+        let unread = app.webViews.staticTexts["未读回复"]
+        XCTAssertTrue(unread.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.webViews.buttons["Muse A"].exists, app.debugDescription)
+        XCTAssertFalse(app.webViews.buttons["Muse B"].exists)
+        app.terminate()
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "offline"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["当前服务，Hark"].waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["会话"].firstMatch.tap()
+        XCTAssertTrue(hark.waitForExistence(timeout: 15), app.debugDescription)
+        app.webViews.buttons["刷新"].tap()
+        XCTAssertTrue(app.webViews.buttons["重试失败账号"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(hark.exists)
+        XCTAssertFalse(muse.exists)
+        app.buttons["账号"].firstMatch.tap()
+        app.buttons["总览"].tap()
+        XCTAssertFalse(unread.exists)
+        app.buttons["返回"].tap()
+        open("Hark A", in: app)
+        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(app.buttons["← 账号"].value as? String, "有未读回复")
+        returnToManager(app)
+        select("Muse", whileShowing: "Hark", in: app)
+        app.buttons["总览"].tap()
+        XCTAssertTrue(unread.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["返回"].tap()
+        app.buttons["会话"].firstMatch.tap()
+        XCTAssertTrue(muse.waitForExistence(timeout: 15), app.debugDescription)
+        app.webViews.buttons["刷新"].tap()
+        XCTAssertTrue(app.webViews.buttons["重试失败账号"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(muse.exists)
+        muse.tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        let cleared = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value != %@", "有未读回复"), object: app.buttons["← 账号"])
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
+        returnToManager(app)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        app.buttons["总览"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["当前没有需要跟进的事项"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(unread.exists)
+    }
+
+    @MainActor
     private func open(_ alias: String, in app: XCUIApplication) {
         let row = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", alias)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)

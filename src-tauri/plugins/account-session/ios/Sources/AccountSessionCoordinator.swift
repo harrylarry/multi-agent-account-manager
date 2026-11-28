@@ -82,6 +82,30 @@ final class AccountSessionCoordinator {
   typealias EventSink = ([String: Any]) -> Void
   static let shared = AccountSessionCoordinator()
 
+  /// Read only the original provider's API cookie scope from this account's store.
+  @MainActor
+  static func readSessionCookies(provider: String, uuid: String, completion: @escaping ([HTTPCookie]) -> Void) {
+    guard let identifier = UUID(uuidString: uuid), ["muse", "hark"].contains(provider) else {
+      completion([])
+      return
+    }
+    let store = RecentAccountPages.dataStore(providerId: provider, uuid: uuid)
+      ?? WKWebsiteDataStore(forIdentifier: identifier)
+    store.httpCookieStore.getAllCookies { [store] cookies in
+      defer { withExtendedLifetime(store) {} }
+      let mine = cookies.filter { cookie in
+        if provider == "muse" {
+          return cookie.domain == "muse.ai" || cookie.domain.hasSuffix(".muse.ai")
+        }
+        let domain = cookie.domain.lowercased()
+        let validDomain = domain == "app.hark.com" || domain == ".app.hark.com" || domain == ".hark.com"
+        let validPath = cookie.path == "/" || cookie.path == "/api" || cookie.path == "/api/"
+        return validDomain && validPath && (cookie.expiresDate.map { $0 > Date() } ?? true)
+      }
+      completion(mine)
+    }
+  }
+
   // NSRecursiveLock: emit* methods lock and then call isCurrentLocked-style
   // checks that also lock — exactly like Kotlin's reentrant `synchronized`.
   private let lock = NSRecursiveLock()

@@ -44,10 +44,29 @@ struct ManagerSnapshot {
     }
 
     static func session(_ request: [String: Any], file: URL) throws -> [String: Any] {
+        try call(request, file: file) { diehao_manager_session($0, $1) }
+    }
+
+    static func query(_ request: [String: Any], cookies: [[String]], file: URL) throws -> [String: Any] {
+        let input = try JSONEncoder().encode(cookies)
+        var bytes = Array(input) + [0]
+        defer { _ = bytes.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+        return try bytes.withUnsafeBytes { buffer in
+            guard let pointer = buffer.bindMemory(to: CChar.self).baseAddress else {
+                throw SessionError(message: "账号登录态不可用。")
+            }
+            return try call(request, file: file) { diehao_manager_query($0, $1, pointer) }
+        }
+    }
+
+    private static func call(
+        _ request: [String: Any], file: URL,
+        invoke: (UnsafePointer<CChar>, UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?
+    ) throws -> [String: Any] {
         let input = try JSONSerialization.data(withJSONObject: request)
         let json = String(decoding: input, as: UTF8.self)
         guard let bytes = file.path.withCString({ path in
-            json.withCString { diehao_manager_session(path, $0) }
+            json.withCString { invoke(path, $0) }
         }) else { throw SessionError(message: "原版会话服务暂不可用。") }
         defer { diehao_manager_snapshot_free(bytes) }
         let response = try JSONSerialization.jsonObject(with: Data(String(cString: bytes).utf8)) as? [String: Any]

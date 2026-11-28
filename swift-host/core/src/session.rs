@@ -7,7 +7,7 @@ use storage::{AccountKey, AccountRecord, AccountsStoreFile, AuthState};
 use url::Url;
 use uuid::Uuid;
 
-fn checked_account(store: &AccountsStoreFile, request: &Value) -> Result<usize, String> {
+pub(crate) fn checked_account(store: &AccountsStoreFile, request: &Value) -> Result<usize, String> {
     let provider = request["providerId"].as_str().and_then(ProviderId::parse).ok_or("服务标识无效。")?;
     let uuid = request["uuid"].as_str().and_then(storage::normalize_uuid).ok_or("账号 UUID 无效。")?;
     if store.pending_cleanup.iter().any(|key| key.uuid == uuid) {
@@ -38,6 +38,30 @@ fn session_spec(account: &AccountRecord) -> Result<Value, String> {
         "timezone": account.timezone, "language": account.language,
         "entryUrl": provider.info.entry_url, "allowedHosts": provider.allowed_hosts, "proxy": proxy,
     }))
+}
+
+pub(crate) fn authenticated_account<'a>(store: &'a AccountsStoreFile, request: &Value) -> Result<&'a AccountRecord, String> {
+    if !storage::detect_conflicts(&store.accounts).is_empty() {
+        return Err("请先处理账号 UUID 归属冲突。".into());
+    }
+    let account = &store.accounts[checked_account(store, request)?];
+    if account.auth_state != AuthState::Authenticated {
+        return Err("请先登录此账号。".into());
+    }
+    Ok(account)
+}
+
+pub(crate) fn account_context(account: &AccountRecord) -> String {
+    let route = json!([account.provider_id, account.uuid, account.proxy, account.timezone]);
+    let digest = ring::digest::digest(&ring::digest::SHA256, route.to_string().as_bytes());
+    digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(crate) fn check_context(account: &AccountRecord, request: &Value) -> Result<(), String> {
+    if request["context"].as_str() != Some(&account_context(account)) {
+        return Err("账号设置有变化，会话读取已停止。".into());
+    }
+    Ok(())
 }
 
 pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
@@ -74,6 +98,41 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
             Ok(json!({ "spec": spec, "snapshot": manager_payload(store)? }))
         }
         Some("open") => session_spec(&store.accounts[checked_account(&store, &request)?]),
+        Some("queryContext") => {
+            let account = authenticated_account(&store, &request)?;
+            Ok(json!({ "context": account_context(account) }))
+        }
+        Some("openThread") => {
+            let account = authenticated_account(&store, &request)?;
+            let id = request["threadId"].as_str().ok_or("会话标识无效。")?;
+            let url = match account.provider_id {
+                ProviderId::Muse => format!("https://muse.ai/thread/{}", Uuid::parse_str(id).map_err(|_| "会话标识无效。")?),
+                ProviderId::Hark => {
+                    check_context(account, &request)?;
+                    let main = request["main"].as_bool().ok_or("Hark 会话归属未核验。")?;
+                    if id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)) {
+                        return Err("会话标识无效。".into());
+                    }
+                    if main { "https://hark.com/chat".into() } else { format!("https://hark.com/project/{id}") }
+                }
+            };
+            let mut spec = session_spec(account)?;
+            spec["entryUrl"] = json!(url);
+            Ok(spec)
+        }
+        #[cfg(target_os = "ios")]
+        Some("applyUnread") => {
+            let account = authenticated_account(&store, &request)?;
+            check_context(account, &request)?;
+            if account.provider_id != ProviderId::Muse { return Err("此账号不支持前台历史补同步。".into()); }
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let previous = account.clone();
+            let result = crate::query::decode_observation(&request["observation"])?;
+            crate::muse_sessions::apply_unread(account, result, request["hasHistoryTarget"] == true);
+            if *account != previous { write_store(path, &store)?; }
+            manager_payload(store)
+        }
         Some("taskReplyDetected") => {
             let index = checked_account(&store, &request)?;
             let account = &mut store.accounts[index];

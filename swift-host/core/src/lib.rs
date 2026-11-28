@@ -5,6 +5,28 @@ mod providers;
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/storage.rs"]
 mod storage;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/egress.rs"]
+mod egress;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/hark_sessions.rs"]
+mod hark_sessions;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/muse_sessions.rs"]
+mod muse_sessions;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/secrets.rs"]
+mod secrets;
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/send_ledger.rs"]
+mod send_ledger;
+#[cfg(target_os = "ios")]
+mod query;
 mod session;
 pub use session::session_command;
 
@@ -96,6 +118,10 @@ pub unsafe extern "C" fn diehao_manager_session(path: *const c_char, request: *c
         let input = serde_json::from_slice(CStr::from_ptr(request).to_bytes()).map_err(|_| "会话请求无效。")?;
         session_command(Path::new(path), input)
     })();
+    encode_response(response)
+}
+
+fn encode_response(response: Result<Value, String>) -> *mut c_char {
     let json = match response {
         Ok(value) => json!({ "value": value }),
         Err(error) => json!({ "error": error }),

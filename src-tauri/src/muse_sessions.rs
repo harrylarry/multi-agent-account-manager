@@ -51,7 +51,7 @@ async fn fetch_list(
 }
 
 #[cfg(target_os = "ios")]
-async fn request(gateway: &mut crate::egress::AccountGateway, path: &str) -> Result<Vec<u8>, String> {
+pub(crate) async fn request(gateway: &mut crate::egress::AccountGateway, path: &str) -> Result<Vec<u8>, String> {
   use muse_native_client::transport::{HttpRequest, Service};
   let (status, body) = gateway.request(HttpRequest {
     service: Service::Daemon,
@@ -70,19 +70,6 @@ pub(crate) fn parse_unread_total(raw: &Value) -> Option<u64> {
   if raw["ok"] == false || !raw["error"].is_null() { return None; }
   let body = raw.get("result").unwrap_or(raw);
   ["count", "unread_count", "unreadCount"].iter().find_map(|key| body[*key].as_u64())
-}
-
-#[cfg(target_os = "ios")]
-pub(crate) async fn fetch_unread_total(
-  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>,
-) -> Result<Option<u64>, String> {
-  let header = zeroize::Zeroizing::new(crate::muse_native::cookie_header_for(app, uuid).await?);
-  if header.is_empty() { return Ok(None); }
-  let egress = crate::egress::resolve_for_app(app, setting)?;
-  let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-  let mut gateway = Box::pin(egress.connect(&cookies)).await.map_err(|_| "无法连接 Muse 网关")?;
-  let body = Box::pin(request(&mut gateway, "/chat/unread-count")).await?;
-  Ok(serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(parse_unread_total))
 }
 
 #[derive(Serialize)]
@@ -176,6 +163,44 @@ fn matches_first_message(body: &[u8], session_id: Uuid, digest: &str) -> bool {
 }
 
 #[cfg(target_os = "ios")]
+pub(crate) type UnreadObservation = (
+  Option<std::collections::BTreeMap<Uuid, u64>>, Option<String>, &'static str,
+);
+
+#[cfg(target_os = "ios")]
+pub(crate) fn apply_unread(
+  account: &mut crate::storage::AccountRecord,
+  result: Result<Result<UnreadObservation, String>, ()>,
+  has_history_target: bool,
+) -> &'static str {
+  let status = match result {
+    Ok(Ok((_, Some(id), status))) => {
+      let digest = ring::digest::digest(&ring::digest::SHA256, format!("{}|complete|{id}", account.uuid).as_bytes());
+      let key: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+      if !account.task_notice_keys.contains(&key) {
+        if account.task_notice_keys.len() >= 256 {
+          account.task_notice_keys.drain(..account.task_notice_keys.len() - 255);
+        }
+        account.task_notice_keys.push(key);
+        account.has_unread_reply = true;
+        account.last_task_reply_at_ms = Some(crate::storage::now_ms());
+      }
+      status
+    }
+    Ok(Ok((Some(counts), _, status))) => {
+      let new_reply = crate::muse_sessions::update_unread_counts(&mut account.muse_unread_counts, &counts);
+      if new_reply { account.has_unread_reply = true; }
+      if counts.values().any(|count| *count > 0) { "unread" } else if has_history_target { status } else { "zero" }
+    }
+    Ok(Ok((None, _, status))) => status,
+    Ok(Err(_)) => "network_or_protocol",
+    Err(_) => "timeout",
+  };
+  account.muse_unread_status = Some(status.into());
+  status
+}
+
+#[cfg(target_os = "ios")]
 pub async fn fetch_unread(
   egress: &crate::egress::AccountEgress,
   cookies: &muse_native_client::cookie::SessionCookies,
@@ -183,7 +208,7 @@ pub async fn fetch_unread(
   primary: bool,
   parked_at: u64,
   timing: &mut BadgeTiming,
-) -> Result<(Option<std::collections::BTreeMap<Uuid, u64>>, Option<String>, &'static str), String> {
+) -> Result<UnreadObservation, String> {
   let mut gateway = Box::pin(egress.connect(cookies)).await.map_err(|_| "无法连接 Muse 会话网关")?;
   timing.gateway_at_ms = Some(crate::storage::now_ms());
   let has_history_target = thread.is_some() || primary;
