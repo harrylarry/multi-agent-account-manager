@@ -1930,7 +1930,5 @@ pub(crate) async fn fetch_unread_total(
   if header.is_empty() { return Ok(None); }
   let egress = crate::resolve_account_egress(app, setting)?;
   let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
-  let mut gateway = Box::pin(egress.connect(&cookies)).await.map_err(|_| "无法连接 Muse 网关")?;
-  let body = Box::pin(crate::muse_sessions::request(&mut gateway, "/chat/unread-count")).await?;
-  Ok(serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(crate::muse_sessions::parse_unread_total))
+  crate::muse_sessions::fetch_unread_total(&egress, &cookies).await
 }

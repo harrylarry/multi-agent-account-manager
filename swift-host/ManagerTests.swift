@@ -135,6 +135,38 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testHarkUnreadUsesOriginalAccountRefresh() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launch()
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        assertFixtureState("当前账号未登录", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        let row = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Hark A")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription)
+        let top = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 200)))
+        let updated = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "未读检查 1/1")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 12), app.debugDescription)
+        app.buttons["总览"].tap()
+        let unread = app.webViews.staticTexts["未读回复"]
+        XCTAssertTrue(unread.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.webViews.buttons["Hark A"].exists, app.debugDescription)
+        app.buttons["返回"].tap()
+        open("Hark A", in: app)
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        app.buttons["总览"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["当前没有需要跟进的事项"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(unread.exists)
+    }
+
+    @MainActor
     private func open(_ alias: String, in app: XCUIApplication) {
         let row = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", alias)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)

@@ -133,6 +133,18 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
             if *account != previous { write_store(path, &store)?; }
             manager_payload(store)
         }
+        #[cfg(target_os = "ios")]
+        Some("applyManualUnread") => {
+            let account = authenticated_account(&store, &request)?;
+            check_context(account, &request)?;
+            let count = request["count"].as_u64().ok_or("未读计数格式无效。")?;
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let previous = account.clone();
+            account.apply_manual_unread(count);
+            if *account != previous { write_store(path, &store)?; }
+            manager_payload(store)
+        }
         Some("taskReplyDetected") => {
             let index = checked_account(&store, &request)?;
             let account = &mut store.accounts[index];

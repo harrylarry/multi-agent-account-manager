@@ -86,9 +86,13 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         pin(webView)
         pin(glass)
         if let snapshot { sessions.updateUnreadBadge(from: snapshot.payload) }
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelForegroundHistory),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
         TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
+
+    @objc private func cancelForegroundHistory() { sessions.cancelCatchUp() }
 
     private func pin(_ child: UIView) {
         child.translatesAutoresizingMaskIntoConstraints = false
@@ -206,6 +210,20 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             snapshot.setModalActive(active)
         case "get_manager_state":
             break
+        case "refresh_account_unread":
+            guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider),
+                  let uuid = args["uuid"] as? String, let timezone = args["timezone"] as? String else {
+                reply(nil, "账号或时区无效。")
+                return
+            }
+            Task { @MainActor in
+                do {
+                    reply(try await sessions.refreshUnread(provider: provider, uuid: uuid, timezone: timezone), nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            return
         case "list_muse_sessions", "list_hark_sessions", "open_muse_thread", "open_hark_thread":
             guard let uuid = args["uuid"] as? String else {
                 reply(nil, "账号标识无效。")

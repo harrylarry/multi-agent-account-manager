@@ -1,5 +1,5 @@
 use crate::{probe_cancel::CancelToken, send_ledger::{MissionGuard, SendLedger}};
-use reqwest::{header::{CONTENT_TYPE}, Method};
+use reqwest::{header::CONTENT_TYPE, Method};
 #[cfg(target_os = "ios")]
 pub(crate) use crate::hark_sessions::{list_projects, project_is_main};
 pub(crate) use crate::hark_sessions::Transport;
@@ -30,10 +30,7 @@ pub(crate) async fn fetch_unread_total(
 ) -> Result<Option<u64>, String> {
   let (client, cookie) = crate::hark_native::account_http(app, uuid, setting).await?;
   let transport = Transport { client, cookie, timezone, origin: "https://app.hark.com" };
-  let response = transport.request(Method::GET, "/conversations/unread-count", &[])?.send().await
-    .map_err(|error| crate::egress::safe_http_error("Hark 未读查询", &error))?;
-  let raw = checked_json(response).await?;
-  Ok(crate::muse_sessions::parse_unread_total(&raw))
+  crate::hark_sessions::fetch_unread_total(&transport).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

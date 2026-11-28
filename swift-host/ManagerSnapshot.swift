@@ -47,15 +47,23 @@ struct ManagerSnapshot {
         try call(request, file: file) { diehao_manager_session($0, $1) }
     }
 
-    static func query(_ request: [String: Any], cookies: [[String]], file: URL) throws -> [String: Any] {
-        let input = try JSONEncoder().encode(cookies)
-        var bytes = Array(input) + [0]
-        defer { _ = bytes.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) } }
+    static func query(
+        _ request: [String: Any], cookies: [[String]], file: URL, cancellation: QueryCancellation
+    ) throws -> [String: Any] {
+        var bytes = try JSONEncoder().encode(cookies)
+        bytes.append(0)
+        defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
         return try bytes.withUnsafeBytes { buffer in
             guard let pointer = buffer.bindMemory(to: CChar.self).baseAddress else {
                 throw SessionError(message: "账号登录态不可用。")
             }
-            return try call(request, file: file) { diehao_manager_query($0, $1, pointer) }
+            let context = Unmanaged.passUnretained(cancellation).toOpaque()
+            return try call(request, file: file) { path, input in
+                diehao_manager_query(path, input, pointer, context) { context in
+                    guard let context else { return true }
+                    return Unmanaged<QueryCancellation>.fromOpaque(context).takeUnretainedValue().isCancelled
+                }
+            }
         }
     }
 
@@ -81,4 +89,22 @@ struct ManagerSnapshot {
 struct SessionError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
+}
+
+
+final class QueryCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
 }

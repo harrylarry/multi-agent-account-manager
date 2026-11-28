@@ -82,6 +82,13 @@ pub(crate) async fn project_is_main(transport: &Transport<'_>, id: &str) -> Resu
 }
 
 #[cfg(any(target_os = "ios", test))]
+#[cfg(target_os = "ios")]
+pub(crate) async fn fetch_unread_total(transport: &Transport<'_>) -> Result<Option<u64>, String> {
+  let response = transport.request(Method::GET, "/conversations/unread-count", &[])?.send().await
+    .map_err(|error| crate::egress::safe_http_error("Hark 未读查询", &error))?;
+  Ok(crate::muse_sessions::parse_unread_total(&checked_json(response).await?))
+}
+
 pub(crate) async fn checked_json(mut response: reqwest::Response) -> Result<serde_json::Value, String> {
   if !response.status().is_success() {
     return Err(format!("Hark HTTP {}", response.status().as_u16()));

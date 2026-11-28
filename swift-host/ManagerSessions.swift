@@ -69,6 +69,8 @@ final class ManagerSessions {
             switch request["kind"] as? String {
             case "history":
                 return ["state": "history_completed", "completed": "fixture-completion-1"]
+            case "unreadCount":
+                return ["count": provider == "hark" ? 1 : 0]
             case "verifyHarkThread":
                 guard request["threadId"] as? String == "hark-fixture" else {
                     throw SessionError(message: "该会话不在所选账号的项目列表中。")
@@ -85,6 +87,7 @@ final class ManagerSessions {
             }
         }
         #endif
+        let startedAt = ProcessInfo.processInfo.systemUptime
         let cookies: [[String]] = await withCheckedContinuation { continuation in
             var finished = false
             let finish: ([[String]]) -> Void = { pairs in
@@ -98,11 +101,21 @@ final class ManagerSessions {
             }
         }
         try Task.checkCancellation()
+        var timed = request
+        timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
+        let input = timed
         let file = accountFile
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try ManagerSnapshot.query(request, cookies: cookies, file: file) })
+        let cancellation = QueryCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result {
+                        try ManagerSnapshot.query(input, cookies: cookies, file: file, cancellation: cancellation)
+                    })
+                }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 
@@ -123,6 +136,25 @@ final class ManagerSessions {
         }
         return items
     }
+
+    func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {
+        let sequence = nextSequence
+        var request = try queryRequest(kind: "unreadCount", provider: provider, uuid: uuid)
+        request["timezone"] = timezone
+        let result = try await query(request, provider: provider, uuid: uuid)
+        guard nextSequence == sequence, session?.uuid != uuid,
+              let count = result["count"] as? NSNumber else {
+            throw SessionError(message: "账号有变化，未读状态未更新。")
+        }
+        request["kind"] = "applyManualUnread"
+        request["count"] = count
+        let payload = try ManagerSnapshot.session(request, file: accountFile)
+        updateUnreadBadge(from: payload)
+        onUpdate(payload, session, committed, nil)
+        return count
+    }
+
+    func cancelCatchUp() { catchUp?.cancel() }
 
     func openThread(provider: String, uuid: String, id: String) async throws {
         let sequence = nextSequence

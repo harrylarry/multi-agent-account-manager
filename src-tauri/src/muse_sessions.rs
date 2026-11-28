@@ -51,7 +51,7 @@ async fn fetch_list(
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) async fn request(gateway: &mut crate::egress::AccountGateway, path: &str) -> Result<Vec<u8>, String> {
+async fn request(gateway: &mut crate::egress::AccountGateway, path: &str) -> Result<Vec<u8>, String> {
   use muse_native_client::transport::{HttpRequest, Service};
   let (status, body) = gateway.request(HttpRequest {
     service: Service::Daemon,
@@ -70,6 +70,15 @@ pub(crate) fn parse_unread_total(raw: &Value) -> Option<u64> {
   if raw["ok"] == false || !raw["error"].is_null() { return None; }
   let body = raw.get("result").unwrap_or(raw);
   ["count", "unread_count", "unreadCount"].iter().find_map(|key| body[*key].as_u64())
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) async fn fetch_unread_total(
+  egress: &crate::egress::AccountEgress, cookies: &muse_native_client::cookie::SessionCookies,
+) -> Result<Option<u64>, String> {
+  let mut gateway = Box::pin(egress.connect(cookies)).await.map_err(|_| "无法连接 Muse 网关")?;
+  let body = Box::pin(request(&mut gateway, "/chat/unread-count")).await?;
+  Ok(serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(parse_unread_total))
 }
 
 #[derive(Serialize)]

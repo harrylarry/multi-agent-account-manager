@@ -259,6 +259,14 @@ pub struct AccountRecord {
 }
 
 impl AccountRecord {
+  #[cfg(target_os = "ios")]
+  pub(crate) fn apply_manual_unread(&mut self, count: u64) {
+    self.has_unread_reply = count > 0;
+    if self.provider_id == ProviderId::Muse {
+      self.muse_unread_status = Some(if self.has_unread_reply { "unread" } else { "zero" }.into());
+    }
+  }
+
   pub(crate) fn has_native_quota(&self) -> bool {
     self.quota_observation.as_ref().is_some_and(|quota| quota.source == "native")
   }

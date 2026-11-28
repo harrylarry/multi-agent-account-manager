@@ -1456,9 +1456,7 @@ impl SessionManager {
     }) else { return Ok(false); };
     let account = &mut locked.store.accounts[index];
     let previous = account.clone();
-    let has_unread = count > 0;
-    account.has_unread_reply = has_unread;
-    if provider == ProviderId::Muse { account.muse_unread_status = Some(if has_unread { "unread" } else { "zero" }.into()); }
+    account.apply_manual_unread(count);
     if *account == previous { return Ok(true); }
     if let Err(error) = save_store_atomic(&locked.store_path, &locked.store) {
       locked.store.accounts[index] = previous;
@@ -2548,7 +2546,7 @@ impl SessionManager {
   pub async fn open_hark_project(
     self: &Arc<Self>, app: &AppHandle, uuid: String, project: &str, main: bool,
   ) -> Result<ManagerSnapshot, String> {
-    if !crate::hark_send::valid_project_id(project) { return Err("Hark 项目标识无效".into()); }
+    if !crate::hark_sessions::valid_project_id(project) { return Err("Hark 项目标识无效".into()); }
     let key = AccountKey { provider_id: ProviderId::Hark, uuid };
     let url = if main { "https://hark.com/chat".to_owned() } else { format!("https://hark.com/project/{project}") };
     self.switch_account_internal(app, key, false, Some(url)).await
