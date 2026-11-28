@@ -168,12 +168,13 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
-    func testComposeUsesReceiptAndReadOnlyReconciliation() {
+    func testNewConversationUsesReceiptAndReadOnlyReconciliation() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
         app.launchEnvironment["DIEHAO_SEND_FIXTURE"] = "1"
         app.launch()
+        XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
 
         open("Muse A", in: app)
         app.buttons["session.fixture.login"].tap()
