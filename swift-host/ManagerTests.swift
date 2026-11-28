@@ -127,6 +127,7 @@ final class ManagerTests: XCTestCase {
             predicate: NSPredicate(format: "value != %@", "有未读回复"), object: app.buttons["← 账号"])
         XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
         returnToManager(app)
+        app.buttons["账号"].firstMatch.tap()
         XCUIDevice.shared.press(.home)
         app.activate()
         app.buttons["总览"].tap()
