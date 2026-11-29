@@ -3,10 +3,16 @@
 ## 当前交付 · 同容器 Swift 迁移
 
 - **公开发布**：[Tauri iOS 0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21) 为最新公开 Release，未签名 IPA 最低 iOS 17.0。
-- **默认分支**：`1155ef3` 合入 T1 独立原型骨架，仍有对应 [Tauri iOS CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46131515918)。0.1.26 的 Tauri 日常版构建来自 #16 合入后的 [CI 46003223632](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，该构建未发布为 Release。
-- **迁移实现**：[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)（`1e2e7fb`）是唯一交付路线，仍为草稿。[基线 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46268510296) 通过，原生模拟器 30/30、原管理页对照 10/10。
-- **当前复测**：刷新、额度和未读补丁在 `fix/swift-host-account-refresh`（`0ee2580`），未进入 #39。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 原生模拟器 33/33，产出 [未签名同标识 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877)，版本 0.1.26 (1)、arm64、iOS 26.0+、包标识 `com.ldjx.accountmanager`。IPA SHA-256 为 `835757300cdeca954fde59dbde470d144fe6475347d9bc5490a7aca232188a4b`。产物可能过期，候选以 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 为准。
+- **默认分支**：已包含 [#40 文档更新](https://github.com/harrylarry/multi-agent-account-manager/pull/40)（`c3361aa`）。`1155ef3` 合入 T1 独立原型骨架，仍有对应 [Tauri iOS CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46131515918)。0.1.26 的 Tauri 日常版构建来自 #16 合入后的 [CI 46003223632](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，该构建未发布为 Release。
+- **迁移实现**：[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 集成刷新修复和首发入口。首发目标为 Swift 0.2.1 (2)、arm64、iOS 26.0+、包标识 `com.ldjx.accountmanager`，公开包从最终 `main` 构建。
+- **刷新回执所用指引**：`0ee2580` 的[原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 为 33/33，产出 [0.1.26 (1) 未签名同标识复测包](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877)，IPA SHA-256 为 `835757300cdeca954fde59dbde470d144fe6475347d9bc5490a7aca232188a4b`。
 - **待验**：以原签名身份在非主力 Muse/Hark 资料上覆盖，核对 UUID、离线缓存、登录及代理凭据，再复测下拉、额度和未读。以 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md) 执行，将结果记录到 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
+
+### 刷新真机回执与本地集成
+
+用户收到覆盖复测指引后回报：「已经可以正常刷新」。本次指引对应预期候选 `0ee2580`，用户未单列实际构建 SHA，也未分别回报下拉提示与进度、详情额度或未读的结果。该回执记录刷新恢复的观察，其余 #38 真机门禁继续逐项验收。
+
+本地集成从 PR #39 的 `1e2e7fb` 纳入完整刷新修复历史 `0ee2580`，再同步 `main` 的 `c3361aa`。两份历史 CI 仍对应各自的原提交，集成提交待重新构建与验证。
 
 ## 历史开发与验收快照
 
@@ -297,3 +303,27 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 进入 v2.2 批次 A。iOS 账号列表加入 Cookie 三格式预览、范围校验、写入核验与失败回滚、本机限时剪贴板导出，以及写入后打开原账号验证登录。审批、回前台补查及分组持久化纳入同一候选包。会话、代理池、任务与加密备份沿 v2.2 继续。
 
 `529564c` 登录恢复首包已通过 [Quick checks](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635918943) 和 [Xcode](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635923405)，已下载校验。WebKit 使用模拟 IPC 验证了预览失效、导出确认及指定账号绑定。`aabd2e5` 新增 Muse 会话列表和经该账号 WebView 打开指定线程，本地 64 项 Rust 测试、前端构建和移动视口模拟交互通过，CI 与联合包待完成。代理池、产品级任务事件与通知、持久会话绑定、Hark 与加密备份仍在 v2.2 开发范围内。[验收步骤](../acceptance/iphone-acceptance.md#v22-ac-联合验收)
+
+## #38 / PR #39 Swift 原生切换历史证据
+
+从 `6c6ddff` 接续，main 为 `1155ef3`。该提交原版 Rust 测试和 Tauri IPA 成功，Swift 测试 26 项通过、2 项失败。修复了审批复查的整数到期解析，并阻止模拟账号的网页额度刷新把本地测试登录标记误判为失效。两项都须用原回归用例复跑。[交接提交的模拟器日志](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46250928279/job/141308958065)
+
+`03c347f` 将 Muse/Hark 新会话、回执和只读核对切到 Swift，使用原 `send-ledger.json`，保留进程中断后的 UNKNOWN 与防重发。Swift 目标已去掉 Rust 链接，默认是 SwiftUI 管理页。原管理网页只在对照测试构建中启用。原生流水线独立运行全 Swift 构建并核查包内容，分别打独立标识预览和同标识覆盖升级无签名包。待完成模型指纹采样与评分迁移、完整原版交互对照、最终真机及同签名覆盖安装。最新进度和 CI 证据见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。草稿保留。
+
+原 Tauri 日常版基线为 `0bd4341`，原管理页 9 项模拟器回归基线为 `9deb252`。账号资料、Cookie 编解码、代理、加密文件与局域网备份、Hark 会话和回复补同步、Muse Noise 读链路、额度和审批，以及原生会话缓存迁移均已有 Swift 实现。
+
+`56d4d5a` 的原生模拟器通过 23 项，包括审批归属、发送防重和双域 Cookie 重启复验。局域网备份向量测试期间 XCTest 进程意外退出，原生流水线未生成安装包。原 Tauri Windows Rust 测试和 IPA 构建成功。[模拟器证据](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46253186283/job/141316021371)
+
+随后补齐 Swift 前台任务轮询、账号刷新、跨服务缓存搜索和总览待处理事项，模型指纹改为 Swift 采样与评分。Muse 样本通过完全匹配的已完成历史回读。参考库固定到可校验的公开版本，原 Rust CLI 的三样本向量作为 Swift 对照。Hark 首次隔离验证沿用 Spike 门控，仅收到绑定的完整回复后才写入通过记录。局域网备份给 CryptoKit 传入零基 Data，并保留原格式向量和失败诊断。待最终提交 CI、原版界面对照以及非主力账号真机和同签名覆盖升级验收。
+
+原生管理页按原 iOS 调色板和行布局恢复分组筛选、拖动排序及列表次要信息。新建对话按服务和 UUID 保留本次进程的草稿及待核对状态，台账继续处理重启后的未决发送。新模拟器用例覆盖 Muse 确认回执和 Hark 退出后回到待核对草稿，随后只读核对并打开已确认会话。原版和 Swift 包可分别作为覆盖前后样本，须使用最初安装的同签名、同标识包和非主力账号验证。
+
+`99b08c7` 的 macOS Swift 指纹评分与原 Rust 参考向量一致，三条有效样本得到 `seed-2.1-turbo`，校准输出 `271785` PPM。原生模拟器通过 24 项。局域网备份向量在进入篡改拒绝断言前由测试代码触发 `SIGTRAP`。崩溃栈定位到从非零起始索引的 `Data` 读取 `[0]`。篡改测试改用 `startIndex`，保留原格式字节、完整性和错误输入断言。[诊断和对照日志](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46254581578/job/141320513093)
+
+`5feef2a` 已通过原生 26 项与原管理页 10 项。后续按审计补旧 `tauri://localhost` 会话缓存迁移，WebKit 缺值时继续可重试，既有原生缓存优先，并恢复账号行的已保存头像与打开中、当前会话状态。Swift 台账为已有写入记录保存脱敏失败分类，台账不可用时仍返回待核对。双 IPA 检查全部旧 Rust 桥接符号，会话缓存加入本机数据保护核验，缓存写失败只记类别，Hark 删除帧同步清本次已完成记录。早期 FFI 代码标为历史参考。
+
+Hark 的原生 JSON 401/403 目前属于请求级失败，Rust 原版也是同样处理。SSE 诊断提示属于局部通道信号，未提供可区分代理、权限与登录失效的确定证据，因此留待非主力账号对照，现有 WebView 登录事件继续负责确认登出。原版 Muse idle 观测下限目前是 5 秒，本次维持。审批仅做只读验收，提交前归属检查与收到回执后的台账确认沿用现有机制。草稿保留至最终提交 CI 与同签名真机覆盖通过。
+
+审计修订 `aa0a71d` 首轮原生模拟器 26/27。旧 WebKit 会话缓存迁移和重启用例通过。发送用例点击账号后停在管理页，账号行补齐整行触控区域，并在 XCTest 中等待账号入口可点击。待整轮复跑。[首轮 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46260270252/job/141338097600)
+
+`b4f5543` 的第二次集中 CI 全绿，原生模拟器 27/27，原管理页对照 10/10。复审 N1 修正旧缓存键缺失或部分账号待登录时的重复迁移，同进程和同账号状态下对成功扫描去重，读取或落盘失败后按 30 秒退避。待登录账号可在状态改变后继续迁移，永久完成标记仍要求原生缓存已可靠落盘且没有待迁移账号。真实 Tauri 数据续用待非主力账号同签名覆盖验收。[前一候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46261571393/attempts/2)

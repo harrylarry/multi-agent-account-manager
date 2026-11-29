@@ -27,6 +27,7 @@ struct AccountProxyConfig: Codable, Equatable {
   /// 代理用户名；口令在 Keychain（account = "proxy-<uuid>"）。
   var username: String?
   var enabled: Bool
+  var credentialRef: String? = nil
 
   var isSocks: Bool {
     let s = scheme.lowercased()
@@ -164,7 +165,26 @@ enum AccountProxyApplier {
       return .notConfigured
     }
     guard #available(iOS 17.0, *) else { return .unsupported }
-    guard let port = NWEndpoint.Port(rawValue: cfg.port) else { return .unsupported }
+    let (proxy, outcome) = buildConfiguration(cfg: cfg, uuid: uuid)
+    if let proxy { store.proxyConfigurations = [proxy] }
+    return outcome
+  }
+
+  @available(iOS 17.0, *)
+  static func buildConfiguration(cfg: AccountProxyConfig, uuid: String) -> (ProxyConfiguration?, AccountProxyApplyResult) {
+    var password: String?
+    if cfg.credentialRef != nil || cfg.username != nil {
+      guard let user = cfg.username, !user.isEmpty,
+            let stored = AccountProxyKeychain.read(account: cfg.credentialRef ?? "proxy-\(uuid)"),
+            !stored.isEmpty else { return (nil, .missingCredential) }
+      password = stored
+    }
+    return buildConfiguration(cfg: cfg, password: password)
+  }
+
+  static func buildConfiguration(cfg: AccountProxyConfig, password: String?) -> (ProxyConfiguration?, AccountProxyApplyResult) {
+    guard ["http", "https", "socks5", "socks5h"].contains(cfg.scheme.lowercased()),
+          !cfg.host.isEmpty, let port = NWEndpoint.Port(rawValue: cfg.port) else { return (nil, .unsupported) }
     let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(cfg.host), port: port)
 
     // `ProxyConfiguration` 是 struct：设置 `allowFailover`、调用
@@ -186,16 +206,15 @@ enum AccountProxyApplier {
     // fail-closed：代理不可用时绝不回退直连。
     proxy.allowFailover = false
 
-    if let user = cfg.username, !user.isEmpty {
+    if cfg.credentialRef != nil || cfg.username != nil || password != nil {
       // 有用户名就必须有口令：拿不到口令时不能以「无认证」方式连代理，
       // 那会被代理以 407 拒绝或（更糟）被当成匿名放行，都不是我们要的语义。
-      guard let pass = AccountProxyKeychain.read(account: "proxy-\(uuid)") else {
-        return .missingCredential
+      guard let user = cfg.username, !user.isEmpty, let pass = password, !pass.isEmpty else {
+        return (nil, .missingCredential)
       }
       proxy.applyCredential(username: user, password: pass)
     }
-    store.proxyConfigurations = [proxy]
-    return .applied
+    return (proxy, .applied)
   }
 
   /// 清除该 DataStore 的代理配置（也用于解除隔离）。
@@ -280,7 +299,7 @@ enum AccountProxyQuarantine {
     guard #available(iOS 17.0, *) else { return false }
     guard let identifier = UUID(uuidString: uuid) else { return false }
     guard let port = NWEndpoint.Port(rawValue: deadPort) else { return false }
-    let store = WKWebsiteDataStore(forIdentifier: identifier)
+    let store = DataStoreRegistry.store(for: identifier)
     let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: port)
     var proxy = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: nil)
     // 不可达时**不得**回退直连——这是隔离的全部意义。

@@ -259,8 +259,119 @@ pub struct AccountRecord {
 }
 
 impl AccountRecord {
+  #[cfg(target_os = "ios")]
+  pub(crate) fn apply_page_quota(&mut self, result: &Value) -> &'static str {
+    if result["loggedOut"] == true {
+      self.auth_state = AuthState::LoggedOut;
+      self.quota_detail = None;
+      self.quota_text = None;
+      self.quota_observation = None;
+      self.quota_percent = None;
+      return "signed_out";
+    }
+    if result["authenticated"] != true { return "not_updated"; }
+    let detail = result["quotaDetailJson"].as_str().and_then(|raw| serde_json::from_str::<QuotaDetail>(raw).ok())
+      .filter(|detail| !detail.plan_label.is_empty());
+    let text = result["quotaText"].as_str().map(str::trim)
+      .filter(|text| !text.is_empty() && text.len() <= 60 && !matches!(*text, "额度充足" | "正在同步额度…"));
+    let has_quota = detail.is_some() || text.is_some();
+    let old = (self.quota_text.clone(), self.quota_percent, self.quota_detail.clone());
+    self.apply_detected_metadata(
+      result["identity"].as_str().filter(|v| !v.is_empty()).map(str::to_owned),
+      result["avatarUrl"].as_str().map(str::to_owned), text.map(str::to_owned),
+      result["quotaPercent"].as_u64().filter(|v| *v <= 100).map(|v| v as u8), detail,
+    );
+    if has_quota && result["observation"] == "loaded" && !self.has_native_quota() {
+      self.quota_observation = Some(QuotaObservation {
+        source: "page".into(), window: None, resets_at_ms: None,
+        percent_used: self.quota_detail.as_ref().and_then(|detail| detail.plan_used_percent),
+        checked_at_ms: now_ms(), stale: false,
+      });
+    }
+    if !has_quota { "not_updated" }
+    else if self.has_native_quota() { "native_retained" }
+    else if old != (self.quota_text.clone(), self.quota_percent, self.quota_detail.clone()) { "updated" }
+    else { "unchanged" }
+  }
+
+  #[cfg(target_os = "ios")]
+  pub(crate) fn apply_manual_unread(&mut self, count: u64) {
+    self.has_unread_reply = count > 0;
+    if self.provider_id == ProviderId::Muse {
+      self.muse_unread_status = Some(if self.has_unread_reply { "unread" } else { "zero" }.into());
+    }
+  }
+
   pub(crate) fn has_native_quota(&self) -> bool {
     self.quota_observation.as_ref().is_some_and(|quota| quota.source == "native")
+  }
+
+  pub(crate) fn apply_detected_metadata(
+    &mut self,
+    identity_opt: Option<String>,
+    avatar_opt: Option<String>,
+    quota_text_opt: Option<String>,
+    quota_pct_opt: Option<u8>,
+    quota_detail_opt: Option<QuotaDetail>,
+  ) -> (bool, Option<String>) {
+    let mut changed = false;
+    let mut alias_updated = None;
+
+    if self.auth_state != AuthState::Authenticated {
+      self.auth_state = AuthState::Authenticated;
+      changed = true;
+    }
+
+    if self.auto_alias {
+      if let Some(raw_id) = identity_opt {
+        let cleaned = raw_id.trim();
+        if !cleaned.is_empty() && cleaned.len() <= 80 {
+          self.alias = cleaned.to_string();
+          self.auto_alias = false;
+          alias_updated = Some(cleaned.to_string());
+          changed = true;
+        }
+      }
+    }
+
+    if let Some(av) = avatar_opt {
+      if av.starts_with("data:image/") && av.len() < 80_000 && self.avatar_url.as_ref() != Some(&av) {
+        self.avatar_url = Some(av);
+        changed = true;
+      }
+    }
+
+    // WebView metadata lacks the native quota window and reset time. Keep
+    // quota fields from the same source, including while a native sample is stale.
+    if self.has_native_quota() {
+      return (changed, alias_updated);
+    }
+
+    if let Some(detail) = quota_detail_opt {
+      if self.quota_detail.as_ref() != Some(&detail) {
+        self.quota_detail = Some(detail);
+        changed = true;
+      }
+    }
+
+    if let Some(qt) = quota_text_opt {
+      let cleaned_qt = qt.trim();
+      if !cleaned_qt.is_empty() && cleaned_qt.len() <= 60 {
+        let is_placeholder = cleaned_qt == "额度充足" || cleaned_qt == "正在同步额度…";
+        let should_overwrite = match (&self.quota_text, is_placeholder) {
+          (Some(existing), true) if existing != "额度充足" && existing != "正在同步额度…" => false,
+          (Some(existing), _) if existing == cleaned_qt && self.quota_percent == quota_pct_opt => false,
+          _ => true,
+        };
+        if should_overwrite {
+          self.quota_text = Some(cleaned_qt.to_string());
+          self.quota_percent = quota_pct_opt;
+          changed = true;
+        }
+      }
+    }
+
+    (changed, alias_updated)
   }
 }
 
@@ -287,6 +398,15 @@ pub struct ConflictItem {
   pub providers: Vec<ProviderId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyPoolProfile {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub entry_id: Option<Uuid>,
+  pub endpoint: String,
+  pub requires_auth: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountsStoreFile {
@@ -299,7 +419,22 @@ pub struct AccountsStoreFile {
   #[serde(default)]
   pub approval_attempts: BTreeMap<String, bool>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
-  pub restored_proxy_pool: Vec<crate::account_backup::ProxyPoolProfile>,
+  pub restored_proxy_pool: Vec<ProxyPoolProfile>,
+}
+
+impl AccountsStoreFile {
+  #[cfg(not(target_os = "android"))]
+  pub(crate) fn apply_approval_attempt(&mut self, key: &str, confirm: bool) -> Result<(), String> {
+    let existing = self.approval_attempts.get(key).copied();
+    if (!confirm && existing.is_some()) || (confirm && existing != Some(false)) {
+      return Err("本地已有该审批的提交记录，请打开会话核对".into());
+    }
+    if !confirm && self.approval_attempts.len() >= 8192 {
+      return Err("审批台账已达容量，请在服务页面处理".into());
+    }
+    self.approval_attempts.insert(key.to_string(), confirm);
+    Ok(())
+  }
 }
 
 impl Default for AccountsStoreFile {
@@ -402,7 +537,11 @@ fn parse_key_or_legacy_muse(val: &Value) -> Option<AccountKey> {
   Some(AccountKey { provider_id, uuid })
 }
 
-fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> {
+pub(crate) fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> {
+  parse_account_store(root, false)
+}
+
+pub(crate) fn parse_account_store(root: Value, restore_unread: bool) -> Result<(AccountsStoreFile, bool), String> {
   let obj = root
     .as_object()
     .ok_or_else(|| "accounts.json 根节点不是对象".to_string())?;
@@ -532,14 +671,19 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
           .and_then(|value| serde_json::from_value(value.clone()).ok())
           .filter(|_: &QuotaObservation| auth_state != AuthState::LoggedOut),
         auth_state,
-        has_unread_reply: false,
+        // The Swift host reopens this store for each command. Preserve flags across
+        // those reads so updating one account cannot clear another's unread reply.
+        has_unread_reply: restore_unread && auth_state == AuthState::Authenticated
+          && item_obj.get("hasUnreadReply").and_then(Value::as_bool).unwrap_or(false),
         last_task_reply_at_ms: item_obj.get("lastTaskReplyAtMs").and_then(Value::as_u64),
         muse_unread_counts: item_obj.get("museUnreadCounts").and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
         muse_unread_status: item_obj.get("museUnreadStatus").and_then(Value::as_str).map(str::to_string),
         task_notifications: item_obj.get("taskNotifications").and_then(Value::as_bool).unwrap_or(false),
         task_notice_keys: item_obj.get("taskNoticeKeys")
           .and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
-        pending_approval_count: None,
+        pending_approval_count: if restore_unread && auth_state == AuthState::Authenticated {
+          item_obj.get("pendingApprovalCount").and_then(Value::as_u64).and_then(|count| usize::try_from(count).ok())
+        } else { None },
         proxy,
       });
     }

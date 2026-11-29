@@ -9,14 +9,12 @@
 // 协议实现在 muse-native crate；这里只有平台接线，不含协议逻辑。
 
 use muse_native_client::cookie::SessionCookies;
-use muse_native_client::approvals::{parse_pending, ApprovalItem};
 use muse_native_client::fingerprint::{self, FingerprintError, FingerprintResult, Sample};
 use muse_native_client::gateway::GatewayError;
 use muse_native_client::transport::{HttpRequest, Service};
-use muse_native_client::watch::{WatchSummary, WatchTracker};
 use serde::Serialize;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::AppHandle;
 use zeroize::Zeroize;
 
@@ -153,7 +151,7 @@ async fn diagnose_inner(
       cookies.len(),
       cookies.names()
     );
-    let egress = match crate::egress::resolve_for_app(app, setting) {
+    let egress = match crate::resolve_account_egress(app, setting) {
       Ok(e) => e,
       Err(e) => {
         cookies.zeroize();
@@ -208,17 +206,9 @@ async fn diagnose_inner(
   }
 }
 
-/// B4 发送结果（字段与前端契约一致）。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SendOutcome {
-  pub ok: bool,
-  pub status: String,
-  pub send_id: String,
-  pub ack: Option<serde_json::Value>,
-  pub session_id: Option<String>,
-  pub error: Option<String>,
-}
+pub use crate::muse_send::SendOutcome;
+#[cfg(not(target_os = "android"))]
+use crate::muse_send::{allocate_isolated_session, safe_gateway_status};
 
 /// 发送一条消息：申请单发锁 → 建连 → 发一次 → 按结果记账。
 /// 超时/断线一律记 UNKNOWN，绝不自动重发。
@@ -247,263 +237,26 @@ pub async fn send_muse_message(
   session_id: Option<&str>,
   setting: Option<&ProxySetting>,
   secrets: &Secrets,
-  mut cancel_token: crate::probe_cancel::CancelToken,
+  cancel_token: crate::probe_cancel::CancelToken,
   new_conversation: bool,
 ) -> SendOutcome {
-  use crate::send_ledger::SendError;
-  let conversation = session_id.unwrap_or("new");
-  let prepared = if new_conversation {
-    ledger.begin_new_muse_conversation(uuid, text)
-  } else {
-    ledger.begin(uuid, conversation, text)
-  };
-  let send_id = match prepared {
-    Ok(id) => id,
-    Err(SendError::Busy(existing)) => {
-      return SendOutcome {
-        ok: false,
-        status: "BUSY".to_string(),
-        send_id: existing,
-        ack: None,
-        session_id: session_id.map(str::to_string),
-        error: Some("该账号已有一条发送在进行中（不排队）".to_string()),
-      }
-    }
-    Err(SendError::Unknown(e)) => {
-      return SendOutcome {
-        ok: false,
-        status: "ERROR".to_string(),
-        send_id: String::new(),
-        ack: None,
-        session_id: None,
-        error: Some(e),
-      }
-    }
-  };
-
-  #[cfg(target_os = "android")]
-  {
-    let _ = (app, node_id, text, setting, secrets, &mut cancel_token);
-    ledger.fail(&send_id, "Android 不可用".to_string());
-    return SendOutcome {
-      ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-      ack: None, session_id: session_id.map(str::to_string),
-      error: Some("发送探针在 Android 上不可用".to_string()),
-    };
-  }
-
-  #[cfg(not(target_os = "android"))]
-  {
-    let app_owned = app.clone();
-    let uuid_owned = uuid.to_string();
-    let handle = tokio::spawn(async move { fetch_session_cookies(&app_owned, &uuid_owned).await });
-    let fetched = tokio::select! {
-      biased;
-      _ = cancel_token.cancelled() => {
-        ledger.fail(&send_id, "用户取消".to_string());
-        return SendOutcome {
-          ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-          ack: None, session_id: session_id.map(str::to_string),
-          error: Some("用户取消（未发送）".to_string()),
-        };
-      }
-      result = tokio::time::timeout(COOKIE_TIMEOUT, handle) => result,
-    };
-    let mut cookies = match fetched {
-      Err(_) => {
-        ledger.fail(&send_id, "取 cookie 超时".to_string());
-        return SendOutcome {
-          ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-          ack: None, session_id: session_id.map(str::to_string),
-          error: Some("取 muse.ai 会话 cookie 超时（15 秒）".to_string()),
-        };
-      }
-      Ok(Ok(Ok(c))) => c,
-      Ok(Ok(Err(e))) => {
-        ledger.fail(&send_id, e.clone());
-        return SendOutcome {
-          ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-          ack: None, session_id: session_id.map(str::to_string), error: Some(e),
-        };
-      }
-      Ok(Err(e)) => {
-        ledger.fail(&send_id, e.to_string());
-        return SendOutcome {
-          ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-          ack: None, session_id: session_id.map(str::to_string),
-          error: Some(format!("取 cookie 任务异常: {e}")),
-        };
-      }
-    };
-    if cookies.is_empty() {
-      ledger.fail(&send_id, "无登录态".to_string());
-      return SendOutcome {
-        ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-        ack: None, session_id: session_id.map(str::to_string),
-        error: Some("该账号还没有 muse.ai 登录态".to_string()),
-      };
-    }
-
-    // 后端取消：用户停止后不再发出这条消息。
-    if cancel_token.check() {
-      cookies.zeroize();
-      ledger.fail(&send_id, "用户取消".to_string());
-      return SendOutcome {
-        ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-        ack: None, session_id: session_id.map(str::to_string),
-        error: Some("用户取消（未发送）".to_string()),
-      };
-    }
-
-    // 账号级出站策略：启用代理时全程走代理，解析失败也不得退回直连。
-    let egress = match crate::egress::AccountEgress::resolve(setting, secrets) {
-      Ok(e) => e,
-      Err(e) => {
-        cookies.zeroize();
-        ledger.fail(&send_id, e.to_string());
-        return SendOutcome {
-          ok: false, status: "DEFINITIVELY_FAILED".to_string(), send_id,
-          ack: None, session_id: session_id.map(str::to_string),
-          error: Some(e.to_string()),
-        };
-      }
-    };
-    let setup = async {
-      let mut gateway = egress.connect(&cookies).await.map_err(|e| e.to_string())?;
-      let target = match session_id {
-        Some(id) if !id.trim().is_empty() => id.to_string(),
-        _ => allocate_isolated_session(&mut gateway).await?,
-      };
-      Ok::<_, String>((gateway, target))
-    };
-    let ready = tokio::select! {
-      res = tokio::time::timeout(Duration::from_secs(60), setup) => match res {
-        Ok(res) => res,
-        Err(_) => Err("建立发送连接或隔离会话超时".to_string()),
-      },
-      _ = cancel_token.cancelled() => Err("用户取消（尚未发送）".to_string()),
-    };
-    cookies.zeroize();
-    let (connected, target_session) = match ready {
-      Ok(ready) => ready,
-      Err(error) => {
-        ledger.fail(&send_id, error.clone());
-        return SendOutcome {
-          ok: false,
-          status: "DEFINITIVELY_FAILED".to_string(),
-          send_id,
-          ack: None,
-          session_id: session_id.map(str::to_string),
-          error: Some(error),
-        };
-      }
-    };
-    if ledger
-      .mark_in_flight_in(&send_id, Some(&target_session))
-      .is_err()
+  let fetch = async {
+    #[cfg(not(target_os = "android"))]
     {
-      let detail = "发送台账无法持久化，尚未发送".to_string();
-      ledger.fail(&send_id, detail.clone());
-      return SendOutcome {
-        ok: false,
-        status: "DEFINITIVELY_FAILED".to_string(),
-        send_id,
-        ack: None,
-        session_id: Some(target_session),
-        error: Some(detail),
-      };
+      let app = app.clone();
+      let uuid = uuid.to_owned();
+      tokio::spawn(async move { fetch_session_cookies(&app, &uuid).await }).await
+        .map_err(|error| format!("取 cookie 任务异常: {error}"))?
     }
-
-    // 发送用一次性连接：mark_in_flight 之后所有权交给 send_message。
-    // 取消令牌直接传给发送侧：写入每一帧之间、等 ack 时都能中断，
-    // 并带回「已经写了几帧」，而不是在外面 select! 里丢掉这个信息。
-    let tracked = connected
-      .send_message_cancellable(
-        text,
-        node_id,
-        Some(&target_session),
-        Duration::from_secs(30),
-        Some(cancel_token.receiver()),
-      )
-      .await;
-    if matches!(tracked.outcome, Err(GatewayError::Cancelled)) {
-      // 取消发生在发送阶段：只要进入过网络写入就可能已发出，按 UNKNOWN 记账，绝不重发。
-      let detail = if tracked.on_wire {
-        format!(
-          "发送阶段被用户取消（已进入网络写入，完成 {} 帧；结果不明，未重发）",
-          tracked.wrote_frames
-        )
-      } else {
-        "发送阶段被用户取消（尚未进入网络写入，未重发）".to_string()
-      };
-      let status = if tracked.on_wire {
-        ledger.mark_unknown(&send_id, detail.clone());
-        "UNKNOWN"
-      } else {
-        ledger.fail(&send_id, detail.clone());
-        "DEFINITIVELY_FAILED"
-      };
-      return SendOutcome {
-        ok: false,
-        status: status.to_string(),
-        send_id,
-        ack: None,
-        session_id: session_id.map(str::to_string),
-        error: Some(detail),
-      };
+    #[cfg(target_os = "android")]
+    {
+      let _ = app;
+      Err("Android 不可用".into())
     }
-    match tracked.outcome {
-      Ok(ack) => {
-        let session_verified = ack.session_id.as_deref() == Some(target_session.as_str());
-        if new_conversation && !session_verified {
-          ledger.mark_unknown(&send_id, "ACK 未确认目标会话".into());
-        } else {
-          ledger.confirm(&send_id);
-        }
-        SendOutcome {
-          ok: session_verified,
-          status: if new_conversation && !session_verified { "UNKNOWN" } else { "CONFIRMED" }.to_string(),
-          send_id,
-          ack: Some(ack.raw),
-          session_id: ack.session_id,
-          error: (!session_verified).then(|| "发送已确认，但 ACK 未确认目标会话".to_string()),
-        }
-      }
-      Err(e) => {
-        // 只要进入过网络写入（哪怕一帧都没写完、写了一半就断），上游就可能
-        // 已经收到，只能 UNKNOWN。确认没进入写入阶段的失败才是明确失败。
-        let detail = if tracked.on_wire {
-          format!(
-            "请求已进入网络写入（完成 {} 帧）但未拿到 ack（结果不明，未重发）: {e}",
-            tracked.wrote_frames
-          )
-        } else {
-          format!("请求在进入网络写入前失败: {e}")
-        };
-        if tracked.on_wire {
-          ledger.mark_unknown(&send_id, detail.clone());
-          SendOutcome {
-            ok: false,
-            status: "UNKNOWN".to_string(),
-            send_id,
-            ack: None,
-            session_id: session_id.map(str::to_string),
-            error: Some(detail),
-          }
-        } else {
-          ledger.fail(&send_id, detail.clone());
-          SendOutcome {
-            ok: false,
-            status: "DEFINITIVELY_FAILED".to_string(),
-            send_id,
-            ack: None,
-            session_id: session_id.map(str::to_string),
-            error: Some(detail),
-          }
-        }
-      }
-    }
-  }
+  };
+  crate::muse_send::send_muse_message(
+    fetch, ledger, uuid, text, node_id, session_id, setting, secrets, cancel_token, new_conversation,
+  ).await
 }
 
 /// 单条探针的发送/采集状态，用于「整个检测任务」的汇总。
@@ -885,40 +638,6 @@ pub async fn fingerprint_probe(
 }
 
 #[cfg(not(target_os = "android"))]
-pub(crate) async fn allocate_isolated_session(
-  gateway: &mut crate::egress::AccountGateway,
-) -> Result<String, String> {
-  use muse_native_client::chat_send::{
-    listed_session_ids, session_list_request, start_session_request, started_session_id,
-  };
-
-  let (status, body) = gateway
-    .request(session_list_request())
-    .await
-    .map_err(|e| safe_gateway_status(&e))?;
-  let previous = listed_session_ids(status, &body).map_err(|e| e.to_string())?;
-  let (status, body) = gateway
-    .request(start_session_request())
-    .await
-    .map_err(|e| safe_gateway_status(&e))?;
-  let created = started_session_id(status, &body).map_err(|e| e.to_string())?;
-  if previous.contains(&created) {
-    return Err("Muse 返回了已存在的会话，已停止".to_string());
-  }
-  let (status, body) = gateway
-    .request(session_list_request())
-    .await
-    .map_err(|e| safe_gateway_status(&e))?;
-  if !listed_session_ids(status, &body)
-    .map_err(|e| e.to_string())?
-    .contains(&created)
-  {
-    return Err("Muse 会话列表没有确认新会话，已停止".to_string());
-  }
-  Ok(created)
-}
-
-#[cfg(not(target_os = "android"))]
 pub(crate) async fn read_fingerprint_history(
   egress: &crate::egress::AccountEgress,
   cookies: &SessionCookies,
@@ -947,18 +666,6 @@ pub(crate) async fn read_fingerprint_history(
   Ok(muse_native_client::collect::completed_history_reply(&body, session_id, user_id))
 }
 
-#[cfg(not(target_os = "android"))]
-fn safe_gateway_status(error: &GatewayError) -> String {
-  match error {
-    GatewayError::Http(code) => format!("HTTP {code}"),
-    GatewayError::Closed(_) => "closed".to_string(),
-    GatewayError::Timeout(_) => "timeout".to_string(),
-    GatewayError::Reset(code, _) => format!("reset ({code})"),
-    GatewayError::Cancelled => "cancelled".to_string(),
-    GatewayError::Ws(_) => "websocket_error".to_string(),
-    _ => "protocol_error".to_string(),
-  }
-}
 
 /// #10 存活探针状态：记录一条长连接从建立到断开的时间线。
 pub use muse_native_client::liveness::Liveness;
@@ -1066,7 +773,7 @@ pub fn liveness_start(
             });
             return;
           }
-          let egress = match crate::egress::resolve_for_app(&app_owned, setting.as_ref()) {
+          let egress = match crate::resolve_account_egress(&app_owned, setting.as_ref()) {
             Ok(e) => e,
             Err(e) => {
               state_owned.set(|l| {
@@ -1229,7 +936,7 @@ pub async fn lease_probe(
   let cookie = cookie_header_for(app, uuid).await?;
   let cookies = muse_native_client::cookie::SessionCookies::from_header(&cookie);
   // 控制面 HTTP 走账号级出站策略（启用代理时经代理，失败不直连）。
-  let egress = crate::egress::resolve_for_app(app, setting)?;
+  let egress = crate::resolve_account_egress(app, setting)?;
   let fetch = egress.http().map_err(|e| e.to_string())?;
   let mut cp = muse_native_client::control_plane::MuseControlPlane::new(fetch, cookies);
   let note = concat!(
@@ -1329,24 +1036,7 @@ pub async fn cookie_header_for(app: &AppHandle, uuid: &str) -> Result<String, St
   }
 }
 
-/// B1 `chat.subscribe` 探针（Issue #13 #5）：订阅 N 秒，只统计事件数量与去重结果。
-/// 不返回任何事件文本、消息 id 或凭据，只给计数，便于真机核验。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchProbe {
-  pub ok: bool,
-  pub phase: String,
-  pub seconds: u64,
-  pub status: Option<u16>,
-  pub summary: WatchSummary,
-  pub lines: u64,
-  pub non_event: u64,
-  pub parse_errors: u64,
-  pub type_counts: std::collections::BTreeMap<String, u64>,
-  pub error: Option<String>,
-  #[serde(skip)]
-  pub completed_ids: Vec<String>,
-}
+pub use crate::muse_watch::WatchProbe;
 
 pub async fn watch_probe(
   app: &AppHandle,
@@ -1381,135 +1071,14 @@ pub async fn watch_probe(
         return Err("取 muse.ai 会话 cookie 超时（15 秒）".to_string());
       }
     };
-    if cookies.is_empty() {
-      return Ok(WatchProbe {
-        ok: false,
-        phase: "no_cookies".to_string(),
-        seconds,
-        status: None,
-        summary: WatchSummary::default(),
-        lines: 0,
-        non_event: 0,
-        parse_errors: 0,
-        type_counts: Default::default(),
-        completed_ids: Vec::new(),
-        error: Some("该账号在 Spike App 里还没有 muse.ai 登录态".to_string()),
-      });
-    }
-    let egress = crate::egress::resolve_for_app(app, setting)?;
-    let connected = match egress.connect(&cookies).await {
-      Ok(c) => c,
-      Err(e) => {
-        cookies.zeroize();
-        return Ok(WatchProbe {
-          ok: false,
-          phase: "connect".to_string(),
-          seconds,
-          status: None,
-          summary: WatchSummary::default(),
-          lines: 0,
-          non_event: 0,
-          parse_errors: 0,
-          type_counts: Default::default(),
-        completed_ids: Vec::new(),
-          error: Some(e.to_string()),
-        });
-      }
-    };
-    cookies.zeroize();
-
-    // chat.subscribe 入参：网页端会广告这些能力，其中 delta_stream 决定是否推送文本增量。
-    let mut sub = match connected.subscribe().await {
-      Ok(s) => s,
-      Err(e) => {
-        return Ok(WatchProbe {
-          ok: false,
-          phase: "subscribe".to_string(),
-          seconds,
-          status: None,
-          summary: WatchSummary::default(),
-          lines: 0,
-          non_event: 0,
-          parse_errors: 0,
-          type_counts: Default::default(),
-        completed_ids: Vec::new(),
-          error: Some(e.to_string()),
-        });
-      }
-    };
-
-    let mut tracker = WatchTracker::new();
-    let deadline = Instant::now() + Duration::from_secs(seconds);
-    let mut error = None;
-    let mut lines: u64 = 0;
-    let mut non_event: u64 = 0;
-    let mut parse_errors: u64 = 0;
-    let mut type_counts: std::collections::BTreeMap<String, u64> = Default::default();
-    loop {
-      let left = deadline.saturating_duration_since(Instant::now());
-      if left.is_zero() {
-        break;
-      }
-      match sub.next_line(left).await {
-        Ok(Some(line)) => {
-          lines += 1;
-          match serde_json::from_str::<serde_json::Value>(&line) {
-            Ok(v) => {
-              let ty = v
-                .get("type")
-                .and_then(|x| x.as_str())
-                .unwrap_or("<none>")
-                .to_string();
-              *type_counts.entry(ty.clone()).or_insert(0) += 1;
-              if ty == "event" {
-                let _ = tracker.observe_line(&line);
-              } else {
-                non_event += 1;
-              }
-            }
-            Err(_) => parse_errors += 1,
-          }
-        }
-        Ok(None) => {
-          error = Some("订阅已结束".to_string());
-          break;
-        }
-        // 探针窗口到期：长连接空闲时本来就不会有下一行，属正常结束。
-        Err(GatewayError::Timeout(_)) => break,
-        Err(e) => {
-          error = Some(e.to_string());
-          break;
-        }
-      }
-    }
-    Ok(WatchProbe {
-      ok: error.is_none(),
-      phase: "subscribed".to_string(),
-      seconds,
-      status: sub.status(),
-      summary: tracker.summary().clone(),
-      lines,
-      non_event,
-      parse_errors,
-      type_counts,
-      completed_ids: tracker.live_completed().cloned().collect(),
-      error,
-    })
+    let egress = crate::resolve_account_egress(app, setting)?;
+    crate::muse_watch::watch(&egress, &mut cookies, seconds).await
   }
 }
 
 /// B2：只读拉取一次 `egress.approvals`，返回待审批列表的最小字段。
 /// 不做任何 approve/deny，也不返回审批正文。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApprovalsProbe {
-  pub ok: bool,
-  pub phase: String,
-  pub status: Option<u16>,
-  pub count: usize,
-  pub items: Vec<ApprovalItem>,
-  pub error: Option<String>,
-}
+pub use crate::account_services::ApprovalsProbe;
 
 pub async fn approvals_probe(
   app: &AppHandle,
@@ -1540,75 +1109,8 @@ pub async fn approvals_probe(
         return Err("取 muse.ai 会话 cookie 超时（15 秒）".to_string());
       }
     };
-    if cookies.is_empty() {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "no_cookies".to_string(), status: None, count: 0,
-        items: Vec::new(), error: Some("该账号还没有 muse.ai 登录态".to_string()),
-      });
-    }
-    let egress = crate::egress::resolve_for_app(app, setting)?;
-    let mut connected = match egress.connect(&cookies).await {
-      Ok(c) => c,
-      Err(e) => {
-        cookies.zeroize();
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "connect".to_string(), status: None, count: 0,
-          items: Vec::new(), error: Some(e.to_string()),
-        });
-      }
-    };
-    cookies.zeroize();
-
-    let req = HttpRequest {
-      service: Service::Sentinel,
-      verb: "GET".to_string(),
-      path: "/approvals".to_string(),
-      headers: vec![
-        ("x-request-id".to_string(), uuid::Uuid::new_v4().to_string()),
-        ("x-app-id".to_string(), "hatch-web".to_string()),
-        ("Accept-Language".to_string(), "en-US".to_string()),
-      ],
-      body: Vec::new(),
-    };
-    let (status, body) = match connected.request(req).await {
-      Ok(r) => r,
-      Err(e) => {
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "request".to_string(), status: None, count: 0,
-          items: Vec::new(), error: Some(e.to_string()),
-        });
-      }
-    };
-    let _ = tokio::time::timeout(Duration::from_secs(2), connected.close()).await;
-    if !(200..300).contains(&status) {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "http".to_string(), status: Some(status), count: 0,
-        items: Vec::new(), error: Some(format!("egress.approvals HTTP {status}")),
-      });
-    }
-    let json: serde_json::Value = match serde_json::from_slice(&body) {
-      Ok(v) => v,
-      Err(e) => {
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "parse".to_string(), status: Some(status), count: 0,
-          items: Vec::new(), error: Some(format!("响应不是 JSON: {e}")),
-        });
-      }
-    };
-    let Some(list) = parse_pending(&json) else {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "schema".to_string(), status: Some(status), count: 0,
-        items: Vec::new(), error: Some("无法确认审批列表格式".to_string()),
-      });
-    };
-    Ok(ApprovalsProbe {
-      ok: true,
-      phase: "ready".to_string(),
-      status: Some(status),
-      count: list.len(),
-      items: list,
-      error: None,
-    })
+    let egress = crate::resolve_account_egress(app, setting)?;
+    crate::account_services::list_approvals(&egress, &mut cookies).await
   }
 }
 
@@ -1920,4 +1422,15 @@ mod tests {
       assert_ne!(v, "extended");
     }
   }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) async fn fetch_unread_total(
+  app: &tauri::AppHandle, uuid: &str, setting: Option<&crate::storage::ProxySetting>,
+) -> Result<Option<u64>, String> {
+  let header = zeroize::Zeroizing::new(crate::muse_native::cookie_header_for(app, uuid).await?);
+  if header.is_empty() { return Ok(None); }
+  let egress = crate::resolve_account_egress(app, setting)?;
+  let cookies = muse_native_client::cookie::SessionCookies::from_header(&header);
+  crate::muse_sessions::fetch_unread_total(&egress, &cookies).await
 }

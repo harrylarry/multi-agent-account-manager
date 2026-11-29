@@ -40,7 +40,7 @@
 | 工作流语法 | `.github/workflows/checks.yml` 的 actionlint job；本地可用 `actionlint` |
 | Rust（muse-native） | `cargo test --manifest-path src-tauri/muse-native/Cargo.toml`；`cargo clippy --manifest-path src-tauri/muse-native/Cargo.toml --all-targets` |
 | Rust（主 crate） | 由 iOS 构建验证（本机无完整 SDK 时不得伪报通过） |
-| iOS IPA | `Actions → Build unsigned iOS IPA`（手动 dispatch），产物 `ios-unsigned-ipa` |
+| iOS IPA | Swift 发布在最终 `main` 上手动运行 `Swift manager and original comparison`，产物 `diehao-swift-release-unsigned`。`Build unsigned Tauri iOS IPA` 产出对照包 `ios-unsigned-ipa` |
 | 快速检查 | `main`、`spike/**` 的 push 触发 [Quick checks](.github/workflows/checks.yml)；其他分支按各工作流触发条件核对 |
 
 开发中的 iPhone 构建使用 Xcode 26，最低 iOS 26.0。Rust 的 iOS target 检查在 macOS 上执行。已发布旧包的系统要求以对应 Release 为准。Swift 迁移候选的构建与验收见 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md)。

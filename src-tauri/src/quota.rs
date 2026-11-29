@@ -53,7 +53,7 @@ impl std::fmt::Display for QuotaError {
   }
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaSnapshot {
   pub tier: String,

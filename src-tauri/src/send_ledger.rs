@@ -342,7 +342,7 @@ impl SendLedger {
       .iter().map(|byte| format!("{byte:02x}")).collect()
   }
 
-  #[cfg(target_os = "ios")]
+  #[cfg(any(target_os = "ios", test))]
   pub fn pending_conversation(&self, account_uuid: &str, text: &str, kind: SendKind) -> Option<SendAttempt> {
     let digest = Self::new_muse_conversation_digest(text);
     let state = self.state.lock().unwrap_or_else(|error| error.into_inner());

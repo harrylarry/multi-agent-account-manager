@@ -10,12 +10,12 @@
 
 | 用途 | 下载或状态 |
 | --- | --- |
-| 公开 iPhone 版本 | [Tauri iOS 0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21)，[未签名 IPA](https://github.com/harrylarry/multi-agent-account-manager/releases/download/ios-v0.1.21/account-manager-ios-unsigned.ipa)，最低 iOS 17.0。 |
+| 公开 iPhone 版本 | 从[本仓库 Releases](https://github.com/harrylarry/multi-agent-account-manager/releases/latest)下载。Swift 0.2.1 需 iOS 26.0；[Tauri iOS 0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21) 需 iOS 17.0。 |
 | Tauri 主线开发记录 | 0.1.26 已通过 [PR #16](https://github.com/harrylarry/multi-agent-account-manager/pull/16) 合入，已产生 [iOS 26.0+ 的 CI 构建](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，未发布对应的 GitHub Release。默认分支后续的 0.2.0 配置来自 T1 并行原型；对应的 [Tauri 主线构建](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46131515918) 也属于 CI。 |
-| Swift 同容器覆盖复测 | [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 仍为草稿。[Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 汇总候选 SHA、CI、IPA 校验值及真机项目。同签名覆盖仍待复测。 |
+| Swift 同容器覆盖复测 | [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 集成 Swift 迁移与刷新修复。[Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 汇总候选、CI 和剩余真机项目。 |
 
 1. 从公开 Release 下载未签名 IPA，按侧载工具的说明签名后安装。最低系统以对应 IPA 为准。
-2. 更新既有安装需沿用原签名身份与 Bundle ID。覆盖前先备份测试资料。Swift 的同容器数据续用仍需按验收步骤验证。
+2. 覆盖前先备份，用非主力账号验证。保留旧 App，沿用原侧载签名身份、Team、已安装的 App ID（仓库包的 Bundle ID 为 `com.ldjx.accountmanager`）及钥匙串访问组后覆盖安装。Swift 的同容器数据续用仍需按验收步骤验证。
 3. CI 产物供指定提交的复测使用，下载链接可能过期。普通安装入口是[本仓库 Releases](https://github.com/harrylarry/multi-agent-account-manager/releases)，真机复测请以 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 的候选为准。
 
 <details>
@@ -49,14 +49,13 @@
 ## 开发与验收
 
 - [当前开发进度](docs/development/current-progress.md)汇总公开发布、主线和验证候选。版本历史见 [CHANGELOG](CHANGELOG.md)。
-- [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 是当前验收入口，[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 承载迁移实现。设备步骤见 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md)。[旧 Tauri／Spike 验收](docs/acceptance/iphone-acceptance.md)与[独立 Swift 原型台账](docs/acceptance/swift-parity-ledger.md)保留历史证据。
+- [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 汇总迁移验收，[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 承载迁移实现。设备步骤见 [Swift 覆盖验收指南](docs/acceptance/swift-host-parity.md)。[旧 Tauri／Spike 验收](docs/acceptance/iphone-acceptance.md)与[独立 Swift 原型台账](docs/acceptance/swift-parity-ledger.md)保留历史证据。
 - [AGENTS.md](AGENTS.md)记录开发协作、测试入口和安全门禁。[开发决策](docs/开发决策记录.md)记录现行裁决。[产品设计 v4](<docs/叠号 iOS 借鉴 BotArk 优化设计规划 v4.md>)、[开发计划 v2.1](docs/叠号开发计划-严谨执行版-v2.1-2026-11-23.md)与[执行计划 v2.2](docs/development/development-plan-v2.2.md)保留原设计及历史评估。
 
 ### 构建与发版
 
-- **默认分支 Tauri iOS 构建**。使用 Node.js 22、Rust 和 macOS Xcode 26.3。运行 `npm ci`、`npm test` 和 `npm run build` 做前端与脚本校验。iOS SDK 构建使用 [Tauri iOS 工作流](.github/workflows/ios.yml)，可在 `main` 手动运行，产物为 `ios-unsigned-ipa`。
-- **Swift 迁移候选**。使用 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 的 `swift-host`、Apple Silicon、Xcode 26 和 XcodeGen，命令和覆盖包要求见 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md)。默认分支的 [T1 工作流](.github/workflows/swift-ios.yml)面向旧独立原型。
-- **公开 iOS 发布**。既有发布使用 `ios-v*` 标签及 GitHub Release，包含未签名 IPA 和 `latest.json`。CI 产物不会自动成为 Release。维护者在发布获授权后再核对源码版本、签名与更新清单。`v*` 标签用于[安装包工作流](.github/workflows/release.yml)，iOS 单独发布沿用 `ios-v*`。
+- **Swift iOS 首发入口**。合入后在最终 `main` 提交手动运行 [Swift manager and original comparison](.github/workflows/swift-host.yml)。确认运行的 SHA 对应待打的 `ios-v*` 标签。使用 `diehao-swift-release-unsigned` 中的未签名 IPA、SHA-256 校验文件和配套 `latest.json`。公开 Release 设为 Latest 之前，核对标签、版本、构建号、包标识与三个附件。应用内更新读取 [Latest 清单](https://github.com/harrylarry/multi-agent-account-manager/releases/latest/download/latest.json)。
+- **对照构建**。[Tauri iOS 工作流](.github/workflows/ios.yml)产出旧版对照包 `ios-unsigned-ipa`，[T1 工作流](.github/workflows/swift-ios.yml)产出独立原型，`v*` 标签用于[跨平台安装包工作流](.github/workflows/release.yml)。Swift 同容器包使用 Apple Silicon、Xcode 26 和 XcodeGen，步骤见 [Swift 覆盖验收指南](docs/acceptance/swift-host-parity.md)。
 
 ## 社区与开源协议
 

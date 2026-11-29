@@ -10,7 +10,6 @@
 //   install flow; updates are manual re-sideloads.
 
 import Foundation
-import Tauri
 import UIKit
 import WebKit
 
@@ -56,6 +55,20 @@ struct IosAccountSessionSpec {
 enum DataStoreRegistry {
   private static let defaultsKey = "maam.knownDataStoreIds"
 
+  private static let stores = NSCache<NSUUID, WKWebsiteDataStore>()
+  private static let storeLock = NSLock()
+
+  @available(iOS 17.0, *)
+  static func store(for identifier: UUID) -> WKWebsiteDataStore {
+    storeLock.withLock {
+      let key = identifier as NSUUID
+      if let existing = stores.object(forKey: key) { return existing }
+      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      stores.setObject(store, forKey: key)
+      return store
+    }
+  }
+
   static func contains(_ uuid: String) -> Bool {
     allIds().contains(uuid)
   }
@@ -68,6 +81,9 @@ enum DataStoreRegistry {
   }
 
   static func remove(_ uuid: String) {
+    if let identifier = UUID(uuidString: uuid) {
+      storeLock.withLock { stores.removeObject(forKey: identifier as NSUUID) }
+    }
     var ids = Set(allIds())
     guard ids.contains(uuid) else { return }
     ids.remove(uuid)
@@ -80,14 +96,38 @@ enum DataStoreRegistry {
 }
 
 final class AccountSessionCoordinator {
+  typealias EventSink = ([String: Any]) -> Void
   static let shared = AccountSessionCoordinator()
+
+  /// Read only the original provider's API cookie scope from this account's store.
+  @MainActor
+  static func readSessionCookies(provider: String, uuid: String, completion: @escaping ([HTTPCookie]) -> Void) {
+    guard let identifier = UUID(uuidString: uuid), ["muse", "hark"].contains(provider) else {
+      completion([])
+      return
+    }
+    let store = RecentAccountPages.dataStore(providerId: provider, uuid: uuid)
+      ?? DataStoreRegistry.store(for: identifier)
+    store.httpCookieStore.getAllCookies { [store] cookies in
+      defer { withExtendedLifetime(store) {} }
+      let mine = cookies.filter { cookie in
+        if provider == "muse" {
+          return cookie.domain == "muse.ai" || cookie.domain.hasSuffix(".muse.ai")
+        }
+        let domain = cookie.domain.lowercased()
+        let validDomain = domain == "app.hark.com" || domain == ".app.hark.com" || domain == ".hark.com"
+        let validPath = cookie.path == "/" || cookie.path == "/api" || cookie.path == "/api/"
+        return validDomain && validPath && (cookie.expiresDate.map { $0 > Date() } ?? true)
+      }
+      completion(mine)
+    }
+  }
 
   // NSRecursiveLock: emit* methods lock and then call isCurrentLocked-style
   // checks that also lock — exactly like Kotlin's reentrant `synchronized`.
   private let lock = NSRecursiveLock()
 
-  private var pluginInitialized = false
-  private var eventChannel: Channel?
+  private var eventChannel: EventSink?
   private var latestSwitchSeq: Int64 = 0
   private var activeSpec: IosAccountSessionSpec?
   private var committedSpec: IosAccountSessionSpec?
@@ -116,9 +156,8 @@ final class AccountSessionCoordinator {
     ) { [weak self] _ in self?.returnToListIfAwayLong() }
   }
 
-  func setEventChannel(_ channel: Channel) {
+  func setEventChannel(_ channel: @escaping EventSink) {
     lock.withLock {
-      pluginInitialized = true
       eventChannel = channel
     }
   }
@@ -229,7 +268,7 @@ final class AccountSessionCoordinator {
     // （plugin.setAccountProxy）在同一个 store 上应用新配置。
     if config?.enabled != true {
       if #available(iOS 17.0, *), let identifier = UUID(uuidString: uuid) {
-        AccountProxyApplier.clear(store: WKWebsiteDataStore(forIdentifier: identifier))
+        AccountProxyApplier.clear(store: DataStoreRegistry.store(for: identifier))
       }
     }
 
@@ -302,14 +341,14 @@ final class AccountSessionCoordinator {
   // MARK: - Event emission (kind strings must match Rust IosSessionEvent)
 
   func emitPageCommitVisible(spec: IosAccountSessionSpec, url: String) {
-    let ch: Channel? = lock.withLock {
+    let ch: EventSink? = lock.withLock {
       if !isCurrent(switchSeq: spec.switchSeq, viewInstanceId: spec.viewInstanceId) {
         return nil
       }
       return eventChannel
     }
     guard let ch else { return }
-    ch.send([
+    ch([
       "kind": "pageCommitVisible",
       "providerId": spec.providerId,
       "uuid": spec.uuid,
@@ -327,7 +366,7 @@ final class AccountSessionCoordinator {
     quotaPercent: Int?,
     quotaDetailJson: String?
   ) {
-    let ch: Channel? = lock.withLock {
+    let ch: EventSink? = lock.withLock {
       if !isCurrent(switchSeq: spec.switchSeq, viewInstanceId: spec.viewInstanceId) {
         return nil
       }
@@ -340,7 +379,7 @@ final class AccountSessionCoordinator {
       return eventChannel
     }
     guard let ch else { return }
-    var obj: JsonObject = [
+    var obj: [String: Any] = [
       "kind": "identityDetected",
       "providerId": spec.providerId,
       "uuid": spec.uuid,
@@ -354,11 +393,11 @@ final class AccountSessionCoordinator {
     if let quotaDetailJson, !quotaDetailJson.isEmpty {
       obj["quotaDetailJson"] = quotaDetailJson
     }
-    ch.send(obj)
+    ch(obj)
   }
 
   func emitSessionFailed(switchSeq: Int64, viewInstanceId: Int64, reason: String) {
-    let ch: Channel? = lock.withLock {
+    let ch: EventSink? = lock.withLock {
       if activeSpec?.switchSeq == switchSeq
         && activeSpec?.viewInstanceId == viewInstanceId
       {
@@ -367,7 +406,7 @@ final class AccountSessionCoordinator {
       return eventChannel
     }
     guard let ch else { return }
-    ch.send([
+    ch([
       "kind": "sessionFailed",
       "switchSeq": switchSeq,
       "viewInstanceId": viewInstanceId,
@@ -389,7 +428,7 @@ final class AccountSessionCoordinator {
   }
 
   func emitActivityClosed(switchSeq: Int64, viewInstanceId: Int64) {
-    let ch: Channel? = lock.withLock {
+    let ch: EventSink? = lock.withLock {
       if activeSpec?.switchSeq == switchSeq
         && activeSpec?.viewInstanceId == viewInstanceId
       {
@@ -403,7 +442,7 @@ final class AccountSessionCoordinator {
     // account is treated as parked, not skipped.
     TaskWatcher.shared.sweepParkedPages()
     guard let ch else { return }
-    ch.send([
+    ch([
       "kind": "activityClosed",
       "switchSeq": switchSeq,
       "viewInstanceId": viewInstanceId,
@@ -417,9 +456,9 @@ final class AccountSessionCoordinator {
     percent: Int?,
     message: String
   ) {
-    let ch: Channel? = lock.withLock { eventChannel }
+    let ch: EventSink? = lock.withLock { eventChannel }
     guard let ch else { return }
-    var obj: JsonObject = [
+    var obj: [String: Any] = [
       "kind": "updateProgress",
       "stage": stage,
       "downloaded": downloaded,
@@ -427,18 +466,18 @@ final class AccountSessionCoordinator {
     ]
     if let total { obj["total"] = total }
     if let percent { obj["percent"] = percent }
-    ch.send(obj)
+    ch(obj)
   }
 
   func emitSessionLoggedOut(spec: IosAccountSessionSpec) {
-    let ch: Channel? = lock.withLock {
+    let ch: EventSink? = lock.withLock {
       if !isCurrent(switchSeq: spec.switchSeq, viewInstanceId: spec.viewInstanceId) {
         return nil
       }
       return eventChannel
     }
     guard let ch else { return }
-    ch.send([
+    ch([
       "kind": "sessionLoggedOut",
       "providerId": spec.providerId,
       "uuid": spec.uuid,
@@ -460,18 +499,18 @@ final class AccountSessionCoordinator {
     {
       return
     }
-    let ch: Channel? = lock.withLock { eventChannel }
+    let ch: EventSink? = lock.withLock { eventChannel }
     guard let ch else { return }
-    let obj: JsonObject = [
+    let obj: [String: Any] = [
       "kind": "taskReplyDetected",
       "providerId": providerId,
       "uuid": uuid,
     ]
-    ch.send(obj)
+    ch(obj)
   }
 
   func emitForegroundTaskCatchUp(targets: [[String: Any]], resumedAtMs: Int64) {
-    let channel: Channel? = lock.withLock { eventChannel }
-    channel?.send(["kind": "foregroundTaskCatchUp", "targets": targets, "resumedAtMs": resumedAtMs])
+    let channel: EventSink? = lock.withLock { eventChannel }
+    channel?(["kind": "foregroundTaskCatchUp", "targets": targets, "resumedAtMs": resumedAtMs])
   }
 }

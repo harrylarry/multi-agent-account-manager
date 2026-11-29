@@ -1,0 +1,539 @@
+import XCTest
+import CryptoKit
+@testable import DiehaoManager
+
+final class ManagerCoreTests: XCTestCase {
+    func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
+        XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
+        let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }
+        let features = FingerprintSequence.positional(sequence)
+        XCTAssertEqual(features.map(\.count), [355, 74, 102, 220])
+        XCTAssertTrue(features.flatMap { $0 }.allSatisfy(\.isFinite))
+        XCTAssertTrue(FingerprintSequence.isModelLike([sequence]))
+        XCTAssertFalse(FingerprintSequence.isModelLike([Array(1...304)]))
+    }
+    @MainActor
+    func testSendLedgerRestoresUnknownAndStopsDuplicateSend() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let account = "8915f479-4e7e-42b3-b313-83430010883d"
+        let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
+        let ledger = ManagerSendLedger(accountFile: file)
+        let attempt = try ledger.begin(account: account, kind: .muse, text: "fixture message", conversation: "new")
+        try ledger.transition(attempt.sendID, to: .inFlight, conversation: thread)
+        let restarted = ManagerSendLedger(accountFile: file)
+        let pending = try XCTUnwrap(restarted.pending(account: account, kind: .muse, text: "fixture message"))
+        XCTAssertEqual(pending.conversationID, thread)
+        XCTAssertThrowsError(try restarted.begin(account: account, kind: .muse, text: "fixture message", conversation: thread))
+        XCTAssertNil(restarted.pending(account: account, kind: .hark, text: "fixture message"))
+        try restarted.transition(pending.sendID, to: .confirmed)
+        XCTAssertNil(restarted.pending(account: account, kind: .muse, text: "fixture message"))
+        let failed = try restarted.begin(account: account, kind: .muse, text: "fixture failed message", conversation: "new")
+        try restarted.transition(failed.sendID, to: .failed, failure: .routingChanged)
+        let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
+        XCTAssertTrue(journal.contains("send_id"))
+        XCTAssertTrue(journal.contains("account_routing_changed"))
+        XCTAssertFalse(journal.contains("fixture message"))
+        XCTAssertFalse(journal.contains("fixture failed message"))
+    }
+
+    func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
+        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
+        let digest = ManagerSendLedger.digest("fixture")
+        let history = Data("""
+        {"result":{"session_id":"\(thread.uuidString.lowercased())","messages":[{"id":"a","role":"user","text":"fixture"}]}}
+        """.utf8)
+        XCTAssertTrue(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: UUID(), digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
+        XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
+    }
+    func testCookieValidationMatchesOriginalDomainsAndFormats() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let source = """
+        [{"name":"first","value":"1","path":"/","domain":"muse.ai"},
+         {"name":"second","value":"2","path":"/","domain":".META.COM","secure":true,"sameSite":"none"}]
+        """
+        let muse = try ManagerCookieCodec.parse(source, provider: "muse", now: now)
+        XCTAssertEqual(muse.map(\.host), ["muse.ai", "meta.com"])
+        XCTAssertEqual(muse.last?.sameSite, "None")
+        XCTAssertThrowsError(try ManagerCookieCodec.parse(source, provider: "hark", now: now))
+        XCTAssertThrowsError(try ManagerCookieCodec.parse("first=1; first=2", provider: "muse", now: now))
+        let netscape = "#HttpOnly_.muse.ai\tTRUE\t/\tTRUE\t1700000001\tfixture\t1"
+        XCTAssertTrue(try XCTUnwrap(ManagerCookieCodec.parse(netscape, provider: "muse", now: now).first).httpOnly)
+        let (export, count, skipped) = try ManagerCookieCodec.prepareExport(source, provider: "muse", now: now)
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(skipped, 0)
+        XCTAssertEqual(try ManagerCookieCodec.parse(export, provider: "muse", now: now).map(\.key), muse.map(\.key))
+    }
+
+    func testSwiftSnapshotReadsLegacyStoreWithoutExposingProxyReference() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        let data = Data("""
+            {"accounts":[{"id":"\(id)","name":"Fixture","auth_state":"authenticated",
+              "hasUnreadReply":true,"proxy":{"enabled":true,"credentialRef":"private-reference"}}],
+             "lastOpened":"\(id)","pending_cleanup":[]}
+            """.utf8)
+        let file = folder.appending(path: "accounts.json")
+        try data.write(to: file)
+        let snapshot = try ManagerSnapshot.load(from: file).payload
+        let row = try XCTUnwrap((snapshot["accounts"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["providerId"] as? String, "muse")
+        XCTAssertEqual(row["hasUnreadReply"] as? Bool, true)
+        XCTAssertEqual((row["proxy"] as? [String: Any])?["enabled"] as? Bool, true)
+        XCTAssertNil((row["proxy"] as? [String: Any])?["credentialRef"])
+        XCTAssertEqual(try Data(contentsOf: file), data)
+    }
+
+    func testOpeningSessionRejectsUnusableProxyAndWrongAccount() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var account: [String: Any] = ["providerId": "muse", "uuid": id, "alias": "Fixture"]
+        var store = ManagerAccountFile(document: [:], accounts: [account])
+        let direct = try store.openSession(provider: "muse", id: id)
+        XCTAssertTrue(direct["proxy"] is NSNull)
+        XCTAssertThrowsError(try store.openSession(provider: "hark", id: id))
+        account["proxy"] = ["enabled": true, "uri": "socks5h://user@[::1]:1080", "credentialRef": "fixture"]
+        store.accounts = [account]
+        let isolated = try XCTUnwrap(try store.openSession(provider: "muse", id: id)["proxy"] as? [String: Any])
+        XCTAssertEqual(isolated["scheme"] as? String, "socks5")
+        XCTAssertEqual(isolated["host"] as? String, "::1")
+        XCTAssertEqual(isolated["username"] as? String, "user")
+        XCTAssertEqual(isolated["credentialRef"] as? String, "fixture")
+        store.accounts[0]["proxy"] = ["enabled": true, "uri": "http://user:secret@proxy.example"]
+        XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
+        store.accounts[0]["proxy"] = ["enabled": 0, "uri": "host missing scheme"]
+        XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
+    }
+
+    func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
+            "authState": "authenticated", "hasUnreadReply": true, "quota_text": "Fixture quota"]])
+        XCTAssertThrowsError(try file.commitSession(provider: "muse", id: id, address: "https://muse.ai.example.test/thread/\(thread)"))
+        XCTAssertThrowsError(try file.commitSession(provider: "hark", id: id, address: "https://app.hark.com/"))
+        XCTAssertNil(file.document["lastCommitted"])
+        try file.commitSession(provider: "muse", id: id, address: "https://muse.ai/thread/\(thread)")
+        XCTAssertEqual((file.document["lastCommitted"] as? [String: String])?["uuid"], id)
+        XCTAssertEqual(file.accounts[0]["lastMuseThread"] as? String, thread)
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, false)
+        try file.recordLogout(provider: "muse", id: id)
+        XCTAssertEqual(file.accounts[0]["authState"] as? String, "logged_out")
+        XCTAssertNil(file.accounts[0]["quota_text"])
+    }
+
+    func testReservationRetainsAccountIDAndRejectsOtherProvider() throws {
+        var file = ManagerAccountFile(document: [:], accounts: [])
+        let id = try file.reserveAccount(provider: "muse")
+        XCTAssertEqual(file.pendingCleanup.first?["uuid"], id)
+        XCTAssertThrowsError(try file.openSession(provider: "muse", id: id))
+        XCTAssertThrowsError(try file.addProfile(provider: "hark", id: id, options: [:], route: nil))
+        try file.addProfile(provider: "muse", id: id, options: ["alias": "Fixture", "timezone": "Asia/Shanghai"], route: nil)
+        XCTAssertTrue(file.pendingCleanup.isEmpty)
+        XCTAssertEqual(try file.openSession(provider: "muse", id: id)["uuid"] as? String, id)
+        XCTAssertEqual(file.accounts.first?["authState"] as? String, "logged_out")
+    }
+
+    func testQuotaKeepsNativeObservationAndRejectsStaleRouting() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.routingIdentity(provider: "muse", id: id)
+        try file.applyNativeQuota(id: id, context: context, quota: ["tier": "Fixture", "percentUsed": 27,
+                                                                  "usageObserved": true, "window": "week", "resetsAtMs": 0])
+        XCTAssertEqual(file.accounts[0]["quotaPercent"] as? Int, 73)
+        let page: [String: Any] = ["authenticated": true, "quotaText": "已用 31%", "quotaPercent": 69, "observation": "loaded"]
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page), "native_retained")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        try file.applyNativeQuota(id: id, context: context, quota: NSNull())
+        XCTAssertEqual((file.accounts[0]["quotaObservation"] as? [String: Any])?["stale"] as? Bool, true)
+        file.accounts[0]["timezone"] = "Asia/Shanghai"
+        XCTAssertThrowsError(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page))
+    }
+
+    func testMuseFlightQuotaPersistsWithoutNumericTypeCoercion() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.authenticatedRouting(provider: "muse", id: id)
+        let quota = try XCTUnwrap(MuseQuota.flight(
+            #"1:{"success":true,"result":{"subscription":{"usage":{"percent_used":27,"resets_at":1700000000}}}}"#))
+        try file.applyNativeQuota(id: id, context: context, quota: quota)
+        let observation = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        XCTAssertEqual(observation["resetsAtMs"] as? UInt64, 1_700_000_000_000)
+        let invalidValues: [Any] = [true, "27", 27.5, 101]
+        for invalid in invalidValues {
+            var invalidQuota = quota
+            invalidQuota["percentUsed"] = invalid
+            XCTAssertThrowsError(try file.applyNativeQuota(id: id, context: context, quota: invalidQuota))
+        }
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+    }
+
+    func testMuseUnreadContractAndStaleRoutingKeepPriorBadge() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.authenticatedRouting(provider: "muse", id: id)
+        func parse(_ body: String) throws -> UInt64 {
+            try MuseAccountReader.parseUnreadCount(Data(body.utf8)).uint64Value
+        }
+        XCTAssertEqual(try parse(#"{"ok":true,"result":{"unread_count":7}}"#), 7)
+        XCTAssertEqual(try parse(#"{"count":0}"#), 0)
+        for body in [#"{"ok":false,"count":0}"#, #"{"error":"unavailable","count":0}"#,
+                     #"{"count":true}"#, #"{"count":"0"}"#, #"{"count":-1}"#, "<html>"] {
+            XCTAssertThrowsError(try parse(body))
+        }
+        try file.applyUnread(provider: "muse", id: id, context: context, count: 7)
+        file.accounts[0]["timezone"] = "Asia/Shanghai"
+        XCTAssertThrowsError(try file.applyUnread(provider: "muse", id: id, context: context, count: 0))
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
+    }
+
+    func testTaskNotificationsAreScopedAndDeduplicated() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
+            "authState": "authenticated", "taskNotifications": true]])
+        let context = try file.routingIdentity(provider: "muse", id: id)
+        let expiry = Int64(Date.now.addingTimeInterval(600).timeIntervalSince1970 * 1_000)
+        let observation: [String: Any] = ["completed": ["done"], "pending": [
+            ["id": "approval", "status": "pending", "sessionScopeId": "fixture", "expiresAtMs": expiry,
+             "choices": [["decision": "deny"], ["decision": "allow_always"]]],
+            ["id": "expired", "status": "pending", "sessionScopeId": "fixture", "expiresAtMs": 1]
+        ]]
+        let notices = try file.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: false, active: false, observed: observation)
+        XCTAssertEqual(notices.count, 2)
+        let shortcut = try XCTUnwrap(notices.last?["approval"] as? [String: Any])
+        XCTAssertEqual(shortcut["uuid"] as? String, id)
+        XCTAssertEqual(shortcut["allow"] as? Bool, false)
+        XCTAssertEqual(shortcut["deny"] as? Bool, true)
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
+        XCTAssertEqual(file.accounts[0]["pendingApprovalCount"] as? Int, 1)
+        XCTAssertTrue(try file.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: false, active: false, observed: observation).isEmpty)
+    }
+
+    func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
+         "scope":"entity","permanentConfirmed":true}
+        """.utf8))
+        try decision.validate()
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        XCTAssertFalse(decision.stillMatches(detail, now: 200))
+        detail["session_scope_id"] = "other"
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
+        XCTAssertFalse(decision.acknowledges(detail))
+        XCTAssertTrue(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "status": "approved"]))
+        XCTAssertNil(MuseApprovals.pending(["pending": [detail, detail]]))
+
+        var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try store.routingIdentity(provider: "muse", id: id)
+        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false))
+        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true))
+    }
+
+    @MainActor
+    func testNativeSessionCachePreservesLegacyRowsAcrossRestarts() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let accountFile = directory.appending(path: "accounts.json")
+        let saved = directory.appending(path: "sessions-cache-v2.json")
+        let legacy: [[Any]] = [[key, ["items": [["id": "hark-project", "title": "Fixture", "updatedAtMs": NSNull()]],
+                                      "fetchedAt": 1_700_000_000_000]]]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: saved)
+        let initial = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(initial.entries(key: key).first?["title"] as? String, "Fixture")
+        initial.replace(key: key, items: [["id": "../invalid", "title": "Discard"], ["id": "hark-project", "title": "Updated"]])
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(restarted.entries(key: key).compactMap { $0["title"] as? String }, ["Updated"])
+        restarted.removeUnavailable(eligible: [])
+        XCTAssertTrue(ManagerSessionCache(nextTo: accountFile).entries(key: key).isEmpty)
+    }
+
+    @MainActor
+    func testMissingLegacyCacheScansOncePerProcessAndRemainsRetryableOnRestart() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let accountFile = directory.appending(path: "accounts.json")
+        let keys: Set<String> = ["hark:8915f479-4e7e-42b3-b313-83430010883d"]
+        let cache = ManagerSessionCache(nextTo: accountFile)
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { keys }, known: { keys }) { reads += 1; return .missing }
+        }
+        XCTAssertEqual(reads, 1)
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        await restarted.migrateLegacy(eligible: { keys }, known: { keys }) { reads += 1; return .text("[]") }
+        XCTAssertEqual(reads, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appending(path: "sessions-cache-v2-tauri-imported").path))
+    }
+
+    @MainActor
+    func testPartialLegacyCacheRescansWhenWaitingAccountSignsIn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let accountFile = directory.appending(path: "accounts.json")
+        let first = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let second = "hark:9473b732-2493-40c2-b2de-6e45a1813116"
+        let keys: Set<String> = [first, second]
+        var eligible: Set<String> = [first]
+        let raw = """
+        [["\(first)",{"items":[{"id":"a","title":"First"}],"fetchedAt":1700000000000}],
+         ["\(second)",{"items":[{"id":"b","title":"Second"}],"fetchedAt":1700000000000}]]
+        """
+        let cache = ManagerSessionCache(nextTo: accountFile)
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .text(raw) }
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(cache.entries(key: first).first?["title"] as? String, "First")
+        XCTAssertTrue(cache.entries(key: second).isEmpty)
+        eligible.insert(second)
+        await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .text(raw) }
+        XCTAssertEqual(reads, 2)
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(restarted.entries(key: second).first?["title"] as? String, "Second")
+        await restarted.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .unavailable }
+        XCTAssertEqual(reads, 2)
+    }
+
+    @MainActor
+    func testUnavailableLegacyCacheBacksOffAndAllowsAnotherAccountState() async {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let second = "hark:9473b732-2493-40c2-b2de-6e45a1813116"
+        let keys: Set<String> = [first, second]
+        var eligible: Set<String> = [first]
+        let cache = ManagerSessionCache(nextTo: directory.appending(path: "accounts.json"))
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .unavailable }
+        }
+        XCTAssertEqual(reads, 1)
+        eligible.insert(second)
+        await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .missing }
+        XCTAssertEqual(reads, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: "sessions-cache-v2-tauri-imported").path))
+    }
+
+    func testMuseNoiseMatchesOriginalWireTranscript() throws {
+        let payload = try MuseWire.encode([.init(number: 1, value: .bytes(Data(repeating: 0xaa, count: 32)))])
+        let ephemeral = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x11, count: 32))
+        let handshake = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x22, count: 32))
+        var initiator = MuseNoiseInitiator()
+        XCTAssertEqual(try initiator.message1(payload, ephemeral: ephemeral), hex("7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f130a20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        XCTAssertEqual(try initiator.readMessage2(hex("7b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b1476c390387466635d58f0323bdcbe69099601a1a274074852c87a5a56adbc2200a3462475954a71468d1b52d5687d02764389e1e5df3cab06fce7d2bd6520dc246325f026035dde1b5f0c6d0b0947679c")), Data("attestation-test".utf8))
+        XCTAssertEqual(try initiator.message3(Data(), handshakeKey: handshake), hex("b9cb19690dfcfb9a42e033388870388167c822982ffe1d4ef4c15a4d3e5d9d41ec6f97cf8bf9372771046e4e7565101391f6247bb3880ce9999f63d88baa3d56"))
+        XCTAssertEqual(initiator.transcriptHash, hex("db5e769dabe91a9a560ffc1fb1e1891442a8aab2c0ea92ce5c356c02c63bfa38"))
+        var pair = try initiator.split()
+        var remoteReceive = MuseNoiseCipher(key: SymmetricKey(data: hex("eb2fe0bed643c43335b1354ec654dc80e37916a5b95f315e54435ddd476ef060")))
+        var remoteSend = MuseNoiseCipher(key: SymmetricKey(data: hex("f6363bb26e6e9cb20ac77b14b6ec4ee9c92f3f1d9d1397468bb4ea23bed9d1d8")))
+        XCTAssertEqual(try remoteReceive.open(pair.send.seal(payload)), payload)
+        XCTAssertEqual(try pair.receive.open(remoteSend.seal(payload)), payload)
+        XCTAssertThrowsError(try pair.receive.open(Data([1])))
+        XCTAssertThrowsError(try pair.receive.open(remoteSend.seal(payload)))
+        XCTAssertThrowsError(try MuseWire.decode(Data([0x0a, 0x04, 0x0f])))
+    }
+
+    func testMuseTransportMatchesOriginalFrameVectors() throws {
+        let send = MuseNoiseCipher(key: SymmetricKey(data: hex("eb2fe0bed643c43335b1354ec654dc80e37916a5b95f315e54435ddd476ef060")))
+        let receive = MuseNoiseCipher(key: SymmetricKey(data: hex("f6363bb26e6e9cb20ac77b14b6ec4ee9c92f3f1d9d1397468bb4ea23bed9d1d8")))
+        var transport = MuseTransport(send: send, receive: receive)
+        let (stream, frames) = try transport.request(path: "/api/ping", verb: "POST", headers: [
+            ("Content-Type", "application/json"), ("x-request-id", "00000000-0000-4000-8000-000000000000"),
+            ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")
+        ], body: Data(#"{"presence":"visible"}"#.utf8), fragmentID: 0x0807060504030201)
+        XCTAssertEqual(stream, 1)
+        XCTAssertEqual(frames, [hex("13190a523823dfbc0a6937205cf1ea5ef4f67af57e05b62b6f1f3325637490c52b1424a6f8cef26b530ecf52a5c984a4c24b549d1a80f5a2731c76de547c1e7f1f43832bc99e6266ebbba906a95f7c2f654c4f0608689fcfdfa609703f5c16aa7212bf3fdf6d089f1171342a4519b0e23cdc713424ee45fb8efffbeeb13c5738b59e15c7d29aa47084bc193218afaac09b21d92d47f2daf75df962db1e1aaf1442a707f15dc5cb1c501b87bdf83297fcaf3bf829488ff40f799b00899c1c83e979f2e62163ce4d5447405f864f4a7b039e524962f1869138ef020d77da")])
+        let reply = try XCTUnwrap(transport.response(hex("7bcaf57c1d8f0be31c2813731c6096f1bcbfa9fbe7d6b52a268a62512485af22abcd8ac9dfd70b")))
+        XCTAssertEqual(reply.status, 200)
+        XCTAssertEqual(reply.stream, stream)
+        XCTAssertTrue(reply.end)
+        XCTAssertEqual(reply.body, Data("{}".utf8))
+    }
+
+    func testMuseHistoryAndArtifactsRequireConversationOwnership() throws {
+        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
+        let other = UUID()
+        let history = Data("""
+        {"result":{"session_id":"\(thread.uuidString)","chat_events":[
+          {"seq":2,"event_name":"message.assistant","message_id":"a","reply_to_message_id":"u",
+           "visibility":"public","occurred_at_ms":200,"payload":{"status":"completed"}},
+          {"seq":1,"event_name":"message.user","message_id":"u","payload":{}}
+        ]}}
+        """.utf8)
+        let observed = try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 100))
+        XCTAssertEqual(observed, "a")
+        XCTAssertNil(try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 201)))
+        let unmatched = MuseAccountReader.historyCompletion(history, thread: other, after: 100)
+        XCTAssertTrue(unmatched == nil)
+        let artifacts = Data("""
+        {"items":[
+          {"thread_id":"\(thread.uuidString)","id":"a","name":"folder/report.pdf?hidden=token"},
+          {"session_id":"\(thread.uuidString)","thread_id":"\(other.uuidString)","id":"b","name":"other.pdf"},
+          {"id":"c","name":"unscoped.pdf"}
+        ]}
+        """.utf8)
+        let report = try MuseAccountReader.artifacts(artifacts, thread: thread)
+        XCTAssertEqual(report["names"] as? [String], ["report.pdf"])
+        XCTAssertEqual(report["unscoped"] as? Int, 1)
+    }
+
+    func testMuseTaskObservationUsesLiveCompletionOnly() {
+        var watch = MuseWatchTracker()
+        for line in [
+            #"{"type":"event","event":"message.assistant","seq":1,"payload":{"message_id":"history","status":"completed"}}"#,
+            #"{"type":"event","event":"delta.message_start","seq":2,"payload":{"message_id":"live"}}"#,
+            #"{"type":"event","event":"delta.message_done","seq":3,"payload":{"message_id":"live","status":"completed"}}"#,
+            #"{"type":"event","event":"agent.status","seq":4,"payload":{"activity_code":"needs_approval"}}"#,
+            #"{"type":"event","event":"agent.status","seq":4,"payload":{"activity_code":"online"}}"#
+        ] { watch.observe(Data(line.utf8)) }
+        XCTAssertEqual(watch.completed, ["live"])
+        XCTAssertEqual(watch.activity, "approval")
+    }
+
+    func testMuseQuotaDiscoveryAndFlightKeepUnobservedUsageDistinct() throws {
+        let action = String(repeating: "a", count: 42)
+        XCTAssertEqual(MuseQuota.action("createServerReference(\"\(action)\",null,\"fetchSubscriptionAction\")"), action)
+        XCTAssertEqual(MuseQuota.chunkPaths("/_next/static/immutable/chunks/one.js static/chunks/two.js static/chunks/two.js"),
+            ["/_next/static/immutable/chunks/one.js", "/_next/static/chunks/two.js"])
+        XCTAssertNil(MuseQuota.flight(#"0:{"success":false,"subscription":{"tier":{"name":"Test"}}}"#))
+        let tierOnly = try XCTUnwrap(MuseQuota.flight(#"0:{"success":true,"subscription":{"tier":{"name":"Test"}}}"#))
+        XCTAssertEqual(tierOnly["usageObserved"] as? Bool, false)
+        let zero = try XCTUnwrap(MuseQuota.flight(#"a:{"success":true,"subscription":{"usage":{"percent_used":0,"resets_at":1700000000}}}"#))
+        XCTAssertEqual(zero["usageObserved"] as? Bool, true)
+        XCTAssertEqual(zero["percentUsed"] as? Int64, 0)
+        XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
+    }
+
+    func testHarkReadResponseValidation() throws {
+        XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
+        XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
+        XCTAssertEqual(HarkAccountReader.unreadCount(["result": ["unread_count": NSNumber(value: 3)]]), NSNumber(value: 3))
+        XCTAssertNil(HarkAccountReader.unreadCount(["unreadCount": NSNumber(value: true)]))
+        XCTAssertNil(HarkAccountReader.unreadCount(["error": "unavailable", "count": 0]))
+    }
+
+    func testHarkRecoveryKeepsNewerReplyAndVerifiesConversation() throws {
+        var tracker = HarkReplyTracker(conversation: "fixture")
+        let snapshot = """
+        {"type":"snapshot","data":{"conversationId":"fixture","messages":{
+          "a":{"role":"assistant","content":"First part"},
+          "b":{"role":"user","content":"Exclude this"}
+        }}}
+        """
+        let update = """
+        {"type":"patches","data":[{"op":"message_update","id":"a","fields":{
+          "content":"First part plus the full reply","jobStatus":"completed",
+          "presentation":{"kind":"summary","summary":{"title":"Summary","body":"Card body"}}
+        }}]}
+        """
+        let poll = """
+        {"type":"snapshot","data":{"messages":[{"id":"a","role":"assistant","content":"First part",
+          "files":[{"path":"private/path/report.pdf?token=hidden","contentType":"application/pdf"}]}]}}
+        """
+        tracker.apply(Data(snapshot.utf8), polling: false)
+        tracker.apply(Data(update.utf8), polling: false)
+        tracker.apply(Data(poll.utf8), polling: true)
+        XCTAssertEqual(tracker.replies.map(\.id), ["a"])
+        let reply = try XCTUnwrap(tracker.replies.first)
+        XCTAssertEqual(reply.text, "First part plus the full reply")
+        XCTAssertEqual(reply.card?.body, "Card body")
+        XCTAssertTrue(reply.completed)
+        XCTAssertTrue(reply.updatedByPoll)
+        XCTAssertEqual(tracker.artifactNames, ["report.pdf"])
+        XCTAssertTrue(tracker.sawSnapshot)
+        XCTAssertFalse(tracker.rejectedFrame)
+        XCTAssertEqual(tracker.completed, ["a"])
+        XCTAssertEqual(tracker.taskActivity(partial: false), "idle")
+        XCTAssertNil(tracker.taskActivity(partial: true))
+        tracker.apply(Data(#"{"type":"patches","conversationId":"fixture","data":[{"op":"message_delete","id":"a"}]}"#.utf8), polling: false)
+        XCTAssertTrue(tracker.completed.isEmpty)
+        XCTAssertTrue(tracker.replies.isEmpty)
+        tracker.apply(Data(snapshot.replacingOccurrences(of: "fixture", with: "another-account").utf8), polling: true)
+        XCTAssertTrue(tracker.rejectedFrame)
+        XCTAssertNil(tracker.taskActivity(partial: false))
+    }
+
+    func testOriginalLANBackupProofAndEnvelope() throws {
+        let code = "diehao-lan:v1:192.168.1.7:5555:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+        let pairing = try ManagerLanBackupWire.Pairing(code)
+        XCTAssertEqual(pairing.code, code)
+        let challenge = Data(repeating: 3, count: 32)
+        let proof = hex("5b467229520640853ef0605376340c0fb03ca22a7a177d1573cc779371bea15d")
+        XCTAssertEqual(pairing.proof(challenge), proof)
+        XCTAssertTrue(pairing.authenticates(proof, challenge: challenge))
+        XCTAssertFalse(pairing.authenticates(proof, challenge: Data(repeating: 4, count: 32)))
+        var wrapped = try pairing.seal("test backup")
+        XCTAssertEqual(wrapped, hex("cb50eba8555962dcf80ce24ce9f5781d4c30257e8caa43fe8500d6"))
+        XCTAssertEqual(try pairing.open(wrapped), "test backup")
+        wrapped[wrapped.startIndex] ^= 1
+        XCTAssertThrowsError(try pairing.open(wrapped))
+        XCTAssertThrowsError(try ManagerLanBackupWire.Pairing(code.replacingOccurrences(of: "192.168.1.7", with: "127.0.0.1")))
+        let local = try XCTUnwrap(ManagerLanBackupWire.Address("192.168.1.8"))
+        let subnet = try XCTUnwrap(ManagerLanBackupWire.Address("255.255.255.0"))
+        XCTAssertTrue(ManagerLanBackupWire.WiFi(address: local, mask: subnet).contains(pairing.address))
+    }
+
+    func testProxyPoolInputAndRedactedRouting() throws {
+        let input = "http://example.test; https://example.test:8443；socks5h://user:fixture@example.test:1080"
+        let proxies = try ManagerProxyPool.parseLines(input)
+        XCTAssertEqual(proxies.count, 3)
+        XCTAssertEqual(try ManagerProxyEndpoint(proxies[0]).address, "http://example.test:80")
+        let authenticated = try ManagerProxyEndpoint(proxies[2])
+        XCTAssertEqual(authenticated.address, "socks5://example.test:1080")
+        XCTAssertEqual(authenticated.username, "user")
+        XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://example.test; https://example.test/path"))
+        XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://user@example.test:8080"))
+        XCTAssertTrue(ManagerPlatform.isNewer("v0.2.1", than: "0.2.0"))
+        XCTAssertTrue(ManagerPlatform.isNewer(" ios-v0.2.1\n", than: "0.2.0"))
+        XCTAssertFalse(ManagerPlatform.isNewer("ios-v0.2.1", than: "0.2.1"))
+        XCTAssertNil(ManagerPlatform.updateURL("https://github.com.example.test/file.ipa"))
+        XCTAssertNil(ManagerProxyMeasurement.exitReport(["ip": "not-an-ip"]))
+        let exit = try XCTUnwrap(ManagerProxyMeasurement.exitReport(["ip": "192.0.2.1",
+            "location": ["country": "Fixture"], "risk": ["is_proxy": false, "is_datacenter": true, "is_vpn": 1]]))
+        XCTAssertEqual(exit["ip"] as? String, "192.0.2.1")
+        XCTAssertEqual(exit["proxy"] as? Bool, false)
+        XCTAssertEqual(exit["datacenter"] as? Bool, true)
+        XCTAssertTrue(exit["vpn"] is NSNull)
+    }
+
+    private func hex(_ value: String) -> Data {
+        let bytes = Array(value.utf8)
+        return Data(stride(from: 0, to: bytes.count, by: 2).map { index in
+            let pair = String(decoding: bytes[index..<(index + 2)], as: UTF8.self)
+            return UInt8(pair, radix: 16) ?? 0
+        })
+    }
+
+    // Fixed salt and nonce in test vectors only. Production uses SecRandomCopyBytes.
+    func testOriginalEncryptedBackupVersions() throws {
+        let metadata = "TUFBTUJBSzEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRob27JPOHOK4DWyWHhAJhw08zfyJJAyersvc0hlXo+lgpDzkispiMjeN3a5HbV9PHe8MPkggrlS60cUTjcfGhZQYUl09k+QPUiGZBcY9oFhNGpjZN1FC5ZCr7tvgbLZjD9X6/0+Z24MYCscYtE0b6lcR+th4wFoSk3MaNL0o1UTS0xSgqQebEFlFNkkgUMlEZx5I9GrTNLrII4puVhpA75WSW8gdN3Wf9mL5x8jPp3l3UIncH7hjDCi7F2UJIEOG4IA4hxIOFoTMpV0QZWItja3D9busoy7XOC1p15mM1VfxW/pyHPhw2N0tyHdXEEzqqOTx80KALMQpvkzYlDlQBBRsv8PBctIC9QEY/HbA43YUXdp7ttPqvHZ"
+        let withCookies = "TUFBTUJBSzIAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRob27JPOHOK4DWyWHhAJhw08zfyJJAyersvc0hlXo+lgpDzkispiMjeN3a5HbV9PHe8MPkggrlS60cUTjcfGhZQYUl09k+QPUiGZBcY9oFhNGpjZN1FC5ZCr7tvgbLZjD9X6/0+Z24MYCscYtE0b6lcR+th4wFoSk3MaNL0o1UTS0xSgqQebEFlFNkkgUMlEZx5I9GrTNLrII4puVhpA75WSW8gdN3Wf9mL5x8jPp3l3UIncH7hjDCi7F2UJIEOG4IA4hxIOFoTMpV0QZWItja3D9busoy7XOC1p15mM1VfxW/pyHPhw2N0tyHdXEEzqqOTx80KALMQpvkzYlDlQBBRsv8PBctIC4XPMN2q7phc4YKNXf4p0WGH2YwotPErC5pSlZjKpVAvqVYd2PropEIXKfLN7yO/uO8cppC16wI4/26DQtItMhdEvJ/9dQB465HgNo/s2JHyQSLOp5OxxEI8uPEuOh8vERjEHDdP+u4Y+RH2aQ5x3buve8faefV6u34lDfIPo9J8i7RqGXlfRpiuAOx9NoWbtJTbRqmij4uJkNUGhyKjVCrGyJE60BWC5bw3lfgRbOlNWyizZsYPWIRqQqng0qqaL6OprvVzJxlNqhE="
+        let password = "fixture-password"
+        let original = try ManagerBackupCodec.decrypt(metadata, password: password)
+        XCTAssertEqual(original.accounts.first?.alias, "Fixture")
+        XCTAssertTrue(original.credentials?.isEmpty == true)
+        let restored = try ManagerBackupCodec.decrypt(withCookies, password: password)
+        XCTAssertEqual(restored.credentials?.first?.cookies.first?.host, "muse.ai")
+        let encrypted = try ManagerBackupCodec.encrypt(restored, password: password)
+        XCTAssertEqual(try ManagerBackupCodec.decrypt(encrypted, password: password).accounts.first?.uuid, original.accounts.first?.uuid)
+        XCTAssertThrowsError(try ManagerBackupCodec.decrypt(metadata, password: "wrong-password"))
+        var damaged = try XCTUnwrap(Data(base64Encoded: withCookies))
+        damaged[damaged.index(before: damaged.endIndex)] ^= 1
+        XCTAssertThrowsError(try ManagerBackupCodec.decrypt(damaged.base64EncodedString(), password: password))
+    }
+}

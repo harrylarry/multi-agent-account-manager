@@ -327,6 +327,23 @@ final class TaskWatcher: NSObject {
     MainActor.assumeIsolated { UIApplication.shared.applicationState == .active }
   }
 
+  @MainActor
+  static func readParkedMuseActivity(uuid: String, completion: @escaping (String?) -> Void) {
+    guard UIApplication.shared.applicationState == .active else {
+      completion(nil)
+      return
+    }
+    RecentAccountPages.probeParked(providerId: "muse", uuid: uuid, javascript: taskStateScript) { raw in
+      guard let text = raw as? String, let data = text.data(using: .utf8),
+            let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            payload["usable"] as? Bool == true, let working = payload["working"] as? Bool else {
+        completion(nil)
+        return
+      }
+      completion(working ? "working" : "idle")
+    }
+  }
+
   func sweepParkedPages() {
     guard appIsActive else { return }
     let generation = foregroundGeneration

@@ -1,0 +1,395 @@
+{
+  "built_at": "2026-11-29T06:23:30.572768+00:00",
+  "models": [
+    {
+      "id": "claude-haiku-4.5",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-sonnet-4.6",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-sonnet-5",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-opus-4.6",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-opus-4.7",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-opus-4.8",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "claude-opus-5",
+      "family": "claude",
+      "response_count": 61
+    },
+    {
+      "id": "claude-fable-5.1",
+      "family": "claude",
+      "response_count": 49
+    },
+    {
+      "id": "claude-fable-5",
+      "family": "claude",
+      "response_count": 38
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "grok-4.5",
+      "family": "grok",
+      "response_count": 36
+    },
+    {
+      "id": "grok-4.6",
+      "family": "grok",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-4o",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "glm-5.2",
+      "family": "glm",
+      "response_count": 36
+    },
+    {
+      "id": "glm-5.3",
+      "family": "glm",
+      "response_count": 36
+    },
+    {
+      "id": "qwen3.8-max-0902",
+      "family": "qwen",
+      "response_count": 36
+    },
+    {
+      "id": "qwen3.8-27b",
+      "family": "qwen",
+      "response_count": 36
+    },
+    {
+      "id": "kimi-k3",
+      "family": "kimi",
+      "response_count": 36
+    },
+    {
+      "id": "hy4-preview",
+      "family": "hunyuan",
+      "response_count": 36
+    },
+    {
+      "id": "muse-spark-1.2",
+      "family": "muse",
+      "response_count": 36
+    },
+    {
+      "id": "muse-spark-1.3",
+      "family": "muse",
+      "response_count": 36
+    },
+    {
+      "id": "kimi-k2.8-preview",
+      "family": "kimi",
+      "response_count": 36
+    },
+    {
+      "id": "grok-4.7",
+      "family": "grok",
+      "response_count": 36
+    },
+    {
+      "id": "mimo-v2.5",
+      "family": "mimo",
+      "response_count": 36
+    },
+    {
+      "id": "mimo-v2.5-pro",
+      "family": "mimo",
+      "response_count": 36
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "family": "mimo",
+      "response_count": 36
+    },
+    {
+      "id": "mimo-v2.6-pro",
+      "family": "mimo",
+      "response_count": 36
+    },
+    {
+      "id": "step-5-preview",
+      "family": "step",
+      "response_count": 36
+    },
+    {
+      "id": "claude-opus-5.5",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6-luna",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "family": "glm",
+      "response_count": 36
+    },
+    {
+      "id": "glm-5.3-flash",
+      "family": "glm",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4-pro-0813",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4-flash-0731",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v3.2",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6-sol",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "claude-sonnet-5.5",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6-astra",
+      "family": "gpt",
+      "response_count": 72
+    },
+    {
+      "id": "gpt-5.4",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-5.5",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "seed-2.0-mini",
+      "family": "seed",
+      "response_count": 36
+    },
+    {
+      "id": "seed-2.0-lite",
+      "family": "seed",
+      "response_count": 36
+    },
+    {
+      "id": "qwen3.8-omni-flash",
+      "family": "qwen",
+      "response_count": 36
+    },
+    {
+      "id": "seed-2.1-turbo",
+      "family": "seed",
+      "response_count": 36
+    },
+    {
+      "id": "qwen3.8-flash",
+      "family": "qwen",
+      "response_count": 36
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "muse-wonder",
+      "family": "muse",
+      "response_count": 36
+    },
+    {
+      "id": "deepseek-v4.1-flash-1017",
+      "family": "deepseek",
+      "response_count": 36
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "family": "kimi",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "family": "minimax",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "openpangu-2.0-flash",
+      "family": "openpangu",
+      "response_count": 36
+    },
+    {
+      "id": "openpangu-2.0-pro",
+      "family": "openpangu",
+      "response_count": 36
+    },
+    {
+      "id": "muse-ember",
+      "family": "muse",
+      "response_count": 36
+    },
+    {
+      "id": "claude-fable-5.2",
+      "family": "claude",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-4-carbon",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-4-argon",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "family": "gpt",
+      "response_count": 36
+    },
+    {
+      "id": "gemini-4-neon",
+      "family": "gemini",
+      "response_count": 36
+    },
+    {
+      "id": "hy4",
+      "family": "hunyuan",
+      "response_count": 36
+    },
+    {
+      "id": "hy4-flash",
+      "family": "hunyuan",
+      "response_count": 36
+    },
+    {
+      "id": "glm-5.4",
+      "family": "glm",
+      "response_count": 36
+    },
+    {
+      "id": "swe-2.1",
+      "family": "swe",
+      "response_count": 36
+    },
+    {
+      "id": "qwen4-max",
+      "family": "qwen",
+      "response_count": 36
+    }
+  ]
+}

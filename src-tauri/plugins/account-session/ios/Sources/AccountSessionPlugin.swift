@@ -64,86 +64,6 @@ private struct DeleteProfileArgs: Decodable {
   let uuid: String
 }
 
-private struct TransferProfileCookiesArgs: Decodable {
-  struct Entry: Decodable {
-    let name: String
-    let value: String
-    let domain: String
-    let path: String
-    let secure: Bool
-    let httpOnly: Bool
-    let expirationDate: Double?
-    let sameSite: String?
-  }
-
-  let uuid: String
-  let provider: String
-  let cookies: [Entry]?
-  let inspect: Bool?
-  let clipboardText: String?
-  let clipboardCount: Int?
-  let clipboardSeconds: Int?
-}
-
-private struct TaskNotificationArgs: Decodable {
-  let identifier: String
-  let kind: String
-  let approval: ApprovalNotice?
-}
-
-private struct ApprovalNotice: Decodable {
-  let uuid: String
-  let approvalId: String
-  let sessionScopeId: String
-  let expiresAtMs: Int64
-  let allow: Bool
-  let deny: Bool
-}
-
-private final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
-  static let shared = ApprovalNotificationDelegate()
-  static let queueKey = "diehao.local-approval-actions"
-  static let allow = "diehao.approval.allow-once"
-  static let deny = "diehao.approval.deny"
-  static func configure() {
-    let center = UNUserNotificationCenter.current()
-    center.delegate = shared
-    let allow = UNNotificationAction(identifier: Self.allow, title: "允许一次", options: [.foreground, .authenticationRequired])
-    let deny = UNNotificationAction(identifier: Self.deny, title: "拒绝", options: [.foreground, .authenticationRequired, .destructive])
-    center.setNotificationCategories([
-      UNNotificationCategory(identifier: "diehao.approval.both", actions: [allow, deny], intentIdentifiers: []),
-      UNNotificationCategory(identifier: "diehao.approval.allow", actions: [allow], intentIdentifiers: []),
-      UNNotificationCategory(identifier: "diehao.approval.deny", actions: [deny], intentIdentifiers: []),
-    ])
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                              withCompletionHandler completionHandler: @escaping () -> Void) {
-    let info = response.notification.request.content.userInfo
-    let decision = response.actionIdentifier == Self.allow ? "allow_once" : response.actionIdentifier == Self.deny ? "deny" : ""
-    guard !decision.isEmpty, let uuid = info["uuid"] as? String, let approvalId = info["approvalId"] as? String,
-          let sessionScopeId = info["sessionScopeId"] as? String, let expiry = info["expiresAtMs"] as? NSNumber else {
-      completionHandler()
-      return
-    }
-    DispatchQueue.main.async {
-      let store = UserDefaults.standard
-      var queue = store.array(forKey: Self.queueKey) as? [[String: Any]] ?? []
-      if !queue.contains(where: { $0["uuid"] as? String == uuid && $0["approvalId"] as? String == approvalId }) {
-        queue.append(["actionId":UUID().uuidString, "uuid":uuid, "approvalId":approvalId, "sessionScopeId":sessionScopeId,
-                      "expiresAtMs":expiry, "decision":decision])
-        store.set(Array(queue.suffix(16)), forKey: Self.queueKey)
-      }
-      completionHandler()
-    }
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                              withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler(notification.request.content.categoryIdentifier.hasPrefix("diehao.approval.") ? [.banner, .list, .sound] : [])
-  }
-}
-
 private struct ShareAccountBackupArgs: Decodable {
   let contents: String
 }
@@ -207,6 +127,10 @@ class AccountSessionPlugin: Plugin {
   }
 
   @objc public func updateManagerGlass(_ invoke: Invoke) throws {
+    struct ManagerGlassArgs: Decodable {
+      let layout: ManagerGlassLayout
+      let events: Channel?
+    }
     let args = try invoke.parseArgs(ManagerGlassArgs.self)
     DispatchQueue.main.async {
       guard #available(iOS 26.0, *), let web = self.managerWebView,
@@ -235,7 +159,10 @@ class AccountSessionPlugin: Plugin {
         self.managerNavigation = navigation
       }
       parent.layoutIfNeeded()
-      navigation.apply(args.layout, events: args.events)
+      let events: (([String: String]) -> Void)? = args.events.map { channel in
+        { data in try? channel.send(data) }
+      }
+      navigation.apply(args.layout, events: events)
       invoke.resolve(["ready": true])
     }
   }
@@ -311,7 +238,7 @@ class AccountSessionPlugin: Plugin {
 
   @objc public func subscribeEvents(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SubscribeEventsArgs.self)
-    AccountSessionCoordinator.shared.setEventChannel(args.channel)
+    AccountSessionCoordinator.shared.setEventChannel { event in args.channel.send(event) }
     invoke.resolve()
   }
 
@@ -414,7 +341,7 @@ class AccountSessionPlugin: Plugin {
         invoke.reject("无效的会话标识")
         return
       }
-      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      let store = DataStoreRegistry.store(for: identifier)
       store.removeData(
         ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
         modifiedSince: Date.distantPast
@@ -431,30 +358,17 @@ class AccountSessionPlugin: Plugin {
   @objc public func getSessionCookies(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(GetSessionCookiesArgs.self)
     DispatchQueue.main.async {
-      guard let identifier = UUID(uuidString: args.uuid) else {
+      let provider = args.provider ?? "muse"
+      guard ["muse", "hark"].contains(provider) else {
+        invoke.reject("不支持的登录态服务")
+        return
+      }
+      guard UUID(uuidString: args.uuid) != nil else {
         invoke.reject("无效的会话标识")
         return
       }
-      let store = RecentAccountPages.dataStore(providerId: args.provider ?? "muse", uuid: args.uuid)
-        ?? WKWebsiteDataStore(forIdentifier: identifier)
-      store.httpCookieStore.getAllCookies { [store] cookies in
-        defer { withExtendedLifetime(store) {} }
-        let mine: [HTTPCookie]
-        switch args.provider {
-        case nil, "muse":
-          mine = cookies.filter { $0.domain == "muse.ai" || $0.domain.hasSuffix(".muse.ai") }
-        case "hark":
-          mine = cookies.filter { cookie in
-            let domain = cookie.domain.lowercased()
-            let validDomain = domain == "app.hark.com" || domain == ".app.hark.com" || domain == ".hark.com"
-            let validPath = cookie.path == "/" || cookie.path == "/api" || cookie.path == "/api/"
-            return validDomain && validPath && (cookie.expiresDate.map { $0 > Date() } ?? true)
-          }
-        default:
-          invoke.reject("不支持的登录态服务")
-          return
-        }
-        invoke.resolve(["cookies": mine.map { ["name": $0.name, "value": $0.value] }])
+      AccountSessionCoordinator.readSessionCookies(provider: provider, uuid: args.uuid) { cookies in
+        invoke.resolve(["cookies": cookies.map { ["name": $0.name, "value": $0.value] }])
       }
     }
   }
@@ -475,37 +389,13 @@ class AccountSessionPlugin: Plugin {
   @objc public func postTaskNotification(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(TaskNotificationArgs.self)
     DispatchQueue.main.async {
-      guard UIApplication.shared.applicationState != .active || args.approval != nil else {
-        invoke.resolve()
-        return
-      }
-      let content = UNMutableNotificationContent()
-      content.title = "叠号"
-      content.body = args.kind == "approval" ? "有待处理的审批。" : "检测到任务回复。"
-      content.sound = .default
-      if let approval = args.approval {
-        content.categoryIdentifier = approval.allow && approval.deny ? "diehao.approval.both"
-          : approval.allow ? "diehao.approval.allow" : "diehao.approval.deny"
-        content.userInfo = ["uuid":approval.uuid, "approvalId":approval.approvalId,
-                            "sessionScopeId":approval.sessionScopeId, "expiresAtMs":approval.expiresAtMs]
-      }
-      let request = UNNotificationRequest(identifier: args.identifier, content: content, trigger: nil)
-      UNUserNotificationCenter.current().add(request) { _ in invoke.resolve() }
+      ApprovalNotificationDelegate.post(args) { invoke.resolve() }
     }
   }
 
   @objc public func readApprovalNotificationActions(_ invoke: Invoke) {
     DispatchQueue.main.async {
-      guard UIApplication.shared.applicationState == .active else {
-        invoke.resolve(["actions": []])
-        return
-      }
-      let store = UserDefaults.standard
-      var actions = store.array(forKey: ApprovalNotificationDelegate.queueKey) as? [[String: Any]] ?? []
-      let legacy = actions.indices.filter { actions[$0]["actionId"] == nil }
-      for index in legacy { actions[index]["actionId"] = UUID().uuidString }
-      if !legacy.isEmpty { store.set(actions, forKey: ApprovalNotificationDelegate.queueKey) }
-      invoke.resolve(["actions": actions])
+      invoke.resolve(["actions": ApprovalNotificationDelegate.pendingActions()])
     }
   }
 
@@ -513,9 +403,7 @@ class AccountSessionPlugin: Plugin {
     struct Args: Decodable { let actionId: String }
     let args = try invoke.parseArgs(Args.self)
     DispatchQueue.main.async {
-      let store = UserDefaults.standard
-      let queue = store.array(forKey: ApprovalNotificationDelegate.queueKey) as? [[String: Any]] ?? []
-      store.set(queue.filter { $0["actionId"] as? String != args.actionId }, forKey: ApprovalNotificationDelegate.queueKey)
+      ApprovalNotificationDelegate.finishAction(args.actionId)
       invoke.resolve()
     }
   }
@@ -565,21 +453,12 @@ class AccountSessionPlugin: Plugin {
   @objc public func readParkedTaskState(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(GetSessionCookiesArgs.self)
     DispatchQueue.main.async {
-      guard let provider = args.provider, provider == "muse",
-            UIApplication.shared.applicationState == .active else {
+      guard args.provider == "muse" else {
         invoke.resolve(["activity": NSNull()])
         return
       }
-      RecentAccountPages.probeParked(providerId: provider, uuid: args.uuid,
-                                      javascript: TaskWatcher.taskStateScript) { raw in
-        guard let text = raw as? String, let data = text.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              payload["usable"] as? Bool == true,
-              let working = payload["working"] as? Bool else {
-          invoke.resolve(["activity": NSNull()])
-          return
-        }
-        invoke.resolve(["activity": working ? "working" : "idle"])
+      TaskWatcher.readParkedMuseActivity(uuid: args.uuid) {
+        invoke.resolve(["activity": $0 as Any? ?? NSNull()])
       }
     }
   }
@@ -678,148 +557,8 @@ class AccountSessionPlugin: Plugin {
   @objc public func transferProfileCookies(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(TransferProfileCookiesArgs.self)
     Task { @MainActor in
-      let domains: [String]
-      switch args.provider {
-      case "muse": domains = ["muse.ai", "meta.com"]
-      case "hark": domains = ["hark.com"]
-      default:
-        invoke.reject("不支持的登录态服务")
-        return
-      }
-      guard let identifier = UUID(uuidString: args.uuid),
-            !AccountSessionCoordinator.shared.isUuidActive(args.uuid) else {
-        invoke.reject("请关闭该账号会话后重试")
-        return
-      }
-      if let text = args.clipboardText, let count = args.clipboardCount {
-        let seconds = args.clipboardSeconds ?? 60
-        guard [30, 60, 300].contains(seconds) else {
-          invoke.reject("不支持的剪贴板保留时间")
-          return
-        }
-        UIPasteboard.general.setItems(
-          [["public.utf8-plain-text": text]],
-          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(TimeInterval(seconds))]
-        )
-        invoke.resolve(["count": count])
-        return
-      }
-      func allowed(_ domain: String) -> Bool {
-        let host = domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-        return domains.contains { host == $0 || host.hasSuffix("." + $0) }
-      }
-      func key(_ cookie: HTTPCookie) -> String {
-        let host = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-        return [cookie.name, host, cookie.path].joined(separator: "\u{0}")
-      }
-      let dataStore = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
-        ?? WKWebsiteDataStore(forIdentifier: identifier)
-      defer { withExtendedLifetime(dataStore) {} }
-      let store = dataStore.httpCookieStore
-      func allCookies() async -> [HTTPCookie] {
-        await withCheckedContinuation { continuation in
-          store.getAllCookies { cookies in continuation.resume(returning: cookies) }
-        }
-      }
-      func write(_ cookie: HTTPCookie) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-          store.setCookie(cookie) { continuation.resume() }
-        }
-      }
-      func remove(_ cookie: HTTPCookie) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-          store.delete(cookie) { continuation.resume() }
-        }
-      }
-      func matches(_ actual: HTTPCookie, _ expected: HTTPCookie) -> Bool {
-        let expiryMatches: Bool
-        switch (actual.expiresDate, expected.expiresDate) {
-        case (nil, nil): expiryMatches = true
-        case (let a?, let b?): expiryMatches = abs(a.timeIntervalSince(b)) <= 1
-        default: expiryMatches = false
-        }
-        return key(actual) == key(expected) && actual.value == expected.value &&
-          actual.isSecure == expected.isSecure && actual.isHTTPOnly == expected.isHTTPOnly &&
-          expiryMatches
-      }
-      if let entries = args.cookies {
-        var imported: [HTTPCookie] = []
-        var keys = Set<String>()
-        for entry in entries {
-          var properties: [HTTPCookiePropertyKey: Any] = [
-            .name: entry.name, .value: entry.value, .domain: entry.domain, .path: entry.path,
-          ]
-          if entry.secure { properties[.secure] = "TRUE" }
-          if entry.httpOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
-          if let expiry = entry.expirationDate {
-            properties[.expires] = Date(timeIntervalSince1970: expiry)
-          } else {
-            properties[.discard] = "TRUE"
-          }
-          if let sameSite = entry.sameSite { properties[HTTPCookiePropertyKey("SameSite")] = sameSite }
-          guard allowed(entry.domain), let cookie = HTTPCookie(properties: properties),
-                cookie.name == entry.name, cookie.value == entry.value,
-                cookie.isSecure == entry.secure, cookie.isHTTPOnly == entry.httpOnly,
-                cookie.path == entry.path, keys.insert(key(cookie)).inserted else {
-            invoke.reject("系统无法保留 Cookie 属性，未写入")
-            return
-          }
-          imported.append(cookie)
-        }
-        RecentAccountPages.discardProfile(args.uuid)
-        TaskWatcher.shared.forget(uuid: args.uuid)
-        let previous = await allCookies().filter { keys.contains(key($0)) }
-        for cookie in imported { await write(cookie) }
-        let actual = await allCookies().filter { keys.contains(key($0)) }
-        if imported.allSatisfy({ expected in
-          actual.contains { matches($0, expected) }
-        }) {
-          DataStoreRegistry.markCreated(args.uuid)
-          invoke.resolve(["count": imported.count])
-        } else {
-          for cookie in actual { await remove(cookie) }
-          for cookie in previous { await write(cookie) }
-          let restored = await allCookies().filter { keys.contains(key($0)) }
-          let rollbackOK = restored.count == previous.count && previous.allSatisfy { expected in
-            restored.contains { matches($0, expected) }
-          }
-          invoke.reject(rollbackOK ? "Cookie 写入失败，已恢复原会话" : "Cookie 恢复未能确认，请在该账号重新登录")
-        }
-        return
-      }
-
-      let cookies = await allCookies().filter {
-        allowed($0.domain) && ($0.expiresDate.map { $0 > Date() } ?? true)
-      }
-      if args.inspect == true {
-        let expiry = cookies.compactMap { $0.expiresDate?.timeIntervalSince1970 }.min()
-        var summary: [String: Any] = ["count": cookies.count]
-        if let expiry { summary["nextExpiry"] = expiry }
-        invoke.resolve(summary)
-        return
-      }
-      guard !cookies.isEmpty else {
-        invoke.reject("该账号没有可导出的 Cookie")
-        return
-      }
-      let export: [[String: Any]] = cookies.map { cookie in
-        var item: [String: Any] = [
-          "name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path,
-          "secure": cookie.isSecure, "httpOnly": cookie.isHTTPOnly,
-        ]
-        if let expires = cookie.expiresDate { item["expirationDate"] = expires.timeIntervalSince1970 }
-        if let sameSite = cookie.properties?[HTTPCookiePropertyKey("SameSite")] as? String {
-          item["sameSite"] = sameSite
-        }
-        return item
-      }
-      guard let data = try? JSONSerialization.data(withJSONObject: export, options: [.sortedKeys]),
-            let text = String(data: data, encoding: .utf8) else {
-        invoke.reject("Cookie 导出失败")
-        return
-      }
-      // The trusted Rust bridge validates the document against the import parser.
-      invoke.resolve(["count": cookies.count, "cookieExportJson": text])
+      do { invoke.resolve(try await AccountCookieTransfer.run(args)) }
+      catch { invoke.reject(error.localizedDescription) }
     }
   }
 
@@ -888,7 +627,7 @@ class AccountSessionPlugin: Plugin {
       }
       // 先用临时 store 试装一次，确认这份配置在本机能真正生效
       //（iOS 17+ 才有 proxyConfigurations）。不 markCreated——它只用于验证。
-      let probeStore = WKWebsiteDataStore(forIdentifier: identifier)
+      let probeStore = DataStoreRegistry.store(for: identifier)
       let result = AccountProxyApplier.apply(cfg: cfg, uuid: args.uuid, to: probeStore)
       let applied = result.isApplied
 

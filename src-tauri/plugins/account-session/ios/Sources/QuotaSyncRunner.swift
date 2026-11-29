@@ -199,7 +199,7 @@ enum QuotaSyncRunner {
         return
       }
       let config = WKWebViewConfiguration()
-      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      let store = DataStoreRegistry.store(for: identifier)
       config.websiteDataStore = store
       // #11/#16：后台额度同步也是账号出站流量——必须走与可见会话**同一个**
       // 解析入口。损坏/缺失/缺口令/不支持都放弃本次探测，绝不回退直连。
