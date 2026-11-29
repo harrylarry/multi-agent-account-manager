@@ -532,6 +532,7 @@ struct NativeManagerView: View {
     @State private var artifactUnscoped = 0
     @State private var pullDistance = 0
     @State private var pulling = false
+    private let refreshThreshold = 60
 
     var body: some View {
         ScrollView {
@@ -563,13 +564,19 @@ struct NativeManagerView: View {
             .padding(.bottom, manager.bottomInset)
         }
         .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always, axes: .vertical)
         .onScrollGeometryChange(for: Int.self) { geometry in
-            Int(max(0, -(geometry.contentOffset.y + geometry.contentInsets.top)))
+            Self.overscroll(geometry)
         } action: { _, distance in
             pullDistance = distance
         }
-        .onScrollPhaseChange { _, phase in pulling = phase == .interacting }
-        .refreshable { await manager.refreshAccounts() }
+        .onScrollPhaseChange { previous, phase, context in
+            pulling = phase == .interacting
+            if manager.page == .accounts, previous == .interacting, phase != .interacting,
+               max(pullDistance, Self.overscroll(context.geometry)) >= refreshThreshold {
+                Task { await manager.refreshAccounts() }
+            }
+        }
         .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
         .foregroundStyle(NativeManagerPalette.ink)
         .tint(NativeManagerPalette.blue)
@@ -633,14 +640,19 @@ struct NativeManagerView: View {
         }
     }
 
+    private static func overscroll(_ geometry: ScrollGeometry) -> Int {
+        Int(max(0, -(geometry.contentOffset.y + geometry.contentInsets.top)))
+    }
+
     @ViewBuilder private var content: some View {
         switch manager.page {
         case .accounts:
             Text(pulling && pullDistance > 5 && !manager.accountRefreshRunning ?
-                (pullDistance >= 60 ? "松开刷新" : "下拉刷新") :
+                (pullDistance >= refreshThreshold ? "松开刷新" : "下拉刷新") :
                 (manager.accountRefresh[manager.provider] ?? "下拉刷新"))
                 .font(.footnote).foregroundStyle(.secondary)
                 .accessibilityIdentifier("accounts.refresh.status")
+                .accessibilityAction(named: Text("刷新账号")) { Task { await manager.refreshAccounts() } }
             if manager.visibleAccounts.isEmpty {
                 Text("暂无 \(manager.selectedName) 账号").foregroundStyle(.secondary)
                 row("新增账号", icon: "person.badge.plus") { manager.navigate(.add) }

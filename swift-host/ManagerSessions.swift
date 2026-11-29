@@ -276,7 +276,7 @@ final class ManagerSessions {
                 return ["ok": true, "quota": quota as Any? ?? NSNull()]
             case "unreadCount":
                 fixtureUnreadReads += 1
-                try await Task.sleep(for: .seconds(3))
+                try await Task.sleep(for: .seconds(6))
                 let data = fixtureUnreadReads == 1 ? #"{"ok":false,"count":0}"# : #"{"ok":true,"result":{"unread_count":3}}"#
                 return ["count": try MuseAccountReader.parseUnreadCount(Data(data.utf8))]
             case "observeTasks":

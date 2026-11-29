@@ -498,7 +498,12 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(detail.waitForExistence(timeout: 30))
         let progress = app.staticTexts["accounts.refresh.status"]
         XCTAssertEqual(progress.label, "下拉刷新")
-        app.scrollViews.firstMatch.swipeDown()
+        func pullToRefresh() {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+            start.press(forDuration: 0.10, thenDragTo: end)
+        }
+        pullToRefresh()
         let running = XCTNSPredicateExpectation(predicate: NSPredicate(format:
             "label BEGINSWITH %@ AND label CONTAINS %@", "正在刷新", "额度 1/1"), object: progress)
         XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 10), .completed, progress.label)
@@ -529,7 +534,7 @@ final class ManagerTests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["返回"].tap()
         XCTAssertTrue(progress.waitForExistence(timeout: 10))
-        app.scrollViews.firstMatch.swipeDown()
+        pullToRefresh()
         let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format:
             "label BEGINSWITH %@ AND label CONTAINS %@", "刷新完成 ·", "未读检查 1/1"), object: progress)
         XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 15), .completed, progress.label)
