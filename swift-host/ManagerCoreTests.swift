@@ -154,6 +154,44 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page))
     }
 
+    func testMuseFlightQuotaPersistsWithoutNumericTypeCoercion() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.authenticatedRouting(provider: "muse", id: id)
+        let quota = try XCTUnwrap(MuseQuota.flight(
+            #"1:{"success":true,"result":{"subscription":{"usage":{"percent_used":27,"resets_at":1700000000}}}}"#))
+        try file.applyNativeQuota(id: id, context: context, quota: quota)
+        let observation = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        XCTAssertEqual(observation["resetsAtMs"] as? UInt64, 1_700_000_000_000)
+        let invalidValues: [Any] = [true, "27", 27.5, 101]
+        for invalid in invalidValues {
+            var invalidQuota = quota
+            invalidQuota["percentUsed"] = invalid
+            XCTAssertThrowsError(try file.applyNativeQuota(id: id, context: context, quota: invalidQuota))
+        }
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+    }
+
+    func testMuseUnreadContractAndStaleRoutingKeepPriorBadge() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.authenticatedRouting(provider: "muse", id: id)
+        func parse(_ body: String) throws -> UInt64 {
+            try MuseAccountReader.parseUnreadCount(Data(body.utf8)).uint64Value
+        }
+        XCTAssertEqual(try parse(#"{"ok":true,"result":{"unread_count":7}}"#), 7)
+        XCTAssertEqual(try parse(#"{"count":0}"#), 0)
+        for body in [#"{"ok":false,"count":0}"#, #"{"error":"unavailable","count":0}"#,
+                     #"{"count":true}"#, #"{"count":"0"}"#, #"{"count":-1}"#, "<html>"] {
+            XCTAssertThrowsError(try parse(body))
+        }
+        try file.applyUnread(provider: "muse", id: id, context: context, count: 7)
+        file.accounts[0]["timezone"] = "Asia/Shanghai"
+        XCTAssertThrowsError(try file.applyUnread(provider: "muse", id: id, context: context, count: 0))
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
+    }
+
     func testTaskNotificationsAreScopedAndDeduplicated() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,

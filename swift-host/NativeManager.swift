@@ -25,6 +25,16 @@ private enum NativeManagerPalette {
 
 @MainActor
 final class NativeManager: ObservableObject {
+    private enum RefreshStage: String, CaseIterable {
+        case quota = "额度", unread = "未读检查", tasks = "任务"
+    }
+
+    private struct RefreshCount {
+        var completed = 0
+        var succeeded = 0
+        var firstFailure: String?
+    }
+
     struct Account: Identifiable {
         let id: String
         let provider: String
@@ -110,7 +120,7 @@ final class NativeManager: ObservableObject {
     @Published private(set) var activeKey: String?
     @Published private(set) var switchingKey: String?
     @Published private(set) var taskActivity: [String: String] = [:]
-    @Published private(set) var accountRefresh: String?
+    @Published private(set) var accountRefresh: [String: String] = [:]
     @Published var proxyFaults: [String: String] = [:]
     @Published var drafts: [String: ConversationDraft] = [:]
     @Published private(set) var busy = false
@@ -128,7 +138,8 @@ final class NativeManager: ObservableObject {
     private var taskRetry: [String: Date] = [:]
     private var taskFailures: [String: Int] = [:]
     private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
-    private var accountRefreshRunning = false
+    @Published private(set) var accountRefreshRunning = false
+    private var pendingCleanup = Set<String>()
     private var avatarImages: [String: UIImage] = [:]
 
     init(sessions: ManagerSessions) {
@@ -151,6 +162,7 @@ final class NativeManager: ObservableObject {
             guard let id = row["uuid"] as? String, let providers = row["providers"] as? [String] else { return nil }
             return Conflict(id: id, providers: providers)
         }
+        pendingCleanup = Set((payload["pendingCleanup"] as? [[String: String]] ?? []).compactMap { $0["uuid"] })
         if let message = payload["notice"] as? String { notice = message }
         let eligible = eligibleKeys
         let keys = Set(accounts.map(\.key))
@@ -235,7 +247,6 @@ final class NativeManager: ObservableObject {
         case "provider":
             guard let value = event["value"], ["muse", "hark"].contains(value), value != provider else { return }
             provider = value
-            accountRefresh = nil
             perform { try self.reload() }
             if page == .sessions { Task { await refreshThreads() } }
         case "addAccount": navigate(.add)
@@ -402,30 +413,102 @@ final class NativeManager: ObservableObject {
     func refreshAccounts() async {
         guard page == .accounts, !accountRefreshRunning, !busy else { return }
         let selected = provider
-        let targets = visibleAccounts.filter { account in
-            account.authenticated && !conflicts.contains { $0.id == account.id }
+        let available = visibleAccounts
+        let targets = available.filter { account in
+            account.authenticated && !pendingCleanup.contains(account.id) && !conflicts.contains { $0.id == account.id }
         }
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else {
+            accountRefresh[selected] = available.isEmpty ? "暂无账号可刷新。" : "\(available.count) 个账号待登录或暂不可用。"
+            return
+        }
         accountRefreshRunning = true
         defer { accountRefreshRunning = false }
-        accountRefresh = "正在刷新 \(selectedName)"
-        async let harkQuota: [[String: Any]]? = selected == "hark" ?
-            (try? sessions.refreshPageQuotas(provider: selected, fresh: true)) : nil
-        var quota = 0, unread = 0, tasks = 0
-        for account in targets where eligibleKeys.contains(account.key) && !Task.isCancelled {
-            if selected == "muse", let reply = try? await sessions.nativeQuota(uuid: account.id), reply["ok"] as? Bool == true { quota += 1 }
-            if (try? await sessions.refreshUnread(provider: selected, uuid: account.id, timezone: TimeZone.current.identifier)) != nil { unread += 1 }
-            if let result = try? await sessions.observeTasks(provider: selected, uuid: account.id,
-                timezone: TimeZone.current.identifier, tier: "idle", automatic: false),
-               let status = result["activity"] as? String, status != "unknown", eligibleKeys.contains(account.key) {
-                taskActivity[account.key] = status
-                taskSamples[account.key] = nil
-                tasks += 1
+        let total = targets.count
+        let skipped = available.count - total
+        var counts: [RefreshStage: RefreshCount] = [:]
+        func publish(_ status: String, finished: Bool = false) {
+            var parts = [status]
+            for stage in RefreshStage.allCases {
+                let count = counts[stage, default: RefreshCount()]
+                let progress = finished ? "" : "（已检查 \(count.completed)/\(total)）"
+                parts.append("\(stage.rawValue) \(count.succeeded)/\(total)\(progress)")
+            }
+            if skipped > 0 { parts.append("跳过 \(skipped)") }
+            if finished {
+                for stage in RefreshStage.allCases {
+                    if let failure = counts[stage]?.firstFailure { parts.append("\(stage.rawValue)：\(failure)") }
+                }
+            }
+            accountRefresh[selected] = parts.joined(separator: " · ")
+        }
+        func record(_ stage: RefreshStage, failure: String?) {
+            var count = counts[stage, default: RefreshCount()]
+            count.completed += 1
+            if let failure {
+                if count.firstFailure == nil { count.firstFailure = failure }
+            } else { count.succeeded += 1 }
+            counts[stage] = count
+            publish("正在刷新")
+        }
+        publish("正在刷新")
+        await withTaskGroup(of: (RefreshStage, String?).self) { group in
+            // Run the three independent checks concurrently for one account at a time.
+            for account in targets {
+                guard !Task.isCancelled else { break }
+                for stage in RefreshStage.allCases {
+                    group.addTask { @MainActor in
+                        do {
+                            try await self.refreshAccount(account, stage: stage)
+                            return (stage, nil)
+                        } catch let error as SessionError {
+                            return (stage, error.message)
+                        } catch {
+                            return (stage, Task.isCancelled ? "已取消。" : "检查未完成。")
+                        }
+                    }
+                }
+                for _ in RefreshStage.allCases {
+                    if let (stage, failure) = await group.next() { record(stage, failure: failure) }
+                }
             }
         }
-        if let rows = await harkQuota { quota = rows.filter { ["updated", "unchanged"].contains($0["quota"] as? String ?? "") }.count }
-        if provider == selected {
-            accountRefresh = "额度 \(quota)/\(targets.count) · 未读检查 \(unread)/\(targets.count) · 任务 \(tasks)/\(targets.count)"
+        let succeeded = counts.values.reduce(0) { $0 + $1.succeeded }
+        let status = Task.isCancelled ? "刷新已取消" : succeeded == total * RefreshStage.allCases.count ? "刷新完成" :
+            succeeded == 0 ? "刷新未成功" : "刷新完成，部分未成功"
+        publish(status, finished: true)
+    }
+
+    private func refreshAccount(_ account: Account, stage: RefreshStage) async throws {
+        try Task.checkCancellation()
+        guard eligibleKeys.contains(account.key) else { throw SessionError(message: "账号已不可用。") }
+        let timezone = account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone
+        switch stage {
+        case .quota: try await refreshQuota(account)
+        case .unread:
+            _ = try await sessions.refreshUnread(provider: account.provider, uuid: account.id, timezone: timezone)
+        case .tasks:
+            let result = try await sessions.observeTasks(provider: account.provider, uuid: account.id,
+                timezone: timezone, tier: "idle", automatic: false)
+            guard let status = result["activity"] as? String, status != "unknown",
+                  result["observedAtMs"] is NSNumber, eligibleKeys.contains(account.key) else {
+                throw SessionError(message: "任务状态暂不可判定。")
+            }
+            taskActivity[account.key] = status
+            taskSamples[account.key] = nil
+        }
+    }
+
+    func refreshQuota(_ account: Account) async throws {
+        if account.provider == "muse" {
+            let response = try await sessions.nativeQuota(uuid: account.id)
+            guard response["ok"] as? Bool == true else {
+                throw SessionError(message: response["error"] as? String ?? "额度未更新。")
+            }
+        } else {
+            let rows = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
+            guard ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "") else {
+                throw SessionError(message: "网页额度未更新。")
+            }
         }
     }
 }
@@ -447,6 +530,8 @@ struct NativeManagerView: View {
     @State private var artifactThread: String?
     @State private var artifactNames: [String] = []
     @State private var artifactUnscoped = 0
+    @State private var pullDistance = 0
+    @State private var pulling = false
 
     var body: some View {
         ScrollView {
@@ -478,6 +563,12 @@ struct NativeManagerView: View {
             .padding(.bottom, manager.bottomInset)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onScrollGeometryChange(for: Int.self) { geometry in
+            Int(max(0, -(geometry.contentOffset.y + geometry.contentInsets.top)))
+        } action: { _, distance in
+            pullDistance = distance
+        }
+        .onScrollPhaseChange { _, phase in pulling = phase == .interacting }
         .refreshable { await manager.refreshAccounts() }
         .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
         .foregroundStyle(NativeManagerPalette.ink)
@@ -545,7 +636,11 @@ struct NativeManagerView: View {
     @ViewBuilder private var content: some View {
         switch manager.page {
         case .accounts:
-            if let refresh = manager.accountRefresh { Text(refresh).font(.footnote).foregroundStyle(.secondary) }
+            Text(pulling && pullDistance > 5 && !manager.accountRefreshRunning ?
+                (pullDistance >= 60 ? "松开刷新" : "下拉刷新") :
+                (manager.accountRefresh[manager.provider] ?? "下拉刷新"))
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("accounts.refresh.status")
             if manager.visibleAccounts.isEmpty {
                 Text("暂无 \(manager.selectedName) 账号").foregroundStyle(.secondary)
                 row("新增账号", icon: "person.badge.plus") { manager.navigate(.add) }
@@ -699,16 +794,9 @@ struct NativeManagerView: View {
                 }
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
-                        let updated: Bool
-                        if account.provider == "muse" {
-                            updated = try await manager.sessions.nativeQuota(uuid: account.id)["ok"] as? Bool == true
-                        } else {
-                            let rows = try await manager.sessions.refreshPageQuotas(provider: account.provider,
-                                fresh: true, accountID: account.id)
-                            updated = ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "")
-                        }
-                        try manager.reload()
-                        manager.notice = updated ? "额度已更新。" : "额度未更新，请保留上次记录。"
+                        manager.notice = "正在查询额度…"
+                        try await manager.refreshQuota(account)
+                        manager.notice = "额度已更新。"
                     }
                 }
             }

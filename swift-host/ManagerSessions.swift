@@ -49,6 +49,7 @@ final class ManagerSessions {
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     private var fixtureQuotaReads = 0
     private var fixtureApprovalReads = 0
+    private var fixtureUnreadReads = 0
     #endif
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     private var fixtureSendCounts: [String: Int] = [:]
@@ -263,6 +264,27 @@ final class ManagerSessions {
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
+        if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
+           env["DIEHAO_ACCOUNT_REFRESH_FIXTURE"] == "1" {
+            switch request["kind"] as? String {
+            case "nativeQuota":
+                fixtureQuotaReads += 1
+                if fixtureQuotaReads == 3 {
+                    return ["ok": false, "quota": NSNull(), "error": "额度查询超时。"]
+                }
+                let quota = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":27}}}}"#)
+                return ["ok": true, "quota": quota as Any? ?? NSNull()]
+            case "unreadCount":
+                fixtureUnreadReads += 1
+                try await Task.sleep(for: .seconds(3))
+                let data = fixtureUnreadReads == 1 ? #"{"ok":false,"count":0}"# : #"{"ok":true,"result":{"unread_count":3}}"#
+                return ["count": try MuseAccountReader.parseUnreadCount(Data(data.utf8))]
+            case "observeTasks":
+                return ["activity": "idle", "completed": [], "tier": "idle", "pending": NSNull()]
+            default:
+                break
+            }
+        }
         if usesTaskFixture {
             switch request["kind"] as? String {
             case "observeTasks":
@@ -442,11 +464,7 @@ final class ManagerSessions {
                     let data = try await reader.query(path: "/api/session/list", cancellation: cancellation)
                     result = ["items": try MuseAccountReader.sessions(data)]
                 case "unreadCount":
-                    let data = try await reader.query(path: "/chat/unread-count", cancellation: cancellation)
-                    guard let count = HarkAccountReader.unreadCount(try JSONSerialization.jsonObject(with: data)) else {
-                        throw SessionError(message: "服务未返回可核验的计数")
-                    }
-                    result = ["count": count]
+                    result = ["count": try await reader.unreadCount(cancellation: cancellation)]
                 case "history":
                     let thread = (timed["threadId"] as? String).flatMap(UUID.init(uuidString:))
                     guard let parkedAt = timed["parkedAtMs"] as? UInt64, parkedAt > 0 else {
@@ -658,11 +676,15 @@ final class ManagerSessions {
         let task = Task { @MainActor in
             let request = try queryRequest(kind: "nativeQuota", provider: "muse", uuid: id)
             let reading = try ManagerAccountFile.load(accountFile)
-            let context = try reading.routingIdentity(provider: "muse", id: id)
+            let context = try reading.authenticatedRouting(provider: "muse", id: id)
             let response = try await query(request, provider: "muse", uuid: id)
-            try Task.checkCancellation()
             let payload = try ManagerSnapshot.editFile(accountFile) { file in
-                try file.applyNativeQuota(id: id, context: context, quota: response["quota"])
+                try Task.checkCancellation()
+                let ok = response["ok"] as? Bool == true
+                guard !ok || response["quota"] is [String: Any] else {
+                    throw SessionError(message: "额度响应无法核对。")
+                }
+                try file.applyNativeQuota(id: id, context: context, quota: ok ? response["quota"] : nil)
                 return file.snapshot()
             }
             onUpdate(payload, session, committed, nil)
@@ -1132,18 +1154,21 @@ final class ManagerSessions {
     }
 
     func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {
+        let id = uuid.lowercased()
         let sequence = nextSequence
-        var request = try queryRequest(kind: "unreadCount", provider: provider, uuid: uuid)
+        let context = try ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id)
+        var request = try queryRequest(kind: "unreadCount", provider: provider, uuid: id)
         request["timezone"] = timezone
-        let result = try await query(request, provider: provider, uuid: uuid)
-        let current = try queryRequest(kind: "unreadCount", provider: provider, uuid: uuid)
-        guard nextSequence == sequence, session?.uuid != uuid,
-              let count = result["count"] as? NSNumber, let value = UInt64(count.stringValue),
-              current["context"] as? String == request["context"] as? String else {
+        let result = try await query(request, provider: provider, uuid: id)
+        try Task.checkCancellation()
+        guard let count = HarkAccountReader.unreadCount(result), let value = UInt64(count.stringValue) else {
+            throw SessionError(message: "服务未返回可核验的计数。")
+        }
+        guard nextSequence == sequence, session?.uuid != id else {
             throw SessionError(message: "账号有变化，未读状态未更新。")
         }
         let payload = try ManagerSnapshot.editFile(accountFile) { file in
-            try file.applyUnread(provider: provider, id: uuid, count: value)
+            try file.applyUnread(provider: provider, id: id, context: context, count: value)
             return file.snapshot()
         }
         updateUnreadBadge(from: payload)

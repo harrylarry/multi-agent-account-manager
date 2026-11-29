@@ -270,12 +270,11 @@ struct ManagerAccountFile {
         accounts[index]["lastTaskReplyAtMs"] = Int64(Date.now.timeIntervalSince1970 * 1_000)
     }
 
-    mutating func applyUnread(provider: String, id: String, count: UInt64) throws {
-        try requireConsistentAccounts()
-        let index = try index(provider: provider, id: id)
-        guard Self.text(accounts[index]["authState"] ?? accounts[index]["auth_state"]) == "authenticated" else {
-            throw SessionError(message: "请先登录此账号。")
+    mutating func applyUnread(provider: String, id: String, context: Data, count: UInt64) throws {
+        guard try authenticatedRouting(provider: provider, id: id) == context else {
+            throw SessionError(message: "账号设置有变化，未读状态未更新。")
         }
+        let index = try index(provider: provider, id: id)
         accounts[index]["hasUnreadReply"] = count > 0
         if provider == "muse" { accounts[index]["museUnreadStatus"] = count > 0 ? "unread" : "zero" }
     }
@@ -381,19 +380,20 @@ struct ManagerAccountFile {
             }
             return
         }
-        guard let raw = payload["percentUsed"] as? Int, let observed = payload["usageObserved"] as? Bool else {
+        guard let percent = Self.quotaInteger(payload["percentUsed"]), percent <= 100,
+              let flag = payload["usageObserved"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
             throw SessionError(message: "额度响应无法核对。")
         }
         var observation: [String: Any] = ["source": "native", "stale": false,
             "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
         observation["window"] = payload["window"] as? String
-        if let resets = payload["resetsAtMs"] as? UInt64, resets > 0 { observation["resetsAtMs"] = resets }
-        if observed {
-            guard let percent = UInt8(exactly: raw) else { throw SessionError(message: "额度响应无法核对。") }
-            let text = "已用 \(raw)%"
+        if let value = payload["resetsAtMs"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+           let resets = UInt64(value.stringValue), resets > 0 { observation["resetsAtMs"] = resets }
+        if flag.boolValue {
+            let text = "已用 \(percent)%"
             observation["percentUsed"] = percent
             accounts[index]["quotaText"] = text
-            accounts[index]["quotaPercent"] = 100 - min(raw, 100)
+            accounts[index]["quotaPercent"] = 100 - Int(percent)
             if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
                 if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
                 detail["planValue"] = text

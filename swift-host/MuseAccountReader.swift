@@ -53,6 +53,28 @@ struct MuseAccountReader {
         }
     }
 
+    func unreadCount(cancellation: QueryCancellation) async throws -> NSNumber {
+        do {
+            let data = try await query(path: "/chat/unread-count", cancellation: cancellation)
+            return try Self.parseUnreadCount(data)
+        } catch let error as URLError where error.code == .timedOut {
+            throw SessionError(message: "未读查询超时。")
+        } catch let error as SessionError {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            throw SessionError(message: "Muse 未读查询连接失败。")
+        }
+    }
+
+    static func parseUnreadCount(_ data: Data) throws -> NSNumber {
+        guard let response = try? JSONSerialization.jsonObject(with: data),
+              let count = HarkAccountReader.unreadCount(response) else {
+            throw SessionError(message: "服务未返回可核验的计数。")
+        }
+        return count
+    }
+
     func diagnostic(cancellation: QueryCancellation) async throws -> [String: Any] {
         try await perform(cancellation: cancellation) { gateway in
             let start = ProcessInfo.processInfo.systemUptime

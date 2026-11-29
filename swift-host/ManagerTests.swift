@@ -486,6 +486,56 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeAccountRefreshProgressQuotaAndUnread() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_NATIVE_MANAGER_FIXTURE"] = "1"
+        app.launchEnvironment["DIEHAO_ACCOUNT_REFRESH_FIXTURE"] = "1"
+        app.launch()
+
+        let detail = app.buttons["Muse A详情"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 30))
+        let progress = app.staticTexts["accounts.refresh.status"]
+        XCTAssertEqual(progress.label, "下拉刷新")
+        app.scrollViews.firstMatch.swipeDown()
+        let running = XCTNSPredicateExpectation(predicate: NSPredicate(format:
+            "label BEGINSWITH %@ AND label CONTAINS %@", "正在刷新", "额度 1/1"), object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 10), .completed, progress.label)
+        let partial = XCTNSPredicateExpectation(predicate: NSPredicate(format:
+            "label BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@",
+            "刷新完成，部分未成功", "未读检查 0/1", "服务未返回可核验的计数"), object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [partial], timeout: 15), .completed, progress.label)
+        XCTAssertTrue(progress.label.contains("跳过 1"))
+
+        detail.tap()
+        let unread = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "刷新未读")).firstMatch
+        XCTAssertTrue(unread.waitForExistence(timeout: 10))
+        unread.tap()
+        XCTAssertTrue(app.staticTexts["未读回复 3 条"].waitForExistence(timeout: 10))
+
+        let quota = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "账号额度")).firstMatch
+        quota.tap()
+        let refresh = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "刷新额度")).firstMatch
+        XCTAssertTrue(refresh.waitForExistence(timeout: 10))
+        refresh.tap()
+        XCTAssertTrue(app.staticTexts["额度已更新。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已用 27%"].exists)
+        refresh.tap()
+        XCTAssertTrue(app.staticTexts["额度查询超时。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已用 27%"].exists)
+        XCTAssertTrue(app.staticTexts["上次记录，待刷新"].exists)
+
+        app.buttons["返回"].tap()
+        app.buttons["返回"].tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        app.scrollViews.firstMatch.swipeDown()
+        let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format:
+            "label BEGINSWITH %@ AND label CONTAINS %@", "刷新完成 ·", "未读检查 1/1"), object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 15), .completed, progress.label)
+    }
+
+    @MainActor
     func testNativeNavigationAndSettings() {
         let app = XCUIApplication()
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
