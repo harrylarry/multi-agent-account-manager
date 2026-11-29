@@ -34,6 +34,7 @@ final class ManagerSessions {
     private var fixtureNotificationsQueued = Set<String>()
     private var fixtureHarkChecks = 0
     #endif
+    var proxyPoolUpdating = false
     private var profileWork = Set<String>()
     private var quotaProfiles = Set<String>()
     private var accountQueries: [String: [UUID: QueryCancellation]] = [:]

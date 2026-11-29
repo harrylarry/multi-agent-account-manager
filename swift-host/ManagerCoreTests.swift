@@ -70,6 +70,20 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertNil(HarkAccountReader.unreadCount(["error": "unavailable", "count": 0]))
     }
 
+    func testProxyPoolInputAndRedactedRouting() throws {
+        let input = "http://example.test; https://example.test:8443；socks5h://user:fixture@example.test:1080"
+        let proxies = try ManagerProxyPool.parseLines(input)
+        XCTAssertEqual(proxies.count, 3)
+        XCTAssertEqual(try ManagerProxyEndpoint(proxies[0]).address, "http://example.test:80")
+        let authenticated = try ManagerProxyEndpoint(proxies[2])
+        XCTAssertEqual(authenticated.address, "socks5://example.test:1080")
+        XCTAssertEqual(authenticated.username, "user")
+        XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://example.test; https://example.test/path"))
+        XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://user@example.test:8080"))
+        XCTAssertTrue(ManagerPlatform.isNewer("v0.2.1", than: "0.2.0"))
+        XCTAssertNil(ManagerPlatform.updateURL("https://github.com.example.test/file.ipa"))
+    }
+
     private func hex(_ value: String) -> Data {
         let bytes = Array(value.utf8)
         return Data(stride(from: 0, to: bytes.count, by: 2).map { index in

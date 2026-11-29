@@ -245,7 +245,7 @@ struct ManagerAccountFile {
         #endif
     }
 
-    private func index(provider: String, id: String) throws -> Int {
+    func index(provider: String, id: String) throws -> Int {
         let pending = (document["pendingCleanup"] ?? document["pending_cleanup"]) as? [Any] ?? []
         guard let uuid = Self.uuid(id),
               !pending.contains(where: { item in
