@@ -116,6 +116,12 @@ enum AccountCookieTransfer {
       }
       RecentAccountPages.discardProfile(args.uuid)
       TaskWatcher.shared.forget(uuid: args.uuid)
+      // Associate the persistent store with a page while WebKit commits the
+      // session's cookies. The temporary page never navigates.
+      let configuration = WKWebViewConfiguration()
+      configuration.websiteDataStore = dataStore
+      let cookiePage = WKWebView(frame: .zero, configuration: configuration)
+      defer { withExtendedLifetime(cookiePage) {} }
       let previous = await allCookies().filter { keys.contains(key($0)) }
       for cookie in imported { await write(cookie) }
       let actual = await allCookies().filter { keys.contains(key($0)) }

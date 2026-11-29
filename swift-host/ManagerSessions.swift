@@ -510,7 +510,7 @@ final class ManagerSessions {
     }
 
     func observeTasks(provider: String, uuid: String, timezone: String, tier: String, automatic: Bool) async throws -> [String: Any] {
-        guard !automatic || (automaticTaskPollingAvailable && !usesTaskFixture) else {
+        guard !automatic || automaticTaskPollingAvailable || usesTaskFixture else {
             throw SessionError(message: "自动任务检测暂缓")
         }
         let key = uuid.lowercased()
@@ -526,7 +526,7 @@ final class ManagerSessions {
             request["automatic"] = automatic
             let native = try await query(request, provider: provider, uuid: key)
             try Task.checkCancellation()
-            guard !automatic || automaticTaskPollingAvailable else {
+            guard !automatic || automaticTaskPollingAvailable || usesTaskFixture else {
                 throw SessionError(message: "系统已暂停自动任务监听")
             }
             request["kind"] = "applyTaskObservation"

@@ -386,6 +386,13 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(pool.waitForExistence(timeout: 10), app.debugDescription)
         pool.tap()
         XCTAssertTrue(app.webViews.buttons["导入代理"].waitForExistence(timeout: 10), app.debugDescription)
+        app.webViews.buttons["关闭"].tap()
+        app.buttons["返回"].tap()
+        open("Muse A", in: app)
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 12))
         app.terminate()
 
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"

@@ -46,8 +46,9 @@ enum ManagerCredentialsFixture {
         }
 
         let expiry = Int(Date().addingTimeInterval(86_400).timeIntervalSince1970)
+        let fixtureUUID = muse["uuid"] as? String ?? ""
         let raw = """
-        [{"name":"fixture_muse","value":"sample","domain":"muse.ai","path":"/","secure":true,"expirationDate":\(expiry)},
+        [{"name":"diehao_fixture_session","value":"\(fixtureUUID)","domain":"muse.ai","path":"/","secure":true,"expirationDate":\(expiry)},
          {"name":"fixture_meta","value":"sample","domain":".meta.com","path":"/","secure":true,"expirationDate":\(expiry)}]
         """
         let preview = try await command("preview_account_cookies", ["providerId": "muse", "raw": raw])
