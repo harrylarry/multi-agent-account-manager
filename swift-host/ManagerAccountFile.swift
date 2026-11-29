@@ -3,8 +3,8 @@ import Foundation
 /// Original accounts.json format. Preserve fields owned by components that still
 /// write to this file, including credential references and reconciliation records.
 struct ManagerAccountFile {
-    private(set) var document: [String: Any]
-    private(set) var accounts: [[String: Any]]
+    var document: [String: Any]
+    var accounts: [[String: Any]]
 
     static func load(_ url: URL) throws -> Self {
         let bytes: Data
@@ -48,7 +48,7 @@ struct ManagerAccountFile {
         return Self(document: document, accounts: accounts)
     }
 
-    private var groups: [String: [String]] {
+    var groups: [String: [String]] {
         var result = document["accountGroups"] as? [String: [String]] ?? [:]
         for row in accounts {
             guard let service = row["providerId"] as? String, let group = row["group"] as? String else { continue }
@@ -56,6 +56,68 @@ struct ManagerAccountFile {
         }
         return result.mapValues { $0.sorted() }
     }
+
+    func snapshot() -> [String: Any] {
+        let grouped = Dictionary(grouping: accounts, by: { $0["uuid"] as? String ?? "" })
+        let conflicts: [[String: Any]] = grouped.keys.sorted().compactMap { id in
+            guard let rows = grouped[id], rows.count > 1 else { return nil }
+            var seen = Set<String>()
+            let providers = rows.compactMap { $0["providerId"] as? String }.filter { seen.insert($0).inserted }
+            return ["uuid": id, "providers": providers]
+        }
+        let last = conflicts.isEmpty ? lastCommitted : nil
+        let rows = accounts.map { entry -> [String: Any] in
+            var row = entry
+            let auth = Self.text(row["authState"] ?? row["auth_state"])
+            row["authState"] = ["authenticated", "logged_out"].contains(auth) ? auth : "unknown"
+            row["avatarUrl"] = row["avatarUrl"] ?? row["avatar_url"] ?? NSNull()
+            row["quotaText"] = row["quotaText"] ?? row["quota_text"] ?? NSNull()
+            row["quotaPercent"] = row["quotaPercent"] ?? row["quota_percent"] ?? NSNull()
+            row["quotaDetail"] = row["quotaDetail"] ?? row["quota_detail"] ?? NSNull()
+            if auth == "logged_out" || (row["quotaDetail"] is NSNull && row["quotaText"] as? String == "剩余额度 100%") {
+                row["quotaText"] = NSNull()
+                row["quotaPercent"] = NSNull()
+                row["quotaDetail"] = NSNull()
+                row["quotaObservation"] = nil
+            }
+            row["hasUnreadReply"] = auth == "authenticated" && row["hasUnreadReply"] as? Bool == true
+            if auth != "authenticated" { row["pendingApprovalCount"] = NSNull() }
+            row["taskNotifications"] = row["taskNotifications"] as? Bool ?? false
+            if let proxy = row["proxy"], !(proxy is NSNull) {
+                let route = proxy as? [String: Any]
+                row["proxy"] = ["enabled": route?["enabled"] as? Bool ?? true, "poolEntryId": route?["poolEntryId"] ?? NSNull()]
+            } else { row["proxy"] = NSNull() }
+            // The presentation model receives only the fields returned by the original manager.
+            let visible = Set(["providerId", "uuid", "alias", "group", "timezone", "language", "lastMuseThread", "createdAtMs",
+                "fingerprintHistory", "fingerprintSettings", "autoAlias", "avatarUrl", "quotaText", "quotaPercent", "quotaDetail",
+                "quotaObservation", "authState", "hasUnreadReply", "lastTaskReplyAtMs", "museUnreadCounts", "museUnreadStatus",
+                "taskNotifications", "taskNoticeKeys", "pendingApprovalCount", "proxy"])
+            return row.filter { visible.contains($0.key) }
+        }
+        return ["platform": "ios", "providers": Self.providers, "accounts": rows, "accountGroups": groups,
+                "selectedProviderId": last?["providerId"] ?? "muse", "activeAccount": NSNull(), "switchingAccount": NSNull(),
+                "warmAccounts": [String](), "lastCommitted": last as Any? ?? NSNull(), "pendingCleanup": pendingCleanup,
+                "conflicts": conflicts, "notice": NSNull(), "modalActive": false]
+    }
+
+    private var lastCommitted: [String: String]? {
+        let key = document["lastCommitted"] ?? document["last_committed"] ?? document["lastOpened"] ?? document["last_opened"]
+        if let key = key as? [String: Any],
+           let uuid = Self.uuid(key["uuid"] ?? key["accountUuid"] ?? key["id"]),
+           let provider = Self.provider(key["providerId"] ?? key["provider_id"] ?? "muse") {
+            return ["uuid": uuid, "providerId": provider]
+        }
+        return Self.uuid(key).map { ["uuid": $0, "providerId": "muse"] }
+    }
+
+    private static let providers: [[String: Any]] = [
+        ["id": "muse", "name": "Muse · Meta", "shortName": "Muse", "enabled": true, "statusText": "已启用",
+         "entryUrl": "https://muse.ai/", "homepageUrl": "https://muse.ai/",
+         "callbackOrigins": ["https://muse.ai", "https://www.muse.ai"], "verifiedMethods": ["email", "phone"]],
+        ["id": "hark", "name": "Hark", "shortName": "Hark", "enabled": true, "statusText": "已启用",
+         "entryUrl": "https://app.hark.com/", "homepageUrl": "https://hark.com/",
+         "callbackOrigins": ["https://app.hark.com", "https://hark.com"], "verifiedMethods": ["email", "phone", "apple"]],
+    ]
 
     mutating func edit(provider: String, id: String, alias: String, group: String?, timezone: String?, language: String?) throws {
         let alias = Self.text(alias)
@@ -196,7 +258,7 @@ struct ManagerAccountFile {
         return index
     }
 
-    private func requireConsistentAccounts() throws {
+    func requireConsistentAccounts() throws {
         guard Set(accounts.compactMap { $0["uuid"] as? String }).count == accounts.count else {
             throw SessionError(message: "请先处理账号 UUID 归属冲突。")
         }
@@ -215,7 +277,7 @@ struct ManagerAccountFile {
         (input as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func cleanGroup(_ value: String) throws -> String? {
+    static func cleanGroup(_ value: String) throws -> String? {
         let value = text(value)
         guard value.unicodeScalars.count <= 32,
               !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
@@ -224,7 +286,7 @@ struct ManagerAccountFile {
         return value.isEmpty ? nil : value
     }
 
-    private static func cleanTimezone(_ value: String) throws -> String? {
+    static func cleanTimezone(_ value: String) throws -> String? {
         let value = text(value)
         if value.isEmpty { return nil }
         guard value.utf8.count <= 96, value.range(of: #"^[A-Za-z0-9/_+\-]+$"#, options: .regularExpression) != nil,
@@ -234,7 +296,7 @@ struct ManagerAccountFile {
         return value
     }
 
-    private static func cleanLanguage(_ value: String) throws -> String? {
+    static func cleanLanguage(_ value: String) throws -> String? {
         if value.isEmpty { return nil }
         guard ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"].contains(value) else {
             throw SessionError(message: "不支持此账号语言")

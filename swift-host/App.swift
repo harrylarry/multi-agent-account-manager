@@ -481,6 +481,41 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 }
             }
             return
+        case "export_account_backup", "preview_account_backup", "restore_account_backup":
+            guard let password = args["password"] as? String else {
+                reply(nil, "备份口令无效")
+                return
+            }
+            Task { @MainActor in
+                do {
+                    if command == "export_account_backup" {
+                        reply(try await sessions.exportBackup(password: password,
+                            includeGroups: args["includeGroups"] as? Bool ?? true,
+                            includeProxyEndpoints: args["includeProxyEndpoints"] as? Bool ?? false,
+                            includeCredentials: args["includeCredentials"] as? Bool ?? false,
+                            expiryDays: args["expiryDays"] as? Int ?? 0), nil)
+                        return
+                    }
+                    guard let encrypted = args["encrypted"] as? String else {
+                        throw SessionError(message: "请先选择备份文件")
+                    }
+                    if command == "preview_account_backup" {
+                        reply(try await sessions.backupPreview(encrypted: encrypted, password: password), nil)
+                    } else {
+                        guard let checksum = args["previewChecksum"] as? String else {
+                            throw SessionError(message: "请先预览备份")
+                        }
+                        let payload = try await sessions.restoreBackup(encrypted: encrypted, password: password,
+                            checksum: checksum, overwrite: args["overwrite"] as? Bool == true,
+                            confirmedCredentials: args["confirmedCredentials"] as? Bool == true)
+                        var next = ManagerSnapshot(payload: payload)
+                        if let previous = self.snapshot { next.restoreTransientState(from: previous) }
+                        self.snapshot = next
+                        reply(next.payload, nil)
+                    }
+                } catch { reply(nil, error.localizedDescription) }
+            }
+            return
         case "manage_proxy_pool", "apply_proxy_pool_entry", "proxy_pool_entry_credentials",
              "measure_proxy_pool_entry", "measure_account_proxy", "muse_native_get_account_proxy",
              "muse_native_set_account_proxy", "muse_native_clear_account_proxy",

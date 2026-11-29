@@ -33,15 +33,7 @@ struct ManagerSnapshot {
     init(payload: [String: Any]) { self.payload = payload }
 
     static func load(from file: URL) throws -> Self {
-        guard let bytes = file.path.withCString({ diehao_manager_snapshot($0) }) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        defer { diehao_manager_snapshot_free(bytes) }
-        let json = Data(String(cString: bytes).utf8)
-        guard let payload = try JSONSerialization.jsonObject(with: json) as? [String: Any] else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return Self(payload: payload)
+        try Self(payload: ManagerAccountFile.load(file).snapshot())
     }
 
     static func editFile(_ url: URL, _ mutation: (inout ManagerAccountFile) throws -> Void) throws {

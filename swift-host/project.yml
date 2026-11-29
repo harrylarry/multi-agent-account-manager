@@ -13,7 +13,11 @@ targets:
       - App.swift
       - ManagerSnapshot.swift
       - ManagerAccountFile.swift
+      - ManagerBackupCodec.swift
+      - ManagerBackup.swift
       - NativeManager.swift
+      - NativeBackupView.swift
+      - NativeApprovalView.swift
       - ManagerSessions.swift
       - ManagerCredentials.swift
       - ManagerCookieCodec.swift
@@ -49,6 +53,16 @@ targets:
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG DIEHAO_SESSION_TESTS"
+  DiehaoManagerCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ManagerCoreTests.swift
+    dependencies:
+      - target: DiehaoManager
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager.migration-preview.core-tests
+      GENERATE_INFOPLIST_FILE: YES
   DiehaoManagerTests:
     type: bundle.ui-testing
     platform: iOS
@@ -66,4 +80,5 @@ schemes:
         DiehaoManager: all
     test:
       targets:
+        - DiehaoManagerCoreTests
         - DiehaoManagerTests

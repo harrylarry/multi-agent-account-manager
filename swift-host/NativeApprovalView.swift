@@ -1,0 +1,120 @@
+import SwiftUI
+
+@MainActor
+struct NativeApprovalView: View {
+    @ObservedObject var manager: NativeManager
+    let account: NativeManager.Account
+
+    struct Item: Identifiable {
+        let id: String
+        let title: String
+        let scopeID: String
+        let expiry: Int64
+        let choices: [Choice]
+
+        init?(_ row: [String: Any]) {
+            guard let id = row["id"] as? String, let scope = row["sessionScopeId"] as? String,
+                  let expires = row["expiresAtMs"] as? NSNumber, row["status"] as? String == "pending" else { return nil }
+            self.id = id
+            scopeID = scope
+            expiry = expires.int64Value
+            title = row["displayName"] as? String ?? row["kind"] as? String ?? "待审批"
+            choices = (row["choices"] as? [[String: Any]] ?? []).compactMap(Choice.init)
+        }
+    }
+
+    struct Choice: Identifiable {
+        let id: String
+        let scope: String?
+        let title: String
+        var permanent: Bool { id == "allow_always" }
+
+        init?(_ row: [String: Any]) {
+            guard let decision = row["decision"] as? String else { return nil }
+            switch decision {
+            case "allow_always": title = "始终允许"
+            case "allow_once": title = "允许一次"
+            case "deny": title = "拒绝"
+            default: return nil
+            }
+            id = decision
+            scope = row["scope"] as? String
+        }
+    }
+
+    @State private var items: [Item] = []
+    @State private var status = "正在读取待审批…"
+    @State private var selected: (Item, Choice)?
+    @State private var permanent: (Item, Choice)?
+    @State private var showConfirmation = false
+    @State private var showPermanent = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !status.isEmpty { Text(status).font(.subheadline) }
+            ForEach(items) { item in
+                DisclosureGroup(item.title) {
+                    Text(Date(timeIntervalSince1970: Double(item.expiry) / 1000), style: .time)
+                    ForEach(item.choices) { choice in
+                        Button(choice.title, role: choice.id == "deny" ? .destructive : nil) {
+                            selected = (item, choice)
+                            showConfirmation = true
+                        }
+                    }
+                }
+            }
+            Button("刷新待审批") { manager.perform { try await load() } }.buttonStyle(.bordered)
+            Button("打开账号") {
+                manager.perform { try manager.sessions.open(provider: account.provider, id: account.id) }
+            }.buttonStyle(.borderedProminent)
+        }
+        .disabled(manager.busy)
+        .task {
+            do { try await load() }
+            catch { status = error.localizedDescription }
+        }
+        .confirmationDialog(selected?.1.title ?? "审批", isPresented: $showConfirmation, titleVisibility: .visible) {
+            Button("确认", role: selected?.1.id == "deny" ? .destructive : nil) {
+                guard let selected else { return }
+                if selected.1.permanent {
+                    permanent = selected
+                    showPermanent = true
+                } else { submit(selected) }
+            }
+        } message: {
+            if let selected { Text("在「\(account.alias)」对「\(selected.0.title)」执行「\(selected.1.title)」。") }
+        }
+        .alert("确认持久授权", isPresented: $showPermanent) {
+            Button("取消", role: .cancel) { permanent = nil }
+            Button("确认持久授权", role: .destructive) {
+                if let permanent { submit(permanent) }
+                permanent = nil
+            }
+        } message: {
+            Text("后续同一\(permanent?.1.scope == "destination_domain" ? "目标域名" : "对象")的相关请求可能继续被允许。")
+        }
+    }
+
+    private func load() async throws {
+        let response = try await manager.sessions.approvals(uuid: account.id)
+        guard response["ok"] as? Bool == true else {
+            items = []
+            status = "暂时无法确认待审批"
+            return
+        }
+        items = (response["items"] as? [[String: Any]] ?? []).compactMap(Item.init)
+        status = items.isEmpty ? "当前没有待审批" : ""
+    }
+
+    private func submit(_ selected: (Item, Choice)) {
+        manager.perform {
+            let (item, choice) = selected
+            var request: [String: Any] = ["approvalId": item.id, "sessionScopeId": item.scopeID,
+                "expiresAtMs": item.expiry, "decision": choice.id, "permanentConfirmed": choice.permanent]
+            request["scope"] = choice.scope
+            try await manager.sessions.decideApproval(uuid: account.id, decision: request)
+            manager.notice = "审批结果已确认。"
+            try await load()
+        }
+    }
+}

@@ -45,7 +45,7 @@ final class NativeManager: ObservableObject {
 
     enum Page: Equatable {
         case accounts, sessions, manage, overview, search, detail(String), edit(String)
-        case add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), compose
+        case backup, add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), approvals(String), compose
     }
 
     @Published var page: Page = .accounts
@@ -103,7 +103,7 @@ final class NativeManager: ObservableObject {
         case .manage: return .manage
         case .overview: return .overview
         case .search: return .search
-        case .detail, .edit, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .compose: return .detail
+        case .detail, .edit, .backup, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .approvals, .compose: return .detail
         }
     }
 
@@ -132,9 +132,9 @@ final class NativeManager: ObservableObject {
         case "compose": navigate(.compose)
         case "back":
             switch page {
-            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key):
+            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key):
                 navigate(.detail(key))
-            case .proxyPool: navigate(.manage)
+            case .proxyPool, .backup: navigate(.manage)
             default: navigate(.accounts)
             }
         case "insets":
@@ -274,9 +274,11 @@ struct NativeManagerView: View {
         case .add: return "新增账号"
         case .cookies: return "登录恢复"
         case .proxyPool: return "代理池"
+        case .backup: return "备份与迁移"
         case .accountProxy: return "账号代理"
         case .quota: return "账号额度"
         case .tasks: return "任务与通知"
+        case .approvals: return "审批"
         case .compose: return "新建对话"
         }
     }
@@ -300,6 +302,7 @@ struct NativeManagerView: View {
             threadRows(manager.threads)
             row("刷新", icon: "arrow.clockwise") { manager.perform { await manager.refreshThreads() } }
         case .manage:
+            row("备份与迁移", icon: "externaldrive") { manager.navigate(.backup) }
             row("代理池", icon: "network") { manager.navigate(.proxyPool) }
             ForEach(manager.groups.filter { group in !manager.visibleAccounts.contains(where: { $0.group == group }) }, id: \.self) { group in
                 row("删除空分组「\(group)」", icon: "folder.badge.minus") { groupToDelete = group }
@@ -327,6 +330,7 @@ struct NativeManagerView: View {
         case .cookies(let key):
             if let account = manager.account(key) { NativeCookieView(manager: manager, account: account).id(key) }
         case .proxyPool: NativeProxyView(manager: manager, account: nil)
+        case .backup: NativeBackupView(manager: manager)
         case .accountProxy(let key):
             if let account = manager.account(key) { NativeProxyView(manager: manager, account: account).id(key) }
         case .quota(let key):
@@ -342,6 +346,8 @@ struct NativeManagerView: View {
             }
         case .tasks(let key):
             if let account = manager.account(key) { NativeTaskView(manager: manager, account: account).id(key) }
+        case .approvals(let key):
+            if let account = manager.account(key) { NativeApprovalView(manager: manager, account: account).id(key) }
         case .compose: NativeComposeView(manager: manager)
         }
     }
@@ -350,6 +356,9 @@ struct NativeManagerView: View {
         VStack(alignment: .leading, spacing: 2) {
             if account.authenticated {
                 row("任务与通知", icon: "bell") { manager.navigate(.tasks(account.key)) }
+                if account.provider == "muse" {
+                    row("审批", icon: "checkmark.shield") { manager.navigate(.approvals(account.key)) }
+                }
                 row("账号额度", icon: "chart.bar") { manager.navigate(.quota(account.key)) }
             }
             row("登录恢复", icon: "person.badge.key") { manager.navigate(.cookies(account.key)) }
@@ -428,7 +437,7 @@ struct NativeManagerView: View {
 
 @MainActor
 private struct NativeAccountEditor: View {
-    let manager: NativeManager
+    @ObservedObject var manager: NativeManager
     let account: NativeManager.Account?
     @State private var alias = ""
     @State private var group = ""
@@ -500,7 +509,7 @@ private struct NativeAccountEditor: View {
 
 @MainActor
 private struct NativeCookieView: View {
-    let manager: NativeManager
+    @ObservedObject var manager: NativeManager
     let account: NativeManager.Account
     @State private var raw = ""
     @State private var preview: String?
@@ -573,7 +582,7 @@ private struct NativeCookieView: View {
 
 @MainActor
 private struct NativeProxyView: View {
-    let manager: NativeManager
+    @ObservedObject var manager: NativeManager
     let account: NativeManager.Account?
     @State private var input = ""
     @State private var rows: [[String: Any]] = []
@@ -662,7 +671,7 @@ private struct NativeProxyView: View {
 
 @MainActor
 private struct NativeTaskView: View {
-    let manager: NativeManager
+    @ObservedObject var manager: NativeManager
     let account: NativeManager.Account
     @State private var enabled = false
     @State private var activity = "暂时无法确认任务状态"
@@ -707,7 +716,7 @@ private struct NativeTaskView: View {
 
 @MainActor
 private struct NativeComposeView: View {
-    let manager: NativeManager
+    @ObservedObject var manager: NativeManager
     @State private var target = ""
     @State private var text = ""
     @State private var unknown = false

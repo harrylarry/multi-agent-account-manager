@@ -146,6 +146,31 @@ final class ManagerSessions {
         onEvent("proxy-pool-binding-changed", missing)
     }
 
+    func shareBackup(_ encrypted: String) async throws -> Bool {
+        guard let presenter, presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+            throw SessionError(message: "无法打开备份分享")
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: "diehao-\(UUID().uuidString.prefix(8)).maambackup")
+        try Data(encrypted.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await withCheckedThrowingContinuation { continuation in
+            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+            }
+            sheet.completionWithItemsHandler = { _, shared, _, error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: shared) }
+            }
+            presenter.present(sheet, animated: true)
+        }
+    }
+
+    var isManagerIdleForBackup: Bool {
+        session == nil && !quotaBatchRunning && profileWork.isEmpty
+    }
+
     func removeAccount(provider: String, id: String) async throws {
         guard let uuid = UUID(uuidString: id)?.uuidString.lowercased(),
               !coordinator.isUuidActive(uuid) else {
@@ -176,11 +201,9 @@ final class ManagerSessions {
             }
             DataStoreRegistry.remove(id)
             for reference in ["proxy-\(id)", "proxy-restore-\(id)"] {
-                let result = SecItemDelete([
-                    kSecClass: kSecClassGenericPassword,
-                    kSecAttrService: AccountProxyKeychain.service,
-                    kSecAttrAccount: reference,
-                ] as CFDictionary)
+                let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: AccountProxyKeychain.service, kSecAttrAccount as String: reference]
+                let result = SecItemDelete(key as CFDictionary)
                 guard result == errSecSuccess || result == errSecItemNotFound else {
                     throw SessionError(message: "钥匙串清理尚未完成，下次启动会重试。")
                 }
