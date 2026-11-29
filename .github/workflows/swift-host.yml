@@ -67,6 +67,7 @@ jobs:
             -only-testing:DiehaoManagerCoreTests \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - name: Print native simulator failure details
@@ -180,6 +181,7 @@ jobs:
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerTests \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test

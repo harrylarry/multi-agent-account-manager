@@ -1017,11 +1017,9 @@ final class ManagerSessions {
                     defer { reader.close() }
                     sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
                 } else { sample = nil }
-                guard let sample else { break }
-                if FingerprintSequence.accepted(sample, expected: challenge.expected) != nil {
-                    replies.append((text: sample, expected: challenge.expected))
-                    progress(replies.count)
-                }
+                guard let sample, FingerprintSequence.accepted(sample, expected: challenge.expected) != nil else { break }
+                replies.append((text: sample, expected: challenge.expected))
+                progress(replies.count)
             }
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }

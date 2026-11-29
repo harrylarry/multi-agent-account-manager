@@ -1,6 +1,27 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum NativeManagerPalette {
+    static let ink = color(0x182639, 0xeaf0f8)
+    static let secondary = color(0x516174, 0xa6b6cb)
+    static let blue = color(0x2555b4, 0x9cbdff)
+    static let mist = color(0xe8effc, 0x253858)
+    static let hark = color(0x565096, 0xc1b9ff)
+    static let harkBackground = color(0xeeeafb, 0x333050)
+    static let surface = color(0xffffff, 0x1b2535)
+    static let line = color(0xdce5f1, 0x3b485c)
+    static let page = color(0xf7faff, 0x151e2d)
+    static let wash = color(0xe5eefc, 0x263752)
+
+    private static func color(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let value = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
+                blue: CGFloat(value & 255) / 255, alpha: 1)
+        })
+    }
+}
+
 @MainActor
 final class NativeManager: ObservableObject {
     struct Account: Identifiable {
@@ -58,6 +79,12 @@ final class NativeManager: ObservableObject {
         let providers: [String]
     }
 
+    struct ConversationDraft {
+        var text = ""
+        var status: ManagerSendLedger.Status?
+        var threadID: String?
+    }
+
     enum Page: Equatable {
         case accounts, sessions, manage, overview, search, detail(String), edit(String)
         case backup, add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), approvals(String), harkReplies(String), compose
@@ -77,6 +104,8 @@ final class NativeManager: ObservableObject {
     @Published private(set) var threads: [Thread] = []
     @Published private(set) var taskActivity: [String: String] = [:]
     @Published private(set) var accountRefresh: String?
+    @Published var proxyFaults: [String: String] = [:]
+    @Published var drafts: [String: ConversationDraft] = [:]
     @Published private(set) var busy = false
     @Published var topInset: CGFloat = 112
     @Published var bottomInset: CGFloat = 95
@@ -109,6 +138,9 @@ final class NativeManager: ObservableObject {
         }
         if let message = payload["notice"] as? String { notice = message }
         let eligible = eligibleKeys
+        let keys = Set(accounts.map(\.key))
+        drafts = drafts.filter { keys.contains($0.key) }
+        proxyFaults = proxyFaults.filter { keys.contains($0.key) }
         cache.removeUnavailable(eligible: eligible)
         sessionReads = sessionReads.filter { eligible.contains($0.key) }
         taskActivity = taskActivity.filter { eligible.contains($0.key) }
@@ -254,10 +286,11 @@ final class NativeManager: ObservableObject {
         guard foregroundLoop == nil else { return }
         foregroundLoop = Task { [weak self] in
             var lastQuota = Date.now
-            while !Task.isCancelled {
+            while !Task.isCancelled, self != nil {
                 await self?.pollForegroundTask()
                 if Date.now.timeIntervalSince(lastQuota) >= 60 {
-                    self?.sessions.triggerQuotaSync(force: false)
+                    let minutes = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)["quotaMinutes"] as? Int ?? 0
+                    if minutes > 0 { self?.sessions.triggerQuotaSync(force: false) }
                     lastQuota = .now
                 }
                 do { try await Task.sleep(for: .seconds(15)) }
@@ -361,6 +394,8 @@ struct NativeManagerView: View {
 
     @ObservedObject var manager: NativeManager
     @State private var searchScope: SearchScope = .all
+    @State private var groupFilters: [String: String] = [:]
+    @State private var reordering = false
     @State private var removing: NativeManager.Account?
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
@@ -371,8 +406,8 @@ struct NativeManagerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 24) {
+                Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
                 #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
                 if let status = manager.fixtureStatus { Text(status) }
                 #endif
@@ -401,7 +436,11 @@ struct NativeManagerView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await manager.refreshAccounts() }
         .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .foregroundStyle(NativeManagerPalette.ink)
+        .tint(NativeManagerPalette.blue)
+        .background(LinearGradient(stops: [.init(color: NativeManagerPalette.wash, location: 0),
+            .init(color: NativeManagerPalette.page, location: 0.48)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .sheet(isPresented: $reordering) { NativeAccountOrderView(manager: manager) }
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("移除", role: .destructive) {
                 guard let account = removing else { return }
@@ -467,11 +506,30 @@ struct NativeManagerView: View {
                 Text("暂无 \(manager.selectedName) 账号").foregroundStyle(.secondary)
                 row("新增账号", icon: "person.badge.plus") { manager.navigate(.add) }
             } else {
-                let byGroup = Dictionary(grouping: manager.visibleAccounts, by: \.group)
-                ForEach(byGroup.keys.sorted(), id: \.self) { group in
-                    VStack(alignment: .leading, spacing: 1) {
-                        if !group.isEmpty { Text(group).font(.headline).padding(.bottom, 5) }
-                        ForEach(byGroup[group] ?? [], id: \.key) { accountRow($0) }
+                let provider = manager.provider
+                let group = groupFilters[provider]
+                let matching = manager.visibleAccounts.filter { group == nil || $0.group == group }
+                HStack {
+                    Menu {
+                        Button("全部账号") { groupFilters[provider] = nil }
+                        Button("未分组") { groupFilters[provider] = "" }
+                        ForEach(manager.groups, id: \.self) { name in
+                            Button(name) { groupFilters[provider] = name }
+                        }
+                    } label: {
+                        Label((group.map { $0.isEmpty ? "未分组" : $0 } ?? "全部账号") + " \(matching.count)",
+                              systemImage: "chevron.down").font(.headline)
+                    }.accessibilityLabel("账号分组")
+                    Spacer()
+                    Button("排序") { reordering = true }.disabled(manager.busy)
+                }
+                if matching.isEmpty { Text("没有匹配的账号").foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(matching, id: \.key) { account in
+                        accountRow(account)
+                        if account.key != matching.last?.key {
+                            Rectangle().fill(NativeManagerPalette.line).frame(height: 1)
+                        }
                     }
                 }
             }
@@ -523,13 +581,18 @@ struct NativeManagerView: View {
         case .overview:
             let unread = manager.visibleAccounts.filter(\.unread)
             let working = manager.visibleAccounts.filter { manager.taskActivity[$0.key] == "working" }
-            let attention = manager.visibleAccounts.filter { $0.authState == "logged_out" || ($0.provider == "muse" && $0.pendingApprovals > 0) }
+            let attention = manager.visibleAccounts.filter {
+                manager.proxyFaults[$0.key] != nil || $0.authState == "logged_out" || ($0.provider == "muse" && $0.pendingApprovals > 0)
+            }
             if !attention.isEmpty {
                 Text("需要处理").font(.headline)
                 ForEach(attention, id: \.key) { account in
+                    if let fault = manager.proxyFaults[account.key] {
+                        row(account.alias + " · " + fault, icon: "network.slash") { manager.navigate(.accountProxy(account.key)) }
+                    }
                     if account.authState == "logged_out" {
                         row(account.alias + " · 需要重新登录", icon: "person.badge.key") { manager.navigate(.cookies(account.key)) }
-                    } else {
+                    } else if account.provider == "muse" && account.pendingApprovals > 0 {
                         row(account.alias + " · \(account.pendingApprovals) 项待审批", icon: "checkmark.shield") { manager.navigate(.approvals(account.key)) }
                     }
                 }
@@ -592,9 +655,16 @@ struct NativeManagerView: View {
                 }
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
-                        if account.provider == "muse" { _ = try await manager.sessions.nativeQuota(uuid: account.id) }
-                        else { _ = try await manager.sessions.refreshPageQuotas(provider: account.provider, fresh: true) }
+                        let updated: Bool
+                        if account.provider == "muse" {
+                            updated = try await manager.sessions.nativeQuota(uuid: account.id)["ok"] as? Bool == true
+                        } else {
+                            let rows = try await manager.sessions.refreshPageQuotas(provider: account.provider,
+                                fresh: true, accountID: account.id)
+                            updated = ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "")
+                        }
                         try manager.reload()
+                        manager.notice = updated ? "额度已更新。" : "额度未更新，请保留上次记录。"
                     }
                 }
             }
@@ -646,48 +716,59 @@ struct NativeManagerView: View {
             Button {
                 manager.perform { try manager.sessions.open(provider: account.provider, id: account.id) }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 9) {
+                    let hark = account.provider == "hark"
                     Text(String(account.alias.prefix(1)).uppercased())
-                        .font(.headline).frame(width: 40, height: 40)
-                        .background(Color.accentColor.opacity(0.12), in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(account.alias).font(.headline).foregroundStyle(.primary)
-                        Text(account.authenticated ? account.quota ?? "已登录" : "需要重新登录")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.headline).frame(width: 35, height: 35)
+                        .foregroundStyle(hark ? NativeManagerPalette.hark : NativeManagerPalette.blue)
+                        .background(hark ? NativeManagerPalette.harkBackground : NativeManagerPalette.mist,
+                            in: RoundedRectangle(cornerRadius: 11))
+                        .overlay(alignment: .topTrailing) {
+                            if account.unread {
+                                Circle().fill(NativeManagerPalette.blue)
+                                    .overlay { Circle().strokeBorder(NativeManagerPalette.page, lineWidth: 1) }
+                                    .frame(width: 8, height: 8)
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.alias).font(.subheadline.weight(.semibold)).foregroundStyle(NativeManagerPalette.ink)
+                        Text(accountStatus(account))
+                            .font(.caption).foregroundStyle(NativeManagerPalette.secondary)
                     }
                     Spacer()
-                    if account.unread { Circle().fill(.red).frame(width: 8, height: 8) }
+                    if let quota = account.quota { Text(quota).font(.subheadline.monospacedDigit().weight(.semibold)) }
                 }
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manager.open.\(account.alias)")
             Button { manager.navigate(.detail(account.key)) } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                Image(systemName: "info.circle").foregroundStyle(NativeManagerPalette.secondary).frame(width: 44, height: 44)
             }
             .accessibilityLabel(account.alias + "详情")
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.leading, 2).frame(minHeight: 59)
         .contextMenu {
-            Button("上移", systemImage: "arrow.up") { move(account, offset: -1) }
-            Button("下移", systemImage: "arrow.down") { move(account, offset: 1) }
+            Button("账号排序", systemImage: "arrow.up.arrow.down") { reordering = true }
         }
     }
 
-    private func move(_ account: NativeManager.Account, offset: Int) {
-        var ids = manager.accounts.filter { $0.provider == account.provider }.map(\.id)
-        guard let index = ids.firstIndex(of: account.id), ids.indices.contains(index + offset) else { return }
-        ids.swapAt(index, index + offset)
-        manager.perform {
-            try ManagerSnapshot.editFile(manager.sessions.accountFile) { try $0.reorder(provider: account.provider, ids: ids) }
-            try manager.reload()
-        }
+    private func accountStatus(_ account: NativeManager.Account) -> String {
+        if let fault = manager.proxyFaults[account.key] { return fault }
+        if account.authState == "logged_out" { return "需要重新登录" }
+        if account.unread { return "回复未读" }
+        if account.pendingApprovals > 0 { return "待审批" }
+        if manager.taskActivity[account.key] == "working" { return "正在生成" }
+        return account.authenticated ? "已登录" : "登录状态待确认"
     }
 
     @ViewBuilder private func threadRows(_ threads: [NativeManager.Thread]) -> some View {
         ForEach(threads) { thread in
             VStack(alignment: .leading, spacing: 8) {
-                row(thread.title, icon: "bubble.left") {
+                let service = thread.account.provider == "muse" ? "Muse" : "Hark"
+                let alias = manager.page == .search ? service + " · " + thread.account.alias : thread.account.alias
+                let date = thread.updatedAt > 0 ? Date(timeIntervalSince1970: thread.updatedAt / 1_000).formatted(date: .abbreviated, time: .omitted) : nil
+                let subtitle = date.map { alias + " · " + $0 } ?? alias
+                row(thread.title, detail: subtitle, icon: "bubble.left") {
                     manager.perform {
                         try await manager.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
                     }
@@ -718,18 +799,63 @@ struct NativeManagerView: View {
         }
     }
 
-    private func row(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func row(_ label: String, detail: String? = nil, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                Label(label, systemImage: icon).foregroundStyle(.primary)
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(NativeManagerPalette.blue).frame(width: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).foregroundStyle(NativeManagerPalette.ink)
+                    if let detail { Text(detail).font(.caption).foregroundStyle(NativeManagerPalette.secondary) }
+                }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }
-            .padding(14)
-            .frame(minHeight: 48)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 11)
+            .frame(minHeight: 56)
+            .background(NativeManagerPalette.surface, in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
+    }
+}
+
+@MainActor
+private struct NativeAccountOrderView: View {
+    @ObservedObject var manager: NativeManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var order: [NativeManager.Account]
+    @State private var error: String?
+    private let provider: String
+
+    init(manager: NativeManager) {
+        self.manager = manager
+        provider = manager.provider
+        _order = State(initialValue: manager.visibleAccounts)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error { Text(error).foregroundStyle(.secondary) }
+                ForEach(order, id: \.key) { account in
+                    Text(account.alias)
+                }.onMove { source, destination in order.move(fromOffsets: source, toOffset: destination) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("账号排序")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("完成", action: save) }
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            let ids = order.map(\.id)
+            try ManagerSnapshot.editFile(manager.sessions.accountFile) { try $0.reorder(provider: provider, ids: ids) }
+            try manager.reload()
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -1120,9 +1246,15 @@ private struct NativeProxyView: View {
                 Text(setting ?? "未启用代理")
                 Button("检测代理") {
                     manager.perform {
-                        let response = try await manager.sessions.credentials("measure_account_proxy", args: account.args)
-                        let result = response as? [String: Any]
-                        manager.notice = "HTTPS \(result?["status"] as? Int ?? 0) · \(result?["milliseconds"] as? Int ?? 0) ms"
+                        do {
+                            let response = try await manager.sessions.credentials("measure_account_proxy", args: account.args)
+                            let result = response as? [String: Any]
+                            manager.proxyFaults[account.key] = nil
+                            manager.notice = "HTTPS \(result?["status"] as? Int ?? 0) · \(result?["milliseconds"] as? Int ?? 0) ms"
+                        } catch {
+                            if setting != nil { manager.proxyFaults[account.key] = "代理连接失败" }
+                            throw error
+                        }
                     }
                 }
                 Button("清除账号代理", role: .destructive) { confirmClear = true }
@@ -1263,7 +1395,11 @@ private struct NativeProxyView: View {
         if let account {
             let response = try await manager.sessions.credentials("muse_native_get_account_proxy", args: account.args)
             let view = response as? [String: Any]
-            setting = view?["enabled"] as? Bool == true ? view?["display"] as? String : nil
+            let enabled = view?["enabled"] as? Bool == true
+            let quarantined = (view?["webview"] as? [String: Any])?["quarantined"] as? Bool == true
+            let unavailable = view?["credentialAvailable"] as? Bool == false
+            setting = enabled ? view?["display"] as? String : nil
+            manager.proxyFaults[account.key] = enabled && (quarantined || unavailable) ? "代理已阻断" : nil
         }
     }
 }
@@ -1317,48 +1453,59 @@ private struct NativeTaskView: View {
 private struct NativeComposeView: View {
     @ObservedObject var manager: NativeManager
     @State private var target = ""
-    @State private var text = ""
-    @State private var unknown = false
-    @State private var threadID: String?
+    @FocusState private var editing: Bool
 
     var body: some View {
         let accounts = manager.visibleAccounts.filter(\.authenticated)
+        let draft = manager.drafts[target] ?? .init()
+        let unknown = draft.status == .unknown
         VStack(alignment: .leading, spacing: 14) {
             Picker("发送账号", selection: $target) {
                 Text("选择账号").tag("")
                 ForEach(accounts, id: \.key) { Text($0.alias).tag($0.key) }
-            }.disabled(unknown || threadID != nil)
-            TextEditor(text: $text).frame(minHeight: 108).padding(4)
+            }.disabled(manager.busy)
+            TextEditor(text: Binding(get: { manager.drafts[target]?.text ?? "" }, set: { text in
+                guard !target.isEmpty else { return }
+                manager.drafts[target] = .init(text: String(text.prefix(16_000)))
+            })).frame(minHeight: 108).padding(4)
                 .background(.background, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityLabel("今天想聊些什么？")
-                .disabled(unknown || threadID != nil)
-            Button(threadID != nil ? "打开会话" : unknown ? "检查发送结果" : "发送并打开") {
+                .focused($editing)
+                .disabled(target.isEmpty || manager.busy || unknown || draft.threadID != nil)
+            if unknown { Text("发送结果待核对。核对只读取此账号的记录。").foregroundStyle(.secondary) }
+            if draft.threadID != nil { Text("消息已确认，可以重新打开会话。").foregroundStyle(.secondary) }
+            Button(draft.threadID != nil ? "打开会话" : unknown ? "检查发送结果" : "发送并打开") {
                 guard let account = manager.account(target) else { return }
+                editing = false
                 manager.perform {
-                    if threadID == nil {
+                    var attempt = draft
+                    if attempt.threadID == nil {
                         do {
                             let receipt = try await manager.sessions.sendConversation(provider: account.provider,
-                                uuid: account.id, text: text, verify: unknown)
+                                uuid: account.id, text: draft.text, verify: unknown)
                             switch receipt["status"] as? String {
-                            case "CONFIRMED": threadID = receipt["sessionId"] as? String
+                            case "CONFIRMED":
+                                attempt.threadID = receipt["sessionId"] as? String
+                                attempt.status = attempt.threadID == nil ? .unknown : .confirmed
                             case "DEFINITIVELY_FAILED": manager.notice = "发送未完成。请检查账号状态。"
                             case "BUSY": manager.notice = "该账号已有一条发送在进行中。"
-                            default: unknown = true
+                            default: attempt.status = .unknown
                             }
                         } catch {
-                            unknown = true
+                            attempt.status = .unknown
+                            manager.drafts[account.key] = attempt
                             throw error
                         }
+                        manager.drafts[account.key] = attempt
                     }
-                    if let threadID {
+                    if let threadID = attempt.threadID {
                         try await manager.sessions.openThread(provider: account.provider, uuid: account.id, id: threadID)
+                        manager.drafts[account.key] = nil
                         manager.navigate(.accounts)
-                    } else {
-                        if unknown { manager.notice = "发送结果待核对。请在该账号的网页查看会话。" }
                     }
                 }
             }.buttonStyle(.borderedProminent)
-                .disabled(manager.busy || target.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(manager.busy || target.isEmpty || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .onAppear { if target.isEmpty, accounts.count == 1 { target = accounts[0].key } }
     }

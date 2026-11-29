@@ -470,6 +470,55 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeComposerUsesReceiptAndReadOnlyReconciliation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_SEND_FIXTURE"] = "1"
+        app.launch()
+
+        func signInAndCompose(_ alias: String, text: String) -> XCUIElement {
+            let row = app.buttons["manager.open.\(alias)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 30), app.debugDescription)
+            row.tap()
+            signIn(in: app)
+            assertFixtureState("已保留本账号登录态", in: app)
+            returnToManager(app)
+            let compose = app.buttons["新建对话"].firstMatch
+            XCTAssertTrue(compose.waitForExistence(timeout: 12))
+            compose.tap()
+            let input = app.textViews["今天想聊些什么？"]
+            XCTAssertTrue(input.waitForExistence(timeout: 10), app.debugDescription)
+            input.tap()
+            input.typeText(text)
+            let send = app.buttons["发送并打开"]
+            XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
+            if !send.isHittable { app.swipeUp() }
+            return send
+        }
+
+        signInAndCompose("Muse A", text: "Fixture Muse").tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(app.staticTexts["session.fixture.destination"].label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
+        returnToManager(app)
+
+        select("Hark", whileShowing: "Muse", in: app)
+        let send = signInAndCompose("Hark A", text: "Fixture Hark")
+        send.tap()
+        let check = app.buttons["检查发送结果"]
+        XCTAssertTrue(check.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(send.exists)
+        app.buttons["返回"].tap()
+        app.buttons["新建对话"].firstMatch.tap()
+        XCTAssertTrue(check.waitForExistence(timeout: 10), app.debugDescription)
+        check.tap()
+        XCTAssertTrue(check.waitForExistence(timeout: 10))
+        check.tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(app.staticTexts["session.fixture.destination"].label, "/project/hark-fixture")
+    }
+
+    @MainActor
     func testNativeProxyAndDualDomainCookieRecovery() {
         let app = XCUIApplication()
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString

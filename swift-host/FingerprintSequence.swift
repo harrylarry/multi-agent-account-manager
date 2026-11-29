@@ -34,7 +34,7 @@ enum FingerprintSequence {
         guard (292...332).contains(expected) else { return nil }
         let parsed = numbers(text)
         guard parsed.count >= max(80, Int(ceil(Double(expected) * 0.55))) else { return nil }
-        return Array(parsed.prefix(expected))
+        return parsed
     }
 
     static func frequency(_ numbers: [Int]) -> [[Double]] {
