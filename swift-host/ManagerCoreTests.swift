@@ -63,6 +63,55 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
     }
 
+    func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
+            "authState": "authenticated", "hasUnreadReply": true, "quota_text": "Fixture quota"]])
+        XCTAssertThrowsError(try file.commitSession(provider: "muse", id: id, address: "https://muse.ai.example.test/thread/\(thread)"))
+        XCTAssertThrowsError(try file.commitSession(provider: "hark", id: id, address: "https://app.hark.com/"))
+        XCTAssertNil(file.document["lastCommitted"])
+        try file.commitSession(provider: "muse", id: id, address: "https://muse.ai/thread/\(thread)")
+        XCTAssertEqual((file.document["lastCommitted"] as? [String: String])?["uuid"], id)
+        XCTAssertEqual(file.accounts[0]["lastMuseThread"] as? String, thread)
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, false)
+        try file.recordLogout(provider: "muse", id: id)
+        XCTAssertEqual(file.accounts[0]["authState"] as? String, "logged_out")
+        XCTAssertNil(file.accounts[0]["quota_text"])
+    }
+
+    func testReservationRetainsAccountIDAndRejectsOtherProvider() throws {
+        var file = ManagerAccountFile(document: [:], accounts: [])
+        let id = try file.reserveAccount(provider: "muse")
+        XCTAssertEqual(file.pendingCleanup.first?["uuid"], id)
+        XCTAssertThrowsError(try file.openSession(provider: "muse", id: id))
+        XCTAssertThrowsError(try file.addProfile(provider: "hark", id: id, options: [:], route: nil))
+        try file.addProfile(provider: "muse", id: id, options: ["alias": "Fixture", "timezone": "Asia/Shanghai"], route: nil)
+        XCTAssertTrue(file.pendingCleanup.isEmpty)
+        XCTAssertEqual(try file.openSession(provider: "muse", id: id)["uuid"] as? String, id)
+        XCTAssertEqual(file.accounts.first?["authState"] as? String, "logged_out")
+    }
+
+    @MainActor
+    func testNativeSessionCachePreservesLegacyRowsAcrossRestarts() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let accountFile = directory.appending(path: "accounts.json")
+        let saved = directory.appending(path: "sessions-cache-v2.json")
+        let legacy: [[Any]] = [[key, ["items": [["id": "hark-project", "title": "Fixture", "updatedAtMs": NSNull()]],
+                                      "fetchedAt": 1_700_000_000_000]]]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: saved)
+        let initial = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(initial.entries(key: key).first?["title"] as? String, "Fixture")
+        initial.replace(key: key, items: [["id": "../invalid", "title": "Discard"], ["id": "hark-project", "title": "Updated"]])
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(restarted.entries(key: key).compactMap { $0["title"] as? String }, ["Updated"])
+        restarted.removeUnavailable(eligible: [])
+        XCTAssertTrue(ManagerSessionCache(nextTo: accountFile).entries(key: key).isEmpty)
+    }
+
     func testMuseNoiseMatchesOriginalWireTranscript() throws {
         let payload = try MuseWire.encode([.init(number: 1, value: .bytes(Data(repeating: 0xaa, count: 32)))])
         let ephemeral = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x11, count: 32))

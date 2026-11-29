@@ -288,7 +288,7 @@ struct HarkAccountReader {
         return id.flatMap { validID($0) ? $0 : nil }
     }
 
-    private static func validID(_ id: String) -> Bool {
+    static func validID(_ id: String) -> Bool {
         (1...128).contains(id.utf8.count) && id.utf8.allSatisfy(isIdentifierByte)
     }
 

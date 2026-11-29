@@ -151,13 +151,16 @@ struct ManagerAccountFile {
     private static func sessionRoute(_ configured: Any?) throws -> [String: Any]? {
         guard let configured, !(configured is NSNull) else { return nil }
         let invalid = SessionError(message: "账号代理配置无效，已阻止打开会话。")
-        guard let route = configured as? [String: Any] else { throw invalid }
-        if let enabled = route["enabled"] {
-            guard let number = enabled as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw invalid }
+        guard let route = configured as? [String: Any], let enabled = route["enabled"] as? NSNumber,
+              CFGetTypeID(enabled) == CFBooleanGetTypeID(), let uri = route["uri"] as? String,
+              ["username", "credentialRef", "credential_ref"].allSatisfy({
+                  route[$0] == nil || route[$0] is NSNull || route[$0] is String
+              }),
+              route["poolEntryId"] == nil || route["poolEntryId"] is NSNull || Self.uuid(route["poolEntryId"]) != nil else {
+            throw invalid
         }
-        if route["enabled"] as? Bool == false { return nil }
-        guard let uri = route["uri"] as? String,
-              let endpoint = try? ManagerProxyEndpoint(uri, requirePassword: false),
+        if !enabled.boolValue { return nil }
+        guard let endpoint = try? ManagerProxyEndpoint(uri, requirePassword: false),
               endpoint.password == nil, let normalized = URLComponents(string: endpoint.address),
               let scheme = normalized.scheme, let host = normalized.host, let port = normalized.port else {
             throw invalid
@@ -171,6 +174,130 @@ struct ManagerAccountFile {
         result["username"] = name
         result["credentialRef"] = reference
         return result
+    }
+
+    mutating func commitSession(provider: String, id: String, address: String?) throws {
+        try requireConsistentAccounts()
+        guard let address, let url = URL(string: address), let host = url.host?.lowercased(),
+              let allowed = Self.sessionHosts[provider] else { throw SessionError(message: "会话地址无效。") }
+        let widgets = ["challenges.cloudflare.com", "turnstile.cloudflare.com", "hcaptcha.com", "recaptcha.net",
+                       "gstatic.com", "arkoselabs.com", "funcaptcha.com", "friendlycaptcha.com", "geetest.com",
+                       "captcha-delivery.com", "firebaseapp.com", "stripe.com", "stripecdn.com"]
+        let recaptcha = ["www.google.com", "google.com"].contains(host) && url.path.hasPrefix("/recaptcha")
+        guard !AccountSessionCoordinator.isGoogleOAuthHost(url),
+              AccountSessionCoordinator.hostMatchesAllowed(url, allowedHosts: allowed + widgets) ||
+                  (url.scheme?.lowercased() == "https" && recaptcha) else {
+            throw SessionError(message: "顶层页面来源核验未通过。")
+        }
+        let index = try index(provider: provider, id: id)
+        if provider == "muse", ["muse.ai", "www.muse.ai"].contains(host), url.path.hasPrefix("/thread/") {
+            let threadPath = String(url.path.dropFirst("/thread/".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let thread = Self.uuid(threadPath) { accounts[index]["lastMuseThread"] = thread }
+        }
+        accounts[index]["hasUnreadReply"] = false
+        document["lastCommitted"] = ["uuid": accounts[index]["uuid"] as? String ?? id, "providerId": provider]
+    }
+
+    mutating func recordLogout(provider: String, id: String) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        accounts[index]["authState"] = "logged_out"
+        accounts[index]["hasUnreadReply"] = false
+        for key in ["quotaDetail", "quotaText", "quotaPercent", "quotaObservation",
+                    "quota_detail", "quota_text", "quota_percent", "quota_observation"] {
+            accounts[index][key] = nil
+        }
+    }
+
+    mutating func recordIdentity(provider: String, id: String, event: [String: Any]) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        var row = accounts[index]
+        row["authState"] = "authenticated"
+        let identity = Self.text(event["identity"])
+        if row["autoAlias"] as? Bool == true, !identity.isEmpty, identity.utf8.count <= 80 {
+            row["alias"] = identity
+            row["autoAlias"] = false
+        }
+        if let avatar = event["avatarUrl"] as? String, avatar.hasPrefix("data:image/"), avatar.utf8.count < 80_000 {
+            row["avatarUrl"] = avatar
+        }
+        let quota = (row["quotaObservation"] ?? row["quota_observation"]) as? [String: Any]
+        if quota?["source"] as? String != "native" {
+            if let raw = event["quotaDetailJson"] as? String, raw.utf8.count <= 32 * 1024,
+               let detail = Self.quotaDetail(raw) {
+                row["quotaDetail"] = detail
+            }
+            let quotaText = Self.text(event["quotaText"])
+            let placeholder = ["额度充足", "正在同步额度…"]
+            let current = (row["quotaText"] ?? row["quota_text"]) as? String
+            if !quotaText.isEmpty, quotaText.utf8.count <= 60,
+               !placeholder.contains(quotaText) || current == nil || placeholder.contains(current ?? "") {
+                let quotaPercent = Self.quotaInteger(event["quotaPercent"]).flatMap { $0 <= 100 ? $0 : nil }
+                row["quotaText"] = quotaText
+                row["quotaPercent"] = quotaPercent as Any? ?? NSNull()
+            }
+        }
+        accounts[index] = row
+    }
+
+    private static func quotaInteger(_ input: Any?) -> UInt8? {
+        guard let number = input as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return UInt8(number.stringValue)
+    }
+
+    private static func quotaDetail(_ input: String) -> [String: Any]? {
+        guard let raw = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else { return nil }
+        var detail: [String: Any] = ["planLabel": "", "planValue": ""]
+        for key in ["planLabel", "planValue", "planSubtext", "extraLabel", "extraValue", "extraSubtext"] {
+            guard let value = raw[key] else { continue }
+            if let text = value as? String { detail[key] = text }
+            else if key == "planLabel" || key == "planValue" || !(value is NSNull) { return nil }
+        }
+        for key in ["planUsedPercent", "extraUsedPercent"] {
+            guard let value = raw[key], !(value is NSNull) else { continue }
+            guard let percent = quotaInteger(value) else { return nil }
+            detail[key] = percent
+        }
+        return detail
+    }
+
+    mutating func recordTaskReply(provider: String, id: String) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        accounts[index]["hasUnreadReply"] = true
+        accounts[index]["lastTaskReplyAtMs"] = Int64(Date.now.timeIntervalSince1970 * 1_000)
+    }
+
+    mutating func reserveAccount(provider: String) throws -> String {
+        try requireConsistentAccounts()
+        guard Self.provider(provider) == provider else { throw SessionError(message: "服务标识无效。") }
+        let reserved = pendingCleanup
+        let taken = Set(accounts.compactMap { $0["uuid"] as? String } + reserved.compactMap { $0["uuid"] })
+        var id = UUID().uuidString.lowercased()
+        while taken.contains(id) { id = UUID().uuidString.lowercased() }
+        document["pendingCleanup"] = reserved + [["providerId": provider, "uuid": id]]
+        return id
+    }
+
+    mutating func addProfile(provider: String, id: String, options: [String: Any], route: [String: Any]?) throws {
+        try requireConsistentAccounts()
+        guard Self.provider(provider) == provider, canClean(id),
+              pendingCleanup.contains(where: { $0["uuid"] == id && $0["providerId"] == provider }) else {
+            throw SessionError(message: "账号资料预留已失效。")
+        }
+        let alias = Self.text(options["alias"])
+        var row: [String: Any] = [
+            "uuid": id, "providerId": provider, "alias": alias.isEmpty ? "待登录账号" : alias,
+            "autoAlias": alias.isEmpty, "createdAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000),
+            "authState": "logged_out", "hasUnreadReply": false, "taskNotifications": false,
+            "fingerprintHistory": [Any](), "taskNoticeKeys": [String]()
+        ]
+        row["language"] = try Self.cleanLanguage(Self.text(options["language"]))
+        row["timezone"] = try Self.cleanTimezone(Self.text(options["timezone"]))
+        row["proxy"] = route
+        accounts.append(row)
+        finishRemoval(id: id)
     }
 
     mutating func edit(provider: String, id: String, alias: String, group: String?, timezone: String?, language: String?) throws {

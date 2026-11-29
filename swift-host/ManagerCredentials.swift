@@ -228,12 +228,10 @@ extension ManagerSessions {
     }
 
     private func transferCookies(_ command: String, request: [String: Any]) async throws -> [String: Any] {
-        guard let provider = request["providerId"] as? String else { throw SessionError(message: "服务标识无效。") }
-        var check = request
-        check.removeValue(forKey: "raw")
-        check["kind"] = "cookie_profile"
-        let account = try ManagerSnapshot.session(check, file: accountFile)
-        guard let uuid = account["uuid"] as? String else { throw SessionError(message: "账号 UUID 无效。") }
+        let file = try ManagerAccountFile.load(accountFile)
+        let account = try accountKey(request, in: file)
+        let provider = account.provider
+        let uuid = account.uuid
         let inspect = command == "inspect_account_cookies"
         let seconds = request["clipboardSeconds"] as? Int ?? 60
         guard [30, 60, 300].contains(seconds) else { throw SessionError(message: "不支持的剪贴板保留时间") }

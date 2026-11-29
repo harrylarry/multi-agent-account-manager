@@ -68,58 +68,79 @@ final class ManagerSessions {
     }
 
     func add(_ args: [String: Any]) async throws -> [String: Any] {
-        var request = args
-        request.removeValue(forKey: "reservedUuid")
-        request.removeValue(forKey: "cookieInput")
-        request["kind"] = "add"
-        if let raw = args["cookieInput"] as? String, !raw.isEmpty, let provider = args["providerId"] as? String {
-            let cookies = try parsedCookies(provider: provider, raw: raw)
-            request["kind"] = "reserve_add"
-            let reserve = try ManagerSnapshot.session(request, file: accountFile)
-            guard let uuid = reserve["uuid"] as? String, let id = UUID(uuidString: uuid) else {
-                throw SessionError(message: "账号资料预留失败。")
-            }
-            request["kind"] = "add"
-            request["reservedUuid"] = uuid
-            try beginProfileWork(uuid)
-            defer { endProfileWork(uuid) }
-            do {
+        guard let provider = args["providerId"] as? String else {
+            throw SessionError(message: "服务标识无效。")
+        }
+        let raw = args["cookieInput"] as? String ?? ""
+        let cookies = raw.isEmpty ? [] : try parsedCookies(provider: provider, raw: raw)
+        _ = try ManagerAccountFile.cleanTimezone(args["timezone"] as? String ?? "")
+        _ = try ManagerAccountFile.cleanLanguage(args["language"] as? String ?? "")
+        let entryID = try (args["proxyEntryId"] as? String).flatMap { entry -> String? in
+            if entry.isEmpty { return nil }
+            guard let uuid = UUID(uuidString: entry) else { throw SessionError(message: "代理标识无效。") }
+            return uuid.uuidString.lowercased()
+        }
+        let uuid = try ManagerSnapshot.editFile(accountFile) { file in
+            if let entryID { _ = try self.proxyForNewAccount(entryID, file: file) }
+            return try file.reserveAccount(provider: provider)
+        }
+        try beginProfileWork(uuid)
+        defer { endProfileWork(uuid) }
+        let reply: (spec: [String: Any], snapshot: [String: Any])
+        var savedSecret = false
+        let reference = "proxy-\(uuid)"
+        do {
+            if !cookies.isEmpty {
                 let written = try await cookieProfile(["uuid": uuid, "provider": provider, "cookies": cookies])
                 guard written["count"] as? Int == cookies.count else {
                     throw SessionError(message: "未能核对 Cookie 写入，账号未创建")
                 }
-                return try finishAdd(request, reservedUUID: uuid)
-            } catch {
-                // Once committed the account and its imported profile are recoverable by reopening.
-                if (try? ManagerSnapshot.session(["kind": "cookie_profile", "providerId": provider, "uuid": uuid],
-                                                 file: accountFile)) == nil {
-                    let store = DataStoreRegistry.store(for: id)
-                    await withCheckedContinuation { continuation in
-                        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
-                            continuation.resume()
-                        }
-                    }
-                    DataStoreRegistry.remove(uuid)
-                    _ = try ManagerSnapshot.session(["kind": "clear_add_reservation", "reservedUuid": uuid], file: accountFile)
-                }
-                throw error
             }
-        }
-        return try finishAdd(request)
-    }
-
-    private func finishAdd(_ request: [String: Any], reservedUUID: String? = nil) throws -> [String: Any] {
-        let reply = try ManagerSnapshot.session(request, file: accountFile)
-        guard let row = reply["spec"] as? [String: Any], let snapshot = reply["snapshot"] as? [String: Any] else {
-            throw SessionError(message: "账号资料保存结果无效。")
-        }
-        if let reservedUUID { endProfileWork(reservedUUID) }
-        do { try show(row) }
-        catch {
-            onUpdate(snapshot, session, committed, error.localizedDescription)
+            try Task.checkCancellation()
+            reply = try ManagerSnapshot.editFile(accountFile) { file in
+                var route: [String: Any]?
+                if let entryID {
+                    let proxy = try self.proxyForNewAccount(entryID, file: file)
+                    var binding: [String: Any] = ["uri": proxy.address, "enabled": true, "poolEntryId": entryID]
+                    if let name = proxy.username, let password = proxy.password {
+                        guard try ManagerKeychain.get(reference) == nil else {
+                            throw SessionError(message: "代理凭据标识已占用")
+                        }
+                        try ManagerKeychain.set(reference, password)
+                        savedSecret = true
+                        binding["username"] = name
+                        binding["credentialRef"] = reference
+                    }
+                    route = binding
+                }
+                try file.addProfile(provider: provider, id: uuid, options: args, route: route)
+                return (try file.openSession(provider: provider, id: uuid), file.snapshot())
+            }
+        } catch {
+            // The persisted reservation lets startup retry cleanup after interruption.
+            endProfileWork(uuid)
+            if savedSecret { try? ManagerKeychain.delete(reference) }
+            try? await resumePendingCleanup()
             throw error
         }
-        return snapshot
+        endProfileWork(uuid)
+        do { try show(reply.spec) }
+        catch {
+            onUpdate(reply.snapshot, session, committed, error.localizedDescription)
+            throw error
+        }
+        return reply.snapshot
+    }
+
+    private func proxyForNewAccount(_ id: String, file: ManagerAccountFile) throws -> ManagerProxyEndpoint {
+        guard !file.accounts.contains(where: { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String == id }) else {
+            throw SessionError(message: "该池条目已绑定另一个账号，请选择其他代理")
+        }
+        let proxy = try ManagerProxyPool.load().selected(id, restored: file.storedProxyPool)
+        guard (proxy.username != nil) == (proxy.password != nil) else {
+            throw SessionError(message: "该代理池条目缺少凭据")
+        }
+        return proxy
     }
 
     func requireIdleProfile(_ uuid: String) throws {
@@ -391,8 +412,8 @@ final class ManagerSessions {
             guard let context = request["context"] as? String, initial["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
             }
-            let budget = ["unreadCount": 20.0, "harkArtifacts": 30.0, "harkRecovery": 44.0, "observeTasks": 32.0][kind] ??
-                (provider == "muse" ? 35 : 25)
+            let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30, "harkRecovery": 44, "observeTasks": 32]
+            let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
             let result: [String: Any]
@@ -627,8 +648,12 @@ final class ManagerSessions {
         if enabled && !usesTaskFixture {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
-        let payload = try ManagerSnapshot.session(["kind": "setTaskNotifications", "providerId": provider,
-            "uuid": uuid, "enabled": enabled], file: accountFile)
+        let payload = try ManagerSnapshot.editFile(accountFile) { file in
+            try file.requireConsistentAccounts()
+            let index = try file.index(provider: provider, id: uuid)
+            file.accounts[index]["taskNotifications"] = enabled
+            return file.snapshot()
+        }
         if !enabled, let running = taskObservations[uuid.lowercased()], running.automatic {
             running.task.cancel()
         }
@@ -811,17 +836,27 @@ final class ManagerSessions {
         let sequence = nextSequence
         var request = try queryRequest(kind: "openThread", provider: provider, uuid: uuid)
         request["threadId"] = id
+        let destination: String
         if provider == "hark" {
+            guard HarkAccountReader.validID(id) else { throw SessionError(message: "会话标识无效。") }
             request["kind"] = "verifyHarkThread"
             let result = try await query(request, provider: provider, uuid: uuid)
             guard let main = result["main"] as? Bool else { throw SessionError(message: "Hark 会话归属未核验。") }
-            request["kind"] = "openThread"
-            request["main"] = main
+            destination = main ? "https://hark.com/chat" : "https://hark.com/project/\(id)"
+        } else {
+            guard let thread = UUID(uuidString: id) else { throw SessionError(message: "会话标识无效。") }
+            destination = "https://muse.ai/thread/\(thread.uuidString.lowercased())"
         }
         guard nextSequence == sequence, session == nil, UIApplication.shared.applicationState == .active else {
             throw SessionError(message: "页面已切换，请重新选择会话。")
         }
-        try show(ManagerSnapshot.session(request, file: accountFile))
+        let current = try queryRequest(kind: "openThread", provider: provider, uuid: uuid)
+        guard current["context"] as? String == request["context"] as? String else {
+            throw SessionError(message: "账号设置有变化，会话读取已停止。")
+        }
+        var spec = try ManagerAccountFile.load(accountFile).openSession(provider: provider, id: uuid)
+        spec["entryUrl"] = destination
+        try show(spec)
     }
 
     private var canCatchUp: Bool {
@@ -915,7 +950,10 @@ final class ManagerSessions {
             guard let provider = event["providerId"] as? String, let id = event["uuid"] as? String,
                   session?.providerId != provider || session?.uuid != id else { return }
             do {
-                let payload = try ManagerSnapshot.session(["kind": kind, "providerId": provider, "uuid": id], file: accountFile)
+                let payload = try ManagerSnapshot.editFile(accountFile) { file in
+                    try file.recordTaskReply(provider: provider, id: id)
+                    return file.snapshot()
+                }
                 updateUnreadBadge(from: payload)
                 onUpdate(payload, session, committed, nil)
             } catch {
@@ -959,10 +997,18 @@ final class ManagerSessions {
             return
         }
         guard event["providerId"] as? String == spec.providerId, event["uuid"] as? String == spec.uuid else { return }
-        var request = event
-        request["kind"] = kind == "pageCommitVisible" ? "commit" : kind
         do {
-            let payload = try ManagerSnapshot.session(request, file: accountFile)
+            let payload = try ManagerSnapshot.editFile(accountFile) { file in
+                switch kind {
+                case "pageCommitVisible":
+                    try file.commitSession(provider: spec.providerId, id: spec.uuid, address: event["url"] as? String)
+                case "identityDetected":
+                    try file.recordIdentity(provider: spec.providerId, id: spec.uuid, event: event)
+                default:
+                    try file.recordLogout(provider: spec.providerId, id: spec.uuid)
+                }
+                return file.snapshot()
+            }
             if kind == "pageCommitVisible" { committed = true }
             if committed, let rows = payload["accounts"] as? [[String: Any]],
                let row = rows.first(where: { $0["uuid"] as? String == spec.uuid && $0["providerId"] as? String == spec.providerId }) {

@@ -36,12 +36,18 @@ struct ManagerSnapshot {
         try Self(payload: ManagerAccountFile.load(file).snapshot())
     }
 
-    static func editFile(_ url: URL, _ mutation: (inout ManagerAccountFile) throws -> Void) throws {
+    @discardableResult
+    static func editFile<T>(_ url: URL, _ mutation: (inout ManagerAccountFile) throws -> T) throws -> T {
         try withoutActuallyEscaping(mutation) { mutation in
+            var value: T?
             let transaction = FileTransaction {
                 var file = try ManagerAccountFile.load(url)
-                try mutation(&file)
-                try file.save(url)
+                let previousDocument = NSDictionary(dictionary: file.document)
+                let previousAccounts = NSArray(array: file.accounts)
+                value = try mutation(&file)
+                if !previousDocument.isEqual(to: file.document) || !previousAccounts.isEqual(to: file.accounts) {
+                    try file.save(url)
+                }
             }
             let context = Unmanaged.passUnretained(transaction).toOpaque()
             guard diehao_with_account_write_lock(context, { context in
@@ -50,6 +56,8 @@ struct ManagerSnapshot {
                 transaction.result = Result { try transaction.update() }
             }) else { throw SessionError(message: "账号资料写入不可用。") }
             try transaction.result?.get()
+            guard let value else { throw SessionError(message: "账号资料写入没有返回结果。") }
+            return value
         }
     }
 

@@ -63,10 +63,12 @@ final class NativeManager: ObservableObject {
     let sessions: ManagerSessions
     var updateNavigation: (() -> Void)?
     private var searchReturn: Page = .accounts
-    private var lists: [String: [Thread]] = [:]
+    private let cache: ManagerSessionCache
+    private var sessionReads: [String: UUID] = [:]
 
     init(sessions: ManagerSessions) {
         self.sessions = sessions
+        cache = ManagerSessionCache(nextTo: sessions.accountFile)
     }
 
     func apply(_ payload: [String: Any], selectProvider: Bool = false) {
@@ -78,6 +80,10 @@ final class NativeManager: ObservableObject {
             return Conflict(id: id, providers: providers)
         }
         if let message = payload["notice"] as? String { notice = message }
+        let eligible = eligibleKeys
+        cache.removeUnavailable(eligible: eligible)
+        sessionReads = sessionReads.filter { eligible.contains($0.key) }
+        loadThreads()
         updateNavigation?()
     }
 
@@ -160,20 +166,35 @@ final class NativeManager: ObservableObject {
 
     func refreshThreads() async {
         let requestedProvider = provider
-        let targets = visibleAccounts.filter(\.authenticated)
-        for account in targets {
+        for account in visibleAccounts where account.authenticated && sessionReads[account.key] == nil {
+            let read = UUID()
+            sessionReads[account.key] = read
             do {
                 let rows = try await sessions.list(provider: account.provider, uuid: account.id)
-                lists[account.key] = rows.compactMap { row in
-                    guard let id = row["id"] as? String, let title = row["title"] as? String else { return nil }
-                    return Thread(account: account, threadID: id, title: title)
+                if sessionReads[account.key] == read, eligibleKeys.contains(account.key) {
+                    cache.replace(key: account.key, items: rows)
+                    loadThreads()
                 }
             } catch {
                 if provider == requestedProvider { notice = error.localizedDescription }
             }
+            if sessionReads[account.key] == read { sessionReads[account.key] = nil }
         }
-        if provider == requestedProvider {
-            threads = targets.flatMap { lists[$0.key] ?? [] }
+    }
+
+    private var eligibleKeys: Set<String> { Set(accounts.filter(\.authenticated).map(\.key)) }
+
+    func migrateSessionsCache() async {
+        await cache.migrateLegacy { self.eligibleKeys }
+        loadThreads()
+    }
+
+    private func loadThreads() {
+        threads = visibleAccounts.filter(\.authenticated).flatMap { account in
+            cache.entries(key: account.key).compactMap { row in
+                guard let id = row["id"] as? String, let title = row["title"] as? String else { return nil }
+                return Thread(account: account, threadID: id, title: title)
+            }
         }
     }
 

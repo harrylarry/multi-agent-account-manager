@@ -22,6 +22,7 @@ targets:
       - NativeBackupView.swift
       - NativeApprovalView.swift
       - ManagerSessions.swift
+      - ManagerSessionCache.swift
       - HarkAccountReader.swift
       - HarkReplyTracker.swift
       - MuseWire.swift

@@ -142,6 +142,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         glass.apply(ManagerGlassLayout(page: .accounts, provider: manager.provider, composeEnabled: false,
             backEnabled: true, query: ""), events: { [weak manager] in manager?.handleNavigation($0) })
         manager.apply(snapshot.payload, selectProvider: true)
+        Task { await manager.migrateSessionsCache() }
         sessions.updateUnreadBadge(from: snapshot.payload)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelForegroundHistory),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
