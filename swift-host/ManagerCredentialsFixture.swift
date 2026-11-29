@@ -50,6 +50,12 @@ enum ManagerCredentialsFixture {
             return "代理与双域 Cookie 重启复验通过"
         }
 
+        let authenticated = muse.merging([
+            "uri": "socks5://127.0.0.1:1", "enabled": true,
+            "username": "fixture-proxy", "password": "fixture-test-value",
+        ]) { _, new in new }
+        let saved = try await command("muse_native_set_account_proxy", authenticated)
+        try verify(saved["credentialAvailable"] as? Bool == true && saved["password"] == nil, "Keychain 与脱敏回执")
         let expiry = Int(Date().addingTimeInterval(86_400).timeIntervalSince1970)
         let fixtureUUID = muse["uuid"] as? String ?? ""
         let raw = """
@@ -79,11 +85,11 @@ enum ManagerCredentialsFixture {
         let pool = try await command("manage_proxy_pool", ["action": "import", "input": endpoint])
         guard let entry = (pool["entries"] as? [[String: Any]])?.first(where: { $0["endpoint"] as? String == endpoint }),
               let entryId = entry["id"] as? String else { throw SessionError(message: "代理池导入未找到条目") }
-        let bound = try await command("apply_proxy_pool_entry", muse.merging(["entryId": entryId]) { _, new in new })
+        let bound = try await command("apply_proxy_pool_entry", other.merging(["entryId": entryId]) { _, new in new })
         try verify(bound["poolEntryId"] as? String == entryId, "代理池绑定")
-        try await reject("apply_proxy_pool_entry", other.merging(["entryId": entryId]) { _, new in new }, "已绑定")
+        try await reject("apply_proxy_pool_entry", muse.merging(["entryId": entryId]) { _, new in new }, "已绑定")
         _ = try await command("manage_proxy_pool", ["action": "remove", "entryId": entryId])
-        let retained = try await command("muse_native_get_account_proxy", muse)
+        let retained = try await command("muse_native_get_account_proxy", other)
         try verify(retained["poolEntryId"] as? String == entryId, "删除池条目后账号保留出口")
 
         guard let rawUUID = muse["uuid"] as? String, let identifier = UUID(uuidString: rawUUID),
@@ -93,22 +99,16 @@ enum ManagerCredentialsFixture {
         let store = DataStoreRegistry.store(for: identifier)
         let otherStore = DataStoreRegistry.store(for: otherIdentifier)
         for scheme in ["http", "https", "socks5"] {
-            let target = muse.merging(["uri": "\(scheme)://127.0.0.1:1", "enabled": true]) { _, new in new }
+            let target = other.merging(["uri": "\(scheme)://127.0.0.1:1", "enabled": true]) { _, new in new }
             let result = try await command("muse_native_set_account_proxy", target)
             try verify(result["scheme"] as? String == scheme && (result["webview"] as? [String: Any])?["applied"] as? Bool == true,
                        "WebKit 代理安装 · " + scheme)
             // Use the same resolver used when creating a session or background page.
-            try verify(AccountProxyResolver.apply(uuid: rawUUID, to: store) == nil &&
-                       store.proxyConfigurations.count == 1 && store.proxyConfigurations.first?.allowFailover == false &&
-                       otherStore.proxyConfigurations.isEmpty, "WebKit 代理禁止回退及账号隔离 · " + scheme)
-            try await reject("measure_account_proxy", muse, "代理 HTTPS")
+            try verify(AccountProxyResolver.apply(uuid: otherUUID, to: otherStore) == nil &&
+                       otherStore.proxyConfigurations.count == 1 && otherStore.proxyConfigurations.first?.allowFailover == false &&
+                       store.proxyConfigurations.count == 1 && store.proxyConfigurations.first?.allowFailover == false, "WebKit 代理禁止回退及账号隔离 · " + scheme)
+            try await reject("measure_account_proxy", other, "代理 HTTPS")
         }
-        let authenticated = muse.merging([
-            "uri": "socks5://127.0.0.1:1", "enabled": true,
-            "username": "fixture-proxy", "password": "fixture-test-value",
-        ]) { _, new in new }
-        let saved = try await command("muse_native_set_account_proxy", authenticated)
-        try verify(saved["credentialAvailable"] as? Bool == true && saved["password"] == nil, "Keychain 与脱敏回执")
         let persisted = try String(contentsOf: sessions.accountFile, encoding: .utf8)
         try verify(!persisted.contains("fixture-test-value"), "账号资料含明文口令")
         return "代理与双域 Cookie 验证通过"

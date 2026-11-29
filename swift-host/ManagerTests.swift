@@ -22,7 +22,7 @@ final class ManagerTests: XCTestCase {
 
         open("Muse A", in: app)
         assertFixtureState("当前账号未登录", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
 
@@ -33,7 +33,7 @@ final class ManagerTests: XCTestCase {
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
         assertFixtureState("当前账号未登录", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
 
@@ -65,7 +65,7 @@ final class ManagerTests: XCTestCase {
         app.launch()
         open("Muse A", in: app)
         assertFixtureState("当前账号未登录", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         app.buttons["会话"].firstMatch.tap()
@@ -77,7 +77,7 @@ final class ManagerTests: XCTestCase {
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
         assertFixtureState("当前账号未登录", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         app.buttons["会话"].firstMatch.tap()
@@ -146,7 +146,7 @@ final class ManagerTests: XCTestCase {
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
         assertFixtureState("当前账号未登录", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let row = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Hark A")).firstMatch
@@ -178,7 +178,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
 
         open("Muse A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         compose("Fixture Muse", account: "Muse A", in: app).doubleTap()
@@ -188,7 +188,7 @@ final class ManagerTests: XCTestCase {
 
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let send = compose("Fixture Hark", account: "Hark A", in: app)
@@ -213,7 +213,7 @@ final class ManagerTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
         open("Muse A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let web = app.webViews.firstMatch
@@ -251,7 +251,7 @@ final class ManagerTests: XCTestCase {
 
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let row = web.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Hark A")).firstMatch
@@ -275,7 +275,7 @@ final class ManagerTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
         open("Muse A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let web = app.webViews.firstMatch
@@ -301,7 +301,7 @@ final class ManagerTests: XCTestCase {
 
         select("Hark", whileShowing: "Muse", in: app)
         open("Hark A", in: app)
-        app.buttons["session.fixture.login"].tap()
+        signIn(in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         web.buttons["Hark A详情"].tap()
@@ -351,6 +351,14 @@ final class ManagerTests: XCTestCase {
         picker.tap()
         app.buttons[provider].firstMatch.tap()
         XCTAssertTrue(app.buttons["当前服务，\(provider)"].waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    private func signIn(in app: XCUIApplication) {
+        let button = app.buttons["session.fixture.login"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, app.debugDescription)
+        button.tap()
     }
 
     @MainActor

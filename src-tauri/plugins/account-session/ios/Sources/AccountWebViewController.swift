@@ -468,6 +468,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     let signIn = UIButton(type: .system)
     signIn.setTitle("模拟网页登录", for: .normal)
     signIn.accessibilityIdentifier = "session.fixture.login"
+    signIn.isEnabled = false
     let controls = UIStackView(arrangedSubviews: [label, signIn])
     if ProcessInfo.processInfo.environment["DIEHAO_SEND_FIXTURE"] == "1" {
       let destination = UILabel()
@@ -484,31 +485,41 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       controls.centerYAnchor.constraint(equalTo: mainWebContainer.centerYAnchor),
     ])
     fixtureControls = controls
-    let refresh = { [weak self] in
-      store.getAllCookies { cookies in
-        DispatchQueue.main.async {
-          guard let self, self.ownsMainView(webView, spec: spec) else { return }
-          let marker = cookies.first {
-            $0.name == "diehao_fixture_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
-          }
-          label.text = marker?.value == spec.uuid ? "已保留本账号登录态" :
-            (marker == nil ? "当前账号未登录" : "检测到其他账号登录态")
-          if marker?.value == spec.uuid {
-            AccountSessionCoordinator.shared.emitIdentityDetected(
-              spec: spec, identity: "", avatarUrl: nil, quotaText: nil, quotaPercent: nil, quotaDetailJson: nil)
-          }
-        }
+    let refresh = { [weak self, weak signIn] (cookies: [HTTPCookie]) in
+      guard let self, self.ownsMainView(webView, spec: spec) else { return }
+      let marker = cookies.first {
+        $0.name == "diehao_fixture_session" && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")) == host
       }
+      label.text = marker?.value == spec.uuid ? "已保留本账号登录态" :
+        (marker == nil ? "当前账号未登录" : "检测到其他账号登录态")
+      if marker?.value == spec.uuid {
+        AccountSessionCoordinator.shared.emitIdentityDetected(
+          spec: spec, identity: "", avatarUrl: nil, quotaText: nil, quotaPercent: nil, quotaDetailJson: nil)
+      }
+      signIn?.isEnabled = true
     }
-    signIn.addAction(UIAction { _ in
+    signIn.addAction(UIAction { [weak signIn] _ in
       guard let cookie = HTTPCookie(properties: [
         .name: "diehao_fixture_session", .value: spec.uuid, .domain: host, .path: "/",
         .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 3600),
       ]) else { return }
-      store.setCookie(cookie, completionHandler: refresh)
+      signIn?.isEnabled = false
+      Task { @MainActor in
+        await AccountCookieTransfer.write([cookie], in: store)
+        refresh(await AccountCookieTransfer.allCookies(in: store))
+      }
     }, for: .touchUpInside)
-    AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
-    refresh()
+    Task { @MainActor [weak self] in
+      do {
+        let page = AccountCookiePage()
+        try await page.load(in: webView)
+        guard let self, self.ownsMainView(webView, spec: spec) else { return }
+        AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+        refresh(await AccountCookieTransfer.allCookies(in: store))
+      } catch {
+        label.text = "测试账号存储未就绪"
+      }
+    }
   }
   #endif
 

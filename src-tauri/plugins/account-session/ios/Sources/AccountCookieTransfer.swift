@@ -28,6 +28,55 @@ private struct SessionErrorForCookies: LocalizedError {
   var errorDescription: String? { message }
 }
 
+/// Open a local document in the account's persistent store before headless
+/// cookie access. Merely allocating a WKWebView does not open a document.
+@MainActor
+final class AccountCookiePage: NSObject, WKNavigationDelegate {
+  private var ready: CheckedContinuation<Void, Error>?
+
+  func load(in view: WKWebView) async throws {
+    let previousDelegate = view.navigationDelegate
+    view.navigationDelegate = self
+    let timeout = Task { @MainActor in
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      finish(success: false)
+    }
+    defer {
+      timeout.cancel()
+      view.navigationDelegate = previousDelegate
+    }
+    try await withCheckedThrowingContinuation { continuation in
+      ready = continuation
+      if view.loadHTMLString("<!doctype html><title></title>", baseURL: nil) == nil {
+        finish(success: false)
+      }
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    finish(success: true)
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    finish(success: false)
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    finish(success: false)
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    finish(success: false)
+  }
+
+  private func finish(success: Bool) {
+    guard let continuation = ready else { return }
+    ready = nil
+    if success { continuation.resume() }
+    else { continuation.resume(throwing: SessionErrorForCookies(message: "无法打开账号 Cookie 存储，请稍后重试")) }
+  }
+}
+
 @MainActor
 enum AccountCookieTransfer {
   static func run(_ args: TransferProfileCookiesArgs) async throws -> [String: Any] {
@@ -61,20 +110,12 @@ enum AccountCookieTransfer {
       let host = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
       return [cookie.name, host, cookie.path].joined(separator: "\u{0}")
     }
-    let dataStore = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
-      ?? DataStoreRegistry.store(for: identifier)
-    defer { withExtendedLifetime(dataStore) {} }
+    let parked = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
+    let dataStore = parked ?? DataStoreRegistry.store(for: identifier)
+    guard dataStore.isPersistent, dataStore.identifier == identifier else {
+      throw SessionErrorForCookies(message: "无法确认账号 Cookie 存储归属")
+    }
     let store = dataStore.httpCookieStore
-    func allCookies() async -> [HTTPCookie] {
-      await withCheckedContinuation { continuation in
-        store.getAllCookies { cookies in continuation.resume(returning: cookies) }
-      }
-    }
-    func write(_ cookie: HTTPCookie) async {
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        store.setCookie(cookie) { continuation.resume() }
-      }
-    }
     func remove(_ cookie: HTTPCookie) async {
       await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
         store.delete(cookie) { continuation.resume() }
@@ -129,15 +170,11 @@ enum AccountCookieTransfer {
       }
       RecentAccountPages.discardProfile(args.uuid)
       TaskWatcher.shared.forget(uuid: args.uuid)
-      // Associate the persistent store with a page while WebKit commits the
-      // session's cookies. The temporary page never navigates.
-      let configuration = WKWebViewConfiguration()
-      configuration.websiteDataStore = dataStore
-      let cookiePage = WKWebView(frame: .zero, configuration: configuration)
-      defer { withExtendedLifetime(cookiePage) {} }
-      let previous = await allCookies().filter { keys.contains(key($0)) }
-      for cookie in imported { await write(cookie) }
-      let actual = await allCookies().filter { keys.contains(key($0)) }
+      let page = try await openLocalPage(in: dataStore)
+      defer { withExtendedLifetime(page) {} }
+      let previous = await allCookies(in: store).filter { keys.contains(key($0)) }
+      await write(imported, in: store)
+      let actual = await allCookies(in: store).filter { keys.contains(key($0)) }
       if imported.allSatisfy({ expected in
         actual.contains { matches($0, expected) }
       }) {
@@ -145,8 +182,8 @@ enum AccountCookieTransfer {
         return ["count": imported.count]
       } else {
         for cookie in actual { await remove(cookie) }
-        for cookie in previous { await write(cookie) }
-        let restored = await allCookies().filter { keys.contains(key($0)) }
+        if !previous.isEmpty { await write(previous, in: store) }
+        let restored = await allCookies(in: store).filter { keys.contains(key($0)) }
         let rollbackOK = restored.count == previous.count && previous.allSatisfy { expected in
           restored.contains { matches($0, expected) }
         }
@@ -154,7 +191,9 @@ enum AccountCookieTransfer {
       }
     }
 
-    let cookies = await allCookies().filter {
+    let page = if parked == nil { try await openLocalPage(in: dataStore) } else { nil as WKWebView? }
+    defer { withExtendedLifetime(page) {} }
+    let cookies = await allCookies(in: store).filter {
       allowed($0.domain) && ($0.expiresDate.map { $0 > Date() } ?? true)
     }
     if args.inspect == true {
@@ -183,5 +222,35 @@ enum AccountCookieTransfer {
     }
     // The trusted Rust bridge validates the document against the import parser.
     return ["count": cookies.count, "cookieExportJson": text]
+  }
+
+  static func allCookies(in store: WKHTTPCookieStore) async -> [HTTPCookie] {
+    await withCheckedContinuation { continuation in
+      store.getAllCookies { continuation.resume(returning: $0) }
+    }
+  }
+
+  static func write(_ cookies: [HTTPCookie], in store: WKHTTPCookieStore) async {
+    if #available(iOS 26.0, *) {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        store.setCookies(cookies, completionHandler: { continuation.resume() })
+      }
+    } else {
+      for cookie in cookies {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+          store.setCookie(cookie, completionHandler: { continuation.resume() })
+        }
+      }
+    }
+  }
+
+  private static func openLocalPage(in store: WKWebsiteDataStore) async throws -> WKWebView {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = store
+    configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+    let page = WKWebView(frame: .zero, configuration: configuration)
+    let navigation = AccountCookiePage()
+    try await navigation.load(in: page)
+    return page
   }
 }
