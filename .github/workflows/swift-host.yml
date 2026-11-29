@@ -1,6 +1,9 @@
 name: Swift manager and original comparison
 
 on:
+  push:
+    branches:
+      - 'fix/swift-host-account-refresh'
   pull_request:
     paths:
       - 'src/**'
@@ -24,8 +27,10 @@ concurrency:
 
 jobs:
   original-tauri-ipa:
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/ios.yml
   original-rust:
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -67,6 +72,7 @@ jobs:
             -only-testing:DiehaoManagerCoreTests \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
@@ -91,6 +97,7 @@ jobs:
             swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
           "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - name: Build unsigned Swift preview IPA
+        if: github.event_name == 'pull_request'
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
@@ -110,6 +117,7 @@ jobs:
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
         with:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
@@ -133,7 +141,7 @@ jobs:
           cd "$RUNNER_TEMP/SwiftUpgradeIPA"
           ditto -c -k --keepParent Payload ../diehao-swift-upgrade-unsigned.ipa
           cd "$RUNNER_TEMP"
-          shasum -a 256 diehao-swift-upgrade-unsigned.ipa > diehao-swift-upgrade-unsigned.ipa.sha256
+          shasum -a 256 diehao-swift-upgrade-unsigned.ipa | tee diehao-swift-upgrade-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
         with:
           name: diehao-swift-upgrade-unsigned
@@ -147,6 +155,7 @@ jobs:
           if-no-files-found: ignore
 
   original-manager-regression:
+    if: github.event_name == 'pull_request'
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -188,6 +197,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerTests \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
