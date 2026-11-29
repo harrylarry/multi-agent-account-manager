@@ -553,7 +553,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
         loadingIndicator.stopAnimating()
         return
       }
-      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      let store = DataStoreRegistry.store(for: identifier)
       config.websiteDataStore = store
       DataStoreRegistry.markCreated(spec.uuid)
       // #11/#16：每账号独立代理。应用失败（不支持 / 缺口令 / 配置损坏）一律

@@ -87,7 +87,7 @@ final class ManagerSessions {
                 // Once committed the account and its imported profile are recoverable by reopening.
                 if (try? ManagerSnapshot.session(["kind": "cookie_profile", "providerId": provider, "uuid": uuid],
                                                  file: accountFile)) == nil {
-                    let store = WKWebsiteDataStore(forIdentifier: id)
+                    let store = DataStoreRegistry.store(for: id)
                     await withCheckedContinuation { continuation in
                         store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
                             continuation.resume()
@@ -728,7 +728,7 @@ final class ManagerSessions {
         if coordinator.accountProxyConfig(uuid: account.uuid) != expected {
             _ = coordinator.setAccountProxy(uuid: account.uuid, config: account.proxy)
         }
-        let store = WKWebsiteDataStore(forIdentifier: identifier)
+        let store = DataStoreRegistry.store(for: identifier)
         if let reason = AccountProxyResolver.apply(uuid: account.uuid, to: store) {
             _ = coordinator.quarantine(uuid: account.uuid, reason: reason)
             throw SessionError(message: reason)

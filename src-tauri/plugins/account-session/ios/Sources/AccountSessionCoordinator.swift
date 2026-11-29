@@ -55,6 +55,20 @@ struct IosAccountSessionSpec {
 enum DataStoreRegistry {
   private static let defaultsKey = "maam.knownDataStoreIds"
 
+  private static let stores = NSCache<NSUUID, WKWebsiteDataStore>()
+  private static let storeLock = NSLock()
+
+  @available(iOS 17.0, *)
+  static func store(for identifier: UUID) -> WKWebsiteDataStore {
+    storeLock.withLock {
+      let key = identifier as NSUUID
+      if let existing = stores.object(forKey: key) { return existing }
+      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      stores.setObject(store, forKey: key)
+      return store
+    }
+  }
+
   static func contains(_ uuid: String) -> Bool {
     allIds().contains(uuid)
   }
@@ -67,6 +81,9 @@ enum DataStoreRegistry {
   }
 
   static func remove(_ uuid: String) {
+    if let identifier = UUID(uuidString: uuid) {
+      storeLock.withLock { stores.removeObject(forKey: identifier as NSUUID) }
+    }
     var ids = Set(allIds())
     guard ids.contains(uuid) else { return }
     ids.remove(uuid)
@@ -90,7 +107,7 @@ final class AccountSessionCoordinator {
       return
     }
     let store = RecentAccountPages.dataStore(providerId: provider, uuid: uuid)
-      ?? WKWebsiteDataStore(forIdentifier: identifier)
+      ?? DataStoreRegistry.store(for: identifier)
     store.httpCookieStore.getAllCookies { [store] cookies in
       defer { withExtendedLifetime(store) {} }
       let mine = cookies.filter { cookie in
@@ -251,7 +268,7 @@ final class AccountSessionCoordinator {
     // （plugin.setAccountProxy）在同一个 store 上应用新配置。
     if config?.enabled != true {
       if #available(iOS 17.0, *), let identifier = UUID(uuidString: uuid) {
-        AccountProxyApplier.clear(store: WKWebsiteDataStore(forIdentifier: identifier))
+        AccountProxyApplier.clear(store: DataStoreRegistry.store(for: identifier))
       }
     }
 

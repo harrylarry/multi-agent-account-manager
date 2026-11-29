@@ -37,7 +37,7 @@ enum ManagerCredentialsFixture {
         if mode == "read" {
             let saved = try await count(muse)
             let untouched = try await count(other)
-            try verify(saved == 2 && untouched == 0, "重启后 Cookie 隔离")
+            try verify(saved == 2 && untouched == 0, "重启后 Cookie 隔离（\(saved)/\(untouched)）")
             let setting = try await command("muse_native_get_account_proxy", muse)
             try verify(setting["credentialAvailable"] as? Bool == true, "重启后 Keychain 凭据")
             try await reject("measure_account_proxy", muse, "代理 HTTPS")
@@ -58,7 +58,7 @@ enum ManagerCredentialsFixture {
         let countMuse = try await count(muse)
         let countOther = try await count(other)
         let countHark = try await count(hark)
-        try verify(countMuse == 2 && countOther == 0 && countHark == 0, "Cookie 账号隔离")
+        try verify(countMuse == 2 && countOther == 0 && countHark == 0, "Cookie 账号隔离（\(countMuse)/\(countOther)/\(countHark)）")
         let exported = try await command("transfer_account_cookies", muse.merging(["clipboardSeconds": 30]) { _, new in new })
         try verify(exported["count"] as? Int == 2 && exported.count == 2, "导出只回传计数")
         guard let clipboard = UIPasteboard.general.string else { throw SessionError(message: "导出剪贴板为空") }
@@ -84,8 +84,8 @@ enum ManagerCredentialsFixture {
               let otherUUID = other["uuid"] as? String, let otherIdentifier = UUID(uuidString: otherUUID) else {
             throw SessionError(message: "模拟账号 UUID 缺失")
         }
-        let store = WKWebsiteDataStore(forIdentifier: identifier)
-        let otherStore = WKWebsiteDataStore(forIdentifier: otherIdentifier)
+        let store = DataStoreRegistry.store(for: identifier)
+        let otherStore = DataStoreRegistry.store(for: otherIdentifier)
         for scheme in ["http", "https", "socks5"] {
             let target = muse.merging(["uri": "\(scheme)://127.0.0.1:1", "enabled": true]) { _, new in new }
             let result = try await command("muse_native_set_account_proxy", target)

@@ -78,7 +78,7 @@ extension ManagerSessions {
             try JSONDecoder().decode(AccountProxyConfig.self, from: JSONSerialization.data(withJSONObject: row))
         }
         _ = coordinator.setAccountProxy(uuid: uuid, config: config)
-        let store = WKWebsiteDataStore(forIdentifier: identifier)
+        let store = DataStoreRegistry.store(for: identifier)
         let failure = AccountProxyResolver.apply(uuid: uuid, to: store)
         if let failure { _ = coordinator.quarantine(uuid: uuid, reason: failure) }
         let response: [String: Any] = [

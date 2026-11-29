@@ -62,7 +62,7 @@ enum AccountCookieTransfer {
       return [cookie.name, host, cookie.path].joined(separator: "\u{0}")
     }
     let dataStore = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
-      ?? WKWebsiteDataStore(forIdentifier: identifier)
+      ?? DataStoreRegistry.store(for: identifier)
     defer { withExtendedLifetime(dataStore) {} }
     let store = dataStore.httpCookieStore
     func allCookies() async -> [HTTPCookie] {

@@ -341,7 +341,7 @@ class AccountSessionPlugin: Plugin {
         invoke.reject("无效的会话标识")
         return
       }
-      let store = WKWebsiteDataStore(forIdentifier: identifier)
+      let store = DataStoreRegistry.store(for: identifier)
       store.removeData(
         ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
         modifiedSince: Date.distantPast
@@ -627,7 +627,7 @@ class AccountSessionPlugin: Plugin {
       }
       // 先用临时 store 试装一次，确认这份配置在本机能真正生效
       //（iOS 17+ 才有 proxyConfigurations）。不 markCreated——它只用于验证。
-      let probeStore = WKWebsiteDataStore(forIdentifier: identifier)
+      let probeStore = DataStoreRegistry.store(for: identifier)
       let result = AccountProxyApplier.apply(cfg: cfg, uuid: args.uuid, to: probeStore)
       let applied = result.isApplied
 

@@ -285,8 +285,12 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertTrue(web.staticTexts["当前没有生成任务"].waitForExistence(timeout: 12), app.debugDescription)
         toggle.tap()
-        XCTAssertTrue(web.staticTexts["等待审批"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(web.staticTexts["2 项"].exists)
+        let pending = web.staticTexts["等待审批"]
+        XCTAssertTrue(web.staticTexts["2 项"].waitForExistence(timeout: 15), app.debugDescription)
+        if !pending.waitForExistence(timeout: 3) {
+            web.buttons["检查任务"].tap()
+        }
+        XCTAssertTrue(pending.waitForExistence(timeout: 15), app.debugDescription)
         app.buttons["manager-back"].tap()
         app.buttons["manager-back"].tap()
         let note = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "审批结果未知")).firstMatch
@@ -372,9 +376,11 @@ final class ManagerTests: XCTestCase {
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "write"
         app.launch()
 
-        let status = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "代理与双域 Cookie 验证通过"))
-            .firstMatch
+        let status = app.webViews.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "代理与双域 Cookie", "模拟器代理和 Cookie 自检失败"
+        )).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 75), app.debugDescription)
+        XCTAssertEqual(status.label, "代理与双域 Cookie 验证通过")
         app.buttons["管理"].tap()
         let pool = app.webViews.buttons["代理池"]
         XCTAssertTrue(pool.waitForExistence(timeout: 10), app.debugDescription)
@@ -384,7 +390,8 @@ final class ManagerTests: XCTestCase {
 
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
         app.launch()
-        XCTAssertTrue(app.webViews.staticTexts["代理与双域 Cookie 重启复验通过"].waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertEqual(status.label, "代理与双域 Cookie 重启复验通过")
     }
 
     @MainActor

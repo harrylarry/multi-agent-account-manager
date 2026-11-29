@@ -283,7 +283,7 @@ enum AccountProxyQuarantine {
     guard #available(iOS 17.0, *) else { return false }
     guard let identifier = UUID(uuidString: uuid) else { return false }
     guard let port = NWEndpoint.Port(rawValue: deadPort) else { return false }
-    let store = WKWebsiteDataStore(forIdentifier: identifier)
+    let store = DataStoreRegistry.store(for: identifier)
     let endpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: port)
     var proxy = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: nil)
     // 不可达时**不得**回退直连——这是隔离的全部意义。
