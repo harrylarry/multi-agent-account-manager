@@ -367,7 +367,7 @@ final class ManagerCoreTests: XCTestCase {
         var wrapped = try pairing.seal("test backup")
         XCTAssertEqual(wrapped, hex("cb50eba8555962dcf80ce24ce9f5781d4c30257e8caa43fe8500d6"))
         XCTAssertEqual(try pairing.open(wrapped), "test backup")
-        wrapped[0] ^= 1
+        wrapped[wrapped.startIndex] ^= 1
         XCTAssertThrowsError(try pairing.open(wrapped))
         XCTAssertThrowsError(try ManagerLanBackupWire.Pairing(code.replacingOccurrences(of: "192.168.1.7", with: "127.0.0.1")))
         let local = try XCTUnwrap(ManagerLanBackupWire.Address("192.168.1.8"))
