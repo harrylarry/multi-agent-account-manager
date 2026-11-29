@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 enum MuseApprovals {
@@ -20,13 +21,17 @@ enum MuseApprovals {
             func text(_ row: [String: Any], _ key: String) -> String {
                 (row[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            func milliseconds(_ key: String) -> Int64 {
+                guard let value = row[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return 0 }
+                return Int64(value.stringValue) ?? 0
+            }
             id = text(row, "approval_id")
             let category = text(row, "approval_type")
             kind = category.isEmpty ? text(row, "action_label") : category
             displayName = text(row["display"] as? [String: Any] ?? row, "display_name")
-            requestedAtMs = row["requested_at_ms"] as? Int64 ?? 0
-            let expiry = row["request_expires_at_ms"] as? Int64 ?? 0
-            expiresAtMs = expiry > 0 ? expiry : row["expires_at_ms"] as? Int64 ?? 0
+            requestedAtMs = milliseconds("requested_at_ms")
+            let expiry = milliseconds("request_expires_at_ms")
+            expiresAtMs = expiry > 0 ? expiry : milliseconds("expires_at_ms")
             let state = text(row, "status")
             status = state.isEmpty ? "pending" : state
             let scope = text(row, "session_scope_id")

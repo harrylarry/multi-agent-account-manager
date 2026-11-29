@@ -396,8 +396,8 @@ final class ManagerSessions {
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         let readKinds = provider == "hark" ?
-            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "observeTasks"] :
-            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota"]
+            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "observeTasks"] :
+            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic"]
         if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
@@ -414,7 +414,8 @@ final class ManagerSessions {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
             }
             let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30,
-                "harkRecovery": 44, "observeTasks": 32, "history": 18, "listApprovals": 60, "decideApproval": 60, "nativeQuota": 60]
+                "harkRecovery": 44, "harkDiagnostic": 44, "observeTasks": 32, "history": 18, "listApprovals": 60,
+                "decideApproval": 60, "nativeQuota": 60]
             let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
@@ -456,6 +457,8 @@ final class ManagerSessions {
                     result = try await reader.approvals(cancellation: cancellation)
                 case "nativeQuota":
                     result = try await reader.quota(cancellation: cancellation)
+                case "museDiagnostic":
+                    result = try await reader.diagnostic(cancellation: cancellation)
                 case "decideApproval":
                     guard let raw = timed["decision"] as? [String: Any] else {
                         throw SessionError(message: "审批选择或标识无效")
@@ -737,6 +740,9 @@ final class ManagerSessions {
                     quotaDetailJson: #"{"planLabel":"Hark Fixture","planValue":"已用 31%","planUsedPercent":31}"#,
                     loggedOut: false, authenticated: true, observation: "loaded")
             }
+        } else if ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil {
+            // Fixture cookies are meaningful only inside the simulator's local WebViews.
+            results = []
         } else {
             results = await runQuotaPages(targets, fresh: fresh)
         }
@@ -961,6 +967,13 @@ final class ManagerSessions {
         var request = try queryRequest(kind: "harkRecovery", provider: "hark", uuid: uuid)
         request["timezone"] = timezone
         return try await query(request, provider: "hark", uuid: uuid)
+    }
+
+    func diagnose(provider: String, uuid: String, timezone: String) async throws -> [String: Any] {
+        var request = try queryRequest(kind: provider == "hark" ? "harkDiagnostic" : "museDiagnostic",
+            provider: provider, uuid: uuid)
+        request["timezone"] = timezone
+        return try await query(request, provider: provider, uuid: uuid)
     }
 
     func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {

@@ -126,6 +126,7 @@ final class NativeManager: ObservableObject {
     }
 
     func handleNavigation(_ event: [String: String]) {
+        if busy, event["action"] != "insets" { return }
         switch event["action"] {
         case "accounts": navigate(.accounts)
         case "sessions":
@@ -608,6 +609,8 @@ private struct NativeAccountDiagnostics: View {
     @ObservedObject var manager: NativeManager
     let account: NativeManager.Account
     @State private var result: [String: Any] = [:]
+    @State private var protocolResult: [String: Any] = [:]
+    @State private var confirmHark = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -622,7 +625,35 @@ private struct NativeAccountDiagnostics: View {
                     try manager.reload()
                 }
             }.buttonStyle(.borderedProminent)
+            Button(account.provider == "hark" ? "Hark 原生检测" : "Muse 网关检测") {
+                if account.provider == "hark" { confirmHark = true } else { probe() }
+            }.buttonStyle(.bordered)
+            if let status = protocolResult["status"] as? Int {
+                LabeledContent("Noise 网关", value: "HTTP \(status) · \(protocolResult["milliseconds"] as? Int ?? 0) ms")
+            }
+            if let rest = protocolResult["restStatus"] as? Int {
+                LabeledContent("REST", value: "HTTP \(rest)")
+            }
+            if let status = protocolResult["sseStatus"] as? Int {
+                LabeledContent("SSE", value: "HTTP \(status) · \(protocolResult["sseFrames"] as? Int ?? 0) 帧")
+            }
+            if let status = protocolResult["pollStatus"] as? Int {
+                LabeledContent("Poll", value: "HTTP \(status) · \(protocolResult["pollFrames"] as? Int ?? 0) 帧")
+            }
+            if let error = protocolResult["error"] as? String { Text(error).foregroundStyle(.secondary) }
         }.disabled(manager.busy)
+            .confirmationDialog("检测 Hark 会话", isPresented: $confirmHark, titleVisibility: .visible) {
+                Button("开始检测", action: probe)
+            } message: {
+                Text("对非主力测试账号进行只读检测，查看同步通道和状态。")
+            }
+    }
+
+    private func probe() {
+        manager.perform {
+            protocolResult = try await manager.sessions.diagnose(provider: account.provider, uuid: account.id,
+                timezone: account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone)
+        }
     }
 }
 
@@ -1101,7 +1132,8 @@ private struct NativeComposeView: View {
                                 uuid: account.id, text: text, verify: unknown)
                             switch receipt["status"] as? String {
                             case "CONFIRMED": threadID = receipt["sessionId"] as? String
-                            case "DEFINITIVELY_FAILED", "BUSY": break
+                            case "DEFINITIVELY_FAILED": manager.notice = "发送未完成。请检查账号状态。"
+                            case "BUSY": manager.notice = "该账号已有一条发送在进行中。"
                             default: unknown = true
                             }
                         } catch {
@@ -1113,11 +1145,12 @@ private struct NativeComposeView: View {
                         try await manager.sessions.openThread(provider: account.provider, uuid: account.id, id: threadID)
                         manager.navigate(.accounts)
                     } else {
-                        manager.notice = unknown ? "发送结果待核对。请在该账号的网页查看会话。" : "发送未完成。请检查账号状态。"
+                        if unknown { manager.notice = "发送结果待核对。请在该账号的网页查看会话。" }
                     }
                 }
             }.buttonStyle(.borderedProminent)
                 .disabled(manager.busy || target.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+        .onAppear { if target.isEmpty, accounts.count == 1 { target = accounts[0].key } }
     }
 }

@@ -280,14 +280,10 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 
 `529564c` 登录恢复首包已通过 [Quick checks](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635918943) 和 [Xcode](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635923405)，已下载校验。WebKit 使用模拟 IPC 验证了预览失效、导出确认及指定账号绑定。`aabd2e5` 新增 Muse 会话列表和经该账号 WebView 打开指定线程，本地 64 项 Rust 测试、前端构建和移动视口模拟交互通过，CI 与联合包待完成。代理池、产品级任务事件与通知、持久会话绑定、Hark 与加密备份仍在 v2.2 开发范围内。[验收步骤](../acceptance/iphone-acceptance.md#ios-账号登录恢复联合验收)
 
-## #38 / PR #39 全 Swift 改写仍在进行
+## #38 / PR #39 Swift 原生切换
 
-原 Tauri 日常版基线为 `0bd4341`，main 核对点为 `1155ef3`。在 `feat/swift-tauri-host-migration` 继续开发。原管理页与会话控制器的 9 项模拟器回归基线为 `9deb252`。现有 SwiftUI 管理页通过模拟器调试入口启用，日常构建继续使用原管理页。账号资料、Cookie 编解码、代理池与测速、加密文件与局域网备份、Hark 会话和回复补同步、原生会话缓存迁移已有 Swift 实现。
+从 `6c6ddff` 接续，main 为 `1155ef3`。该提交原版 Rust 测试和 Tauri IPA 成功，Swift 测试 26 项通过、2 项失败。修复了审批复查的整数到期解析，并阻止模拟账号的网页额度刷新把本地测试登录标记误判为失效。两项都须用原回归用例复跑。[交接提交的模拟器日志](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46250928279/job/141308958065)
 
-Muse 的 Swift Noise 读链路已接入会话、产物、未读和前台历史补同步。额度 Server Action 发现、审批读取与提交前复查、任务订阅也已接入 Swift。配套测试覆盖协议向量、审批归属和重复提交、额度语义，以及任务通知去重。以上最近一批以对应 CI 结论为准，模拟器环境使用测试数据，服务联网和同签名升级还须真机核验。
+`03c347f` 将 Muse/Hark 新会话、回执和只读核对切到 Swift，使用原 `send-ledger.json`，保留进程中断后的 UNKNOWN 与防重发。Swift 目标已去掉 Rust 链接，默认是 SwiftUI 管理页。原管理网页只在对照测试构建中启用。原生流水线独立运行全 Swift 构建并核查包内容，分别打独立标识预览和同标识覆盖升级无签名包。待完成模型指纹采样与评分迁移、完整原版交互对照、最终真机及同签名覆盖安装。最新进度和 CI 证据见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。草稿保留。
 
-接续先查看草稿 PR 的最新 HEAD 和 Actions。若有失败，下载 `original-manager` 日志，修复后同提交复跑。上一轮 `5be35fe` 的原版 Rust 测试和原 Tauri IPA 已通过。更早的 `f57381f` 有 6 个 Swift 核心与 6 个 UI 用例通过，Hark 未读用例卡在模拟页的 Cookie 存储初始化。后续对模拟页增加了有界重试。前两轮 Xcode 编译问题分别是 Hark 初始化器访问控制与读取超时的类型推断，两项修复已包含在 `5be35fe`。
-
-剩余重点是把 Muse/Hark 新建会话、回执和只读对账连同共用的 `send-ledger.json` 整体迁到 Swift。当前 Rust 发送服务对该台账使用进程内缓存。切换时须一次性移交台账写入权，保留旧 `UNKNOWN`、Muse 的 26 秒只读核对和 Hark 的响应关联，避免双写与自动重发。之后迁走会话上下文和账号文件写锁的 FFI，并移除 Swift 目标的 Cargo、Rust 静态库和前端打包链。原生管理页还需按原版逐项对照，重点核查模型指纹、账号诊断、管理入口、布局和操作顺序。原 Tauri 构建继续作为对照。
-
-集中模拟器验收、最终 IPA、依赖核查和同签名覆盖升级待完成。仅用非主力 Muse/Hark 账号做最终真机验收，PR 保持草稿。最新提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
+原 Tauri 日常版基线为 `0bd4341`，原管理页 9 项模拟器回归基线为 `9deb252`。账号资料、Cookie 编解码、代理、加密文件与局域网备份、Hark 会话和回复补同步、Muse Noise 读链路、额度和审批，以及原生会话缓存迁移均已有 Swift 实现。

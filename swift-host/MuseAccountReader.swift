@@ -53,6 +53,18 @@ struct MuseAccountReader {
         }
     }
 
+    func diagnostic(cancellation: QueryCancellation) async throws -> [String: Any] {
+        try await perform(cancellation: cancellation) { gateway in
+            let start = ProcessInfo.processInfo.systemUptime
+            let headers = [("Content-Type", "application/json"), ("x-request-id", UUID().uuidString.lowercased()),
+                           ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")]
+            let response = try await gateway.requestRaw("/api/ping", verb: "POST", headers: headers,
+                body: Data(#"{"presence":"visible"}"#.utf8))
+            return ["status": response.status, "milliseconds": Int((ProcessInfo.processInfo.systemUptime - start) * 1_000),
+                    "noise": true]
+        }
+    }
+
     func sendConversation(_ text: String, cancellation: QueryCancellation,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> String? {
         try await perform(cancellation: cancellation) { gateway in

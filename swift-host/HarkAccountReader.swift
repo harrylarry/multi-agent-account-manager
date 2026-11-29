@@ -104,6 +104,8 @@ struct HarkAccountReader {
             return ["names": tracker.artifactNames, "unscoped": 0]
         case "harkRecovery":
             return try await observeReplies(tier: nil)
+        case "harkDiagnostic":
+            return try await observeReplies(tier: nil, diagnostic: true)
         case "observeTasks":
             let tier = tier ?? "watch"
             guard ["idle", "watch", "live"].contains(tier) else { throw SessionError(message: "任务监听档位无效") }
@@ -139,9 +141,9 @@ struct HarkAccountReader {
         return (frames, status)
     }
 
-    private func observeReplies(tier: String?) async throws -> [String: Any] {
+    private func observeReplies(tier: String?, diagnostic: Bool = false) async throws -> [String: Any] {
         let thread = try await mainID()
-        let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil)
+        let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic)
         let streamEnd = await withTaskGroup(of: String.self) { group in
             group.addTask { await streamReplies(thread, collector: captured) }
             group.addTask {
@@ -154,10 +156,16 @@ struct HarkAccountReader {
         try Task.checkCancellation()
         var tracker = await captured.tracker
         var output: [String: Any] = ["streamEnd": streamEnd]
+        if diagnostic {
+            output["restStatus"] = 200
+            output["sseStatus"] = await captured.status as Any? ?? NSNull()
+            output["sseFrames"] = await captured.frames
+        }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
             let result = try await poll(thread)
             output["pollStatus"] = result.status
+            if diagnostic { output["pollFrames"] = result.frames.count }
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
         } catch {
             output["error"] = error.localizedDescription
@@ -168,19 +176,30 @@ struct HarkAccountReader {
             return ["activity": activity as Any? ?? NSNull(), "completed": tracker.completed,
                     "pending": NSNull(), "tier": tier]
         }
+        if diagnostic {
+            output["completed"] = tracker.completed.count
+            output["activity"] = tracker.taskActivity(partial: output["error"] != nil) as Any? ?? NSNull()
+            return output
+        }
         output["replies"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.replies))
         return output
     }
 
     private actor ReplyStream {
         private(set) var tracker: HarkReplyTracker
+        private(set) var status: Int?
+        private(set) var frames = 0
 
         init(conversation: String, collectsReplies: Bool) {
             var observed = HarkReplyTracker(conversation: conversation)
             observed.collectsReplies = collectsReplies
             tracker = observed
         }
-        func consume(_ frame: Data) { tracker.apply(frame, polling: false) }
+        func response(_ status: Int) { self.status = status }
+        func consume(_ frame: Data) {
+            tracker.apply(frame, polling: false)
+            frames += 1
+        }
     }
 
     private func streamReplies(_ thread: String, collector: ReplyStream) async -> String {
@@ -188,6 +207,7 @@ struct HarkAccountReader {
             let params = syncItems(thread) + [URLQueryItem(name: "ids", value: "1"), URLQueryItem(name: "beat", value: "5")]
             let (bytes, response) = try await session.bytes(for: request("/sync/conversation", items: params, accept: "text/event-stream"))
             guard let status = (response as? HTTPURLResponse)?.statusCode else { return "Hark SSE 回执无效" }
+            await collector.response(status)
             if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
             guard (200..<300).contains(status) else { return "Hark SSE HTTP \(status)" }
             var line = Data()
