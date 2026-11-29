@@ -384,6 +384,17 @@ final class ManagerTests: XCTestCase {
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
+        open("Muse B", in: app)
+        assertFixtureState("当前账号未登录", in: app)
+        returnToManager(app)
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        assertFixtureState("当前账号未登录", in: app)
+        returnToManager(app)
+        select("Muse", whileShowing: "Hark", in: app)
+        open("Muse A", in: app)
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
         XCUIDevice.shared.press(.home)
         let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.state == .runningBackground || app.state == .runningBackgroundSuspended
