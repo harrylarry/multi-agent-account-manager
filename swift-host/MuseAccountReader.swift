@@ -48,13 +48,211 @@ struct MuseAccountReader {
     }
 
     func query(path: String, cancellation: QueryCancellation) async throws -> Data {
+        try await perform(cancellation: cancellation) { gateway in
+            try await gateway.request(path)
+        }
+    }
+
+    func quota(cancellation: QueryCancellation) async throws -> [String: Any] {
+        do {
+            return try await bounded(cancellation: cancellation) {
+                try await MuseQuota(session: session, cookie: cookie).result()
+            }
+        } catch let error as URLError where error.code == .timedOut {
+            return ["ok": false, "quota": NSNull(), "diag": [String](), "error": "额度查询超时。"]
+        }
+    }
+
+    func approvals(cancellation: QueryCancellation) async throws -> [String: Any] {
+        do {
+            return try await perform(cancellation: cancellation) { gateway in
+                let headers = [("x-request-id", UUID().uuidString.lowercased()), ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")]
+                let response: (status: Int, body: Data)
+                do { response = try await gateway.requestRaw("/approvals", service: 1, headers: headers) }
+                catch {
+                    try Task.checkCancellation()
+                    return Self.approvalFailure("request", error: "审批读取未完成。")
+                }
+                guard (200..<300).contains(response.status) else {
+                    return Self.approvalFailure("http", status: response.status, error: "egress.approvals HTTP \(response.status)")
+                }
+                guard let raw = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else {
+                    return Self.approvalFailure("parse", status: response.status, error: "审批响应不是 JSON。")
+                }
+                guard let items = MuseApprovals.pending(raw) else {
+                    return Self.approvalFailure("schema", status: response.status, error: "无法确认审批列表格式。")
+                }
+                let exported = try JSONSerialization.jsonObject(with: JSONEncoder().encode(items))
+                let now = Int64(Date.now.timeIntervalSince1970 * 1_000)
+                let active = items.filter { $0.status == "pending" && ($0.expiresAtMs == 0 || $0.expiresAtMs > now) }.count
+                return ["count": active, "result": ["ok": true, "phase": "ready", "status": response.status,
+                    "count": items.count, "items": exported, "error": NSNull()]]
+            }
+        } catch {
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw error }
+            return Self.approvalFailure("connect", error: "无法连接审批服务。")
+        }
+    }
+
+    func watch(seconds: Int, cancellation: QueryCancellation) async throws -> (String?, [String]) {
+        do {
+            return try await perform(cancellation: cancellation) { gateway in
+                let monitor = WatchStream()
+                let reachedWindow = await withTaskGroup(of: Bool.self) { group in
+                    group.addTask {
+                        try? await gateway.subscribe(monitor)
+                        return false
+                    }
+                    group.addTask {
+                        do { try await Task.sleep(for: .seconds(seconds)) } catch { return false }
+                        return true
+                    }
+                    let elapsed = await group.next() ?? false
+                    group.cancelAll()
+                    gateway.close()
+                    return elapsed
+                }
+                try Task.checkCancellation()
+                return await monitor.result(reachedWindow: reachedWindow)
+            }
+        } catch {
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw error }
+            return (nil, [])
+        }
+    }
+
+    private actor WatchStream {
+        private var tracker = MuseWatchTracker()
+        private var status = 0
+        func observe(_ data: Data) { tracker.observe(data) }
+        func response(_ status: Int) { self.status = status }
+        func result(reachedWindow: Bool) -> (String?, [String]) {
+            guard (200..<300).contains(status) else { return (nil, []) }
+            return (reachedWindow ? tracker.activity : nil, tracker.completed.sorted())
+        }
+    }
+
+    static func approvalFailure(_ phase: String, status: Int? = nil, error: String) -> [String: Any] {
+        ["count": NSNull(), "result": ["ok": false, "phase": phase, "status": status as Any? ?? NSNull(),
+            "count": 0, "items": [[String: Any]](), "error": error]]
+    }
+
+    func decide(_ request: MuseApprovals.Decision, cancellation: QueryCancellation,
+                record: @escaping @MainActor (Bool) throws -> Void) async throws {
+        try request.validate()
+        let reservation = ApprovalProgress()
+        let checkDeadline = ContinuousClock.now + .seconds(max(0, timeout - 20))
+        do {
+            try await perform(cancellation: cancellation) { gateway in
+                let path = "/approvals/" + request.approvalId
+                let (status, body) = try await gateway.requestRaw(path, service: 1, headers: [("x-app-id", "hatch-web")])
+                let payload = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+                guard (200..<300).contains(status),
+                      request.stillMatches(payload, now: Int64(Date.now.timeIntervalSince1970 * 1_000)) else {
+                    throw SessionError(message: "审批状态、会话、期限或授权范围已变化，请刷新核对")
+                }
+                let bytes = try JSONSerialization.data(withJSONObject: request.payload)
+                try Task.checkCancellation()
+                guard !cancellation.isCancelled, Int64(Date.now.timeIntervalSince1970 * 1_000) < request.expiresAtMs else {
+                    throw SessionError(message: "审批已停止或过期，尚未提交")
+                }
+                try await MainActor.run {
+                    try Task.checkCancellation()
+                    guard ContinuousClock.now < checkDeadline else {
+                        throw SessionError(message: "审批复查超时，尚未提交")
+                    }
+                    guard !cancellation.isCancelled, Int64(Date.now.timeIntervalSince1970 * 1_000) < request.expiresAtMs else {
+                        throw SessionError(message: "审批已停止或过期，尚未提交")
+                    }
+                    try record(false)
+                    reservation.markReserved()
+                }
+                try Task.checkCancellation()
+                guard !cancellation.isCancelled else { throw SessionError(message: "审批结果未知，请打开会话核对") }
+                let (ack, response) = try await gateway.requestRaw(path + "/decide", verb: "POST", service: 1,
+                    headers: [("Content-Type", "application/json"), ("x-app-id", "hatch-web")], body: bytes)
+                guard (200..<300).contains(ack), let raw = try JSONSerialization.jsonObject(with: response) as? [String: Any],
+                      request.acknowledges(raw) else {
+                    throw SessionError(message: "审批结果未知，请打开会话核对")
+                }
+                try await record(true)
+            }
+        } catch {
+            if reservation.reserved { throw SessionError(message: "审批结果未知，请打开会话核对") }
+            if (error as? URLError)?.code == .timedOut {
+                throw SessionError(message: "审批复查超时，尚未提交")
+            }
+            throw error
+        }
+    }
+
+    private final class ApprovalProgress {
+        private let lock = NSLock()
+        private var value = false
+        var reserved: Bool { lock.withLock { value } }
+        func markReserved() { lock.withLock { value = true } }
+    }
+
+    func foregroundHistory(thread: UUID?, primary: Bool, parkedAt: UInt64, cancellation: QueryCancellation) async throws -> [String: Any] {
+        do {
+            return try await perform(cancellation: cancellation) { gateway in
+                let hasTarget = thread != nil || primary
+                var state = hasTarget ? "history_unavailable" : "no_thread"
+                if hasTarget {
+                    var path = "/chat/history?limit=30&transcript_mode=messages"
+                    if let thread { path += "&session_id=\(thread.uuidString.lowercased())" }
+                    if let data = try? await gateway.request(path),
+                       let completed = Self.historyCompletion(data, thread: thread, after: parkedAt) {
+                        if let completed { return ["completed": completed, "state": "history_completed"] }
+                        state = "history_no_completion"
+                    }
+                }
+                try Task.checkCancellation()
+                do {
+                    let payload = try await gateway.request("/api/session/list?include_peer_sidechats=true")
+                    let rows = try Self.sessions(payload, includeUnread: true)
+                    var counts: [String: UInt64] = [:]
+                    for row in rows {
+                        if let id = row["id"] as? String, let unread = row["unreadCount"] as? UInt64 {
+                            counts[id] = unread
+                        }
+                    }
+                    var report: [String: Any] = ["state": state]
+                    if !counts.isEmpty { report["counts"] = counts }
+                    return report
+                } catch {
+                    try Task.checkCancellation()
+                    guard hasTarget else { throw error }
+                    return ["state": state]
+                }
+            }
+        } catch let error as URLError where error.code == .timedOut {
+            return ["state": "timeout"]
+        } catch {
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw error }
+            return ["state": "network_or_protocol"]
+        }
+    }
+
+    private func perform<T>(cancellation: QueryCancellation, operation: @escaping (Gateway) async throws -> T) async throws -> T {
+        try await bounded(cancellation: cancellation) {
+            let connection = try await connect()
+            defer { connection.close() }
+            return try await operation(connection)
+        }
+    }
+
+    private func bounded<T>(cancellation: QueryCancellation, operation: @escaping () async throws -> T) async throws -> T {
         defer { session.invalidateAndCancel() }
-        return try await withThrowingTaskGroup(of: Data.self) { group in
-            group.addTask { try await query(path: path) }
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
             group.addTask {
                 try await Task.sleep(for: .seconds(timeout))
                 session.invalidateAndCancel()
-                throw SessionError(message: "Muse 查询超时。")
+                throw URLError(.timedOut)
             }
             group.addTask {
                 while !cancellation.isCancelled { try await Task.sleep(for: .milliseconds(100)) }
@@ -68,7 +266,7 @@ struct MuseAccountReader {
         }
     }
 
-    static func sessions(_ data: Data) throws -> [[String: Any]] {
+    static func sessions(_ data: Data, includeUnread: Bool = false) throws -> [[String: Any]] {
         let payload = try JSONSerialization.jsonObject(with: data)
         let envelope = payload as? [String: Any] ?? [:]
         guard envelope["ok"] as? Bool != false, envelope["success"] as? Bool != false,
@@ -97,8 +295,10 @@ struct MuseAccountReader {
                 field(row, ["pin_state", "pinState"])?.lowercased() == "pinned"
             let archived = ["archived", "is_archived", "isArchived"].contains { isTrue(row[$0]) } ||
                 field(row, ["status", "state"])?.lowercased() == "archived"
-            result.append((["id": uuid.uuidString.lowercased(), "title": title, "pinned": pinned, "archived": archived,
-                            "updatedAtMs": timestamp == 0 ? NSNull() as Any : timestamp], archived, pinned, timestamp, index))
+            var entry: [String: Any] = ["id": uuid.uuidString.lowercased(), "title": title, "pinned": pinned, "archived": archived,
+                                        "updatedAtMs": timestamp == 0 ? NSNull() as Any : timestamp]
+            if includeUnread { entry["unreadCount"] = Self.uint(row["unread_count"]) }
+            result.append((entry, archived, pinned, timestamp, index))
         }
         return result.sorted {
             if $0.archived != $1.archived { return !$0.archived }
@@ -142,6 +342,45 @@ struct MuseAccountReader {
         keys.lazy.compactMap { row[$0] as? String }.first { !$0.isEmpty }
     }
 
+    static func historyCompletion(_ data: Data, thread: UUID?, after parkedAt: UInt64) -> String?? {
+        guard let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              raw["ok"] as? Bool != false, raw["error"] == nil || raw["error"] is NSNull,
+              let payload = (raw["result"] ?? raw) as? [String: Any],
+              let events = payload["chat_events"] as? [[String: Any]] else { return nil }
+        let envelope = (payload["session_id"] as? String).flatMap(UUID.init(uuidString:))
+        if let thread, let envelope, thread != envelope { return nil }
+        var expected = thread ?? envelope
+        var user: String?
+        var completion: String?
+        for row in events.sorted(by: { (Self.uint($0["seq"]) ?? 0) < (Self.uint($1["seq"]) ?? 0) }) {
+            guard let kind = row["event_name"] as? String, ["message.user", "message.assistant"].contains(kind) else { continue }
+            let body = row["payload"] as? [String: Any] ?? [:]
+            guard let observed = (body["session_id"] as? String).flatMap(UUID.init(uuidString:)) ?? envelope,
+                  expected == nil || expected == observed, let id = row["message_id"] as? String,
+                  !id.isEmpty, id.utf8.count <= 128 else { return nil }
+            expected = observed
+            if kind == "message.user" {
+                user = id
+                completion = nil
+                continue
+            }
+            guard let user, user != id, row["visibility"] as? String == "public" else { continue }
+            let parent = field(row, ["reply_to_message_id"]) ?? field(body, ["reply_to_message_id"])
+            if let parent, parent != user { continue }
+            let status = (body["status"] as? String) ?? (row["status"] as? String) ?? ""
+            if ["completed", "complete", "done", "finished"].contains(status),
+               let time = uint(row["occurred_at_ms"]), time >= parkedAt {
+                completion = id
+            }
+        }
+        return .some(completion)
+    }
+
+    private static func uint(_ value: Any?) -> UInt64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return UInt64(number.stringValue)
+    }
+
     private static func safeText(_ input: String) -> String {
         let scalars = input.unicodeScalars.filter { $0.properties.generalCategory != .control }
         return String(String.UnicodeScalarView(scalars.prefix(160)))
@@ -152,7 +391,7 @@ struct MuseAccountReader {
         return value.boolValue
     }
 
-    private func query(path: String) async throws -> Data {
+    private func connect() async throws -> Gateway {
         let socket: URLSessionWebSocketTask
         do {
             let lease = try await assignVM()
@@ -188,33 +427,91 @@ struct MuseAccountReader {
             try Task.checkCancellation()
             throw SessionError(message: "无法连接 Muse 会话网关。")
         }
-        defer { socket.cancel(with: .goingAway, reason: nil) }
         do {
-            var transport = try await establishNoise(socket)
-            let (stream, packets) = try transport.request(path: path)
+            let transport = try await establishNoise(socket)
+            return Gateway(socket: socket, transport: transport)
+        } catch {
+            socket.cancel(with: .goingAway, reason: nil)
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
+    private final class Gateway {
+        private let socket: URLSessionWebSocketTask
+        private var transport: MuseTransport
+
+        init(socket: URLSessionWebSocketTask, transport: MuseTransport) {
+            self.socket = socket
+            self.transport = transport
+        }
+
+        func close() { socket.cancel(with: .goingAway, reason: nil) }
+
+        func subscribe(_ monitor: WatchStream) async throws {
+            let body = try JSONSerialization.data(withJSONObject: ["capabilities": ["hotel_results", "chat_cancel",
+                "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]])
+            let headers = [("Content-Type", "application/json"), ("x-request-id", UUID().uuidString.lowercased()),
+                           ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")]
+            let (stream, packets) = try transport.request(path: "/chat/subscribe", verb: "POST", headers: headers, body: body)
             for packet in packets { try await socket.send(.data(packet)) }
-            var status = 0
-            var body = Data()
+            var line = Data()
+            var total = 0
             while !Task.isCancelled {
                 guard case .data(let message) = try await socket.receive(),
                       let reply = try transport.response(message), reply.stream == stream else { continue }
-                if let value = reply.status { status = value }
-                guard body.count + reply.body.count <= 2 * 1024 * 1024 else {
-                    throw SessionError(message: "Muse 响应过大。")
+                if let status = reply.status {
+                    await monitor.response(status)
+                    guard (200..<300).contains(status) else { return }
                 }
-                body.append(reply.body)
+                total += reply.body.count
+                guard total <= 4 * 1024 * 1024 else { return }
+                for byte in reply.body {
+                    if byte == 10 {
+                        if !line.isEmpty { await monitor.observe(line) }
+                        line.removeAll(keepingCapacity: true)
+                    } else if line.count < 1_048_576 {
+                        line.append(byte)
+                    } else { return }
+                }
                 if reply.end {
-                    guard (200..<300).contains(status) else {
-                        throw SessionError(message: "Muse 请求失败（HTTP \(status)）")
-                    }
-                    return body
+                    if !line.isEmpty { await monitor.observe(line) }
+                    return
                 }
             }
-            throw CancellationError()
-        } catch let error as SessionError { throw error }
-        catch {
-            try Task.checkCancellation()
-            throw SessionError(message: "Muse 查询未完成。")
+        }
+
+        func request(_ path: String) async throws -> Data {
+            let (status, body) = try await requestRaw(path)
+            guard (200..<300).contains(status) else { throw SessionError(message: "Muse 请求失败（HTTP \(status)）") }
+            return body
+        }
+
+        func requestRaw(_ path: String, verb: String = "GET", service: UInt64 = 0,
+                        headers: [(String, String)] = [], body data: Data = Data()) async throws -> (status: Int, body: Data) {
+            do {
+                let (stream, packets) = try transport.request(path: path, verb: verb, service: service, headers: headers, body: data)
+                for packet in packets { try await socket.send(.data(packet)) }
+                var status = 0
+                var body = Data()
+                while !Task.isCancelled {
+                    guard case .data(let message) = try await socket.receive(),
+                          let reply = try transport.response(message), reply.stream == stream else { continue }
+                    if let value = reply.status { status = value }
+                    guard body.count + reply.body.count <= 2 * 1024 * 1024 else {
+                        throw SessionError(message: "Muse 响应过大。")
+                    }
+                    body.append(reply.body)
+                    if reply.end {
+                        return (status, body)
+                    }
+                }
+                throw CancellationError()
+            } catch let error as SessionError { throw error }
+            catch {
+                try Task.checkCancellation()
+                throw SessionError(message: "Muse 查询未完成。")
+            }
         }
     }
 

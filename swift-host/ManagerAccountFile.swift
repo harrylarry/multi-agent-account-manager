@@ -1,4 +1,5 @@
 import CoreFoundation
+import CryptoKit
 import Foundation
 
 /// Original accounts.json format. Preserve fields owned by components that still
@@ -267,6 +268,238 @@ struct ManagerAccountFile {
         let index = try index(provider: provider, id: id)
         accounts[index]["hasUnreadReply"] = true
         accounts[index]["lastTaskReplyAtMs"] = Int64(Date.now.timeIntervalSince1970 * 1_000)
+    }
+
+    mutating func applyUnread(provider: String, id: String, count: UInt64) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        guard Self.text(accounts[index]["authState"] ?? accounts[index]["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        accounts[index]["hasUnreadReply"] = count > 0
+        if provider == "muse" { accounts[index]["museUnreadStatus"] = count > 0 ? "unread" : "zero" }
+    }
+
+    mutating func applyMuseHistory(id: String, observation: [String: Any], hasTarget: Bool) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: "muse", id: id)
+        var row = accounts[index]
+        guard Self.text(row["authState"] ?? row["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        guard var status = observation["state"] as? String,
+              ["history_completed", "history_no_completion", "history_unavailable", "no_thread",
+               "timeout", "network_or_protocol"].contains(status) else {
+            throw SessionError(message: "前台历史状态无效。")
+        }
+        if let completed = observation["completed"] as? String, !completed.isEmpty, completed.utf8.count <= 128 {
+            if Self.addTaskKey(Self.taskKey(id, kind: "complete", source: completed), row: &row) {
+                row["hasUnreadReply"] = true
+                row["lastTaskReplyAtMs"] = Int64(Date.now.timeIntervalSince1970 * 1_000)
+            }
+        } else if let counts = observation["counts"] as? [String: UInt64] {
+            var previous = row["museUnreadCounts"] as? [String: UInt64] ?? [:]
+            for (thread, value) in counts {
+                guard Self.uuid(thread) == thread else { throw SessionError(message: "未读计数格式无效。") }
+                let old = previous[thread, default: 0]
+                previous[thread] = value == 0 ? nil : value
+                if value > old { row["hasUnreadReply"] = true }
+            }
+            if previous.count > 2_048 { previous = previous.filter { counts[$0.key] != nil } }
+            row["museUnreadCounts"] = previous
+            if counts.values.contains(where: { $0 > 0 }) { status = "unread" }
+            else if !hasTarget { status = "zero" }
+        }
+        row["museUnreadStatus"] = status
+        accounts[index] = row
+    }
+
+    func routingIdentity(provider: String, id: String) throws -> Data {
+        try requireConsistentAccounts()
+        let row = accounts[try index(provider: provider, id: id)]
+        return try JSONSerialization.data(
+            withJSONObject: [provider, id, row["proxy"] ?? NSNull(), row["timezone"] ?? NSNull()],
+            options: [.sortedKeys])
+    }
+
+    mutating func applyPageQuota(provider: String, id: String, context: Data, result: [String: Any]) throws -> String {
+        guard try routingIdentity(provider: provider, id: id) == context else {
+            throw SessionError(message: "账号设置有变化，额度同步已停止。")
+        }
+        let index = try index(provider: provider, id: id)
+        if result["loggedOut"] as? Bool == true {
+            try recordLogout(provider: provider, id: id)
+            return "signed_out"
+        }
+        guard result["authenticated"] as? Bool == true else { return "not_updated" }
+        let old = accounts[index]
+        var event = result
+        let text = Self.text(result["quotaText"])
+        if text.isEmpty || text.utf8.count > 60 || ["额度充足", "正在同步额度…"].contains(text) {
+            event["quotaText"] = nil
+        }
+        let detail = (result["quotaDetailJson"] as? String).flatMap(Self.quotaDetail)
+        if (detail?["planLabel"] as? String ?? "").isEmpty {
+            event["quotaDetailJson"] = nil
+        }
+        let hasQuota = event["quotaText"] != nil || event["quotaDetailJson"] != nil
+        try recordIdentity(provider: provider, id: id, event: event)
+        guard hasQuota else { return "not_updated" }
+        guard (old["quotaObservation"] as? [String: Any])?["source"] as? String != "native" else { return "native_retained" }
+        if result["observation"] as? String == "loaded" {
+            var observation: [String: Any] = ["source": "page", "stale": false,
+                "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
+            observation["percentUsed"] = (accounts[index]["quotaDetail"] as? [String: Any])?["planUsedPercent"]
+            accounts[index]["quotaObservation"] = observation
+        }
+        let compared = ["quotaText", "quotaPercent", "quotaDetail"]
+        let previous = NSArray(array: compared.map { old[$0] ?? NSNull() })
+        return previous.isEqual(to: compared.map { accounts[index][$0] ?? NSNull() }) ? "unchanged" : "updated"
+    }
+
+    mutating func applyNativeQuota(id: String, context: Data, quota: Any?) throws {
+        guard try routingIdentity(provider: "muse", id: id) == context else {
+            throw SessionError(message: "账号设置有变化，额度同步已停止。")
+        }
+        let index = try index(provider: "muse", id: id)
+        guard Self.text(accounts[index]["authState"] ?? accounts[index]["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        guard let payload = quota as? [String: Any] else {
+            if var observation = accounts[index]["quotaObservation"] as? [String: Any] {
+                observation["stale"] = true
+                accounts[index]["quotaObservation"] = observation
+            }
+            return
+        }
+        guard let raw = payload["percentUsed"] as? Int, let observed = payload["usageObserved"] as? Bool else {
+            throw SessionError(message: "额度响应无法核对。")
+        }
+        var observation: [String: Any] = ["source": "native", "stale": false,
+            "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
+        observation["window"] = payload["window"] as? String
+        if let resets = payload["resetsAtMs"] as? UInt64, resets > 0 { observation["resetsAtMs"] = resets }
+        if observed {
+            guard let percent = UInt8(exactly: raw) else { throw SessionError(message: "额度响应无法核对。") }
+            let text = "已用 \(raw)%"
+            observation["percentUsed"] = percent
+            accounts[index]["quotaText"] = text
+            accounts[index]["quotaPercent"] = 100 - min(raw, 100)
+            if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
+                if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
+                detail["planValue"] = text
+                detail["planUsedPercent"] = percent
+                accounts[index]["quotaDetail"] = detail
+            }
+        }
+        accounts[index]["quotaObservation"] = observation
+    }
+
+    mutating func applyApprovalCount(id: String, context: Data, count: UInt64) throws {
+        guard try routingIdentity(provider: "muse", id: id) == context else {
+            throw SessionError(message: "账号设置有变化，审批读取已停止。")
+        }
+        let index = try index(provider: "muse", id: id)
+        guard Self.text(accounts[index]["authState"] ?? accounts[index]["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        accounts[index]["pendingApprovalCount"] = count
+    }
+
+    mutating func recordApproval(id: String, context: Data, approval: String, confirm: Bool) throws {
+        if !confirm {
+            guard try routingIdentity(provider: "muse", id: id) == context else {
+                throw SessionError(message: "账号设置有变化，审批已停止，尚未提交")
+            }
+            let index = try index(provider: "muse", id: id)
+            guard Self.text(accounts[index]["authState"] ?? accounts[index]["auth_state"]) == "authenticated" else {
+                throw SessionError(message: "请先登录此账号。")
+            }
+        }
+        let key = SHA256.hash(data: Data("\(id)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
+        var attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
+        guard confirm ? attempts[key] == false : attempts[key] == nil else {
+            throw SessionError(message: "本地已有该审批的提交记录，请打开会话核对")
+        }
+        guard confirm || attempts.count < 8_192 else {
+            throw SessionError(message: "审批台账已达容量，请在服务页面处理")
+        }
+        attempts[key] = confirm
+        document["approvalAttempts"] = attempts
+    }
+
+    mutating func applyTaskObservation(provider: String, id: String, context: Data, automatic: Bool, active: Bool,
+                                       observed: [String: Any]) throws -> [[String: Any]] {
+        guard try routingIdentity(provider: provider, id: id) == context else {
+            throw SessionError(message: "账号设置有变化，任务检测已停止。")
+        }
+        let index = try index(provider: provider, id: id)
+        var row = accounts[index]
+        guard Self.text(row["authState"] ?? row["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        let enabled = row["taskNotifications"] as? Bool == true
+        guard !automatic || enabled else { throw SessionError(message: "自动任务检测暂缓") }
+        guard let completed = observed["completed"] as? [String] else {
+            throw SessionError(message: "任务完成状态无法核对。")
+        }
+        let now = Int64(Date.now.timeIntervalSince1970 * 1_000)
+        let pending = (observed["pending"] as? [[String: Any]])?.filter { approval in
+            let expiry = approval["expiresAtMs"] as? Int64 ?? -1
+            return approval["status"] as? String == "pending" && (expiry == 0 || expiry > now)
+        }
+        var notices: [[String: Any]] = []
+
+        func record(_ kind: String, source: String, shortcut: [String: Any]?) {
+            guard !source.isEmpty, source.utf8.count <= 256 else { return }
+            let key = Self.taskKey(id, kind: kind, source: source)
+            if !Self.addTaskKey(key, row: &row) { return }
+            if kind == "complete" && !active {
+                row["hasUnreadReply"] = true
+                row["lastTaskReplyAtMs"] = now
+            }
+            if enabled {
+                notices.append(["kind": kind, "identifier": key, "approval": shortcut as Any? ?? NSNull()])
+            }
+        }
+        for reply in completed { record("complete", source: reply, shortcut: nil) }
+        if let pending {
+            row["pendingApprovalCount"] = pending.count
+            for approval in pending {
+                guard let item = approval["id"] as? String else { continue }
+                var shortcut: [String: Any]?
+                if provider == "muse", let expiry = approval["expiresAtMs"] as? Int64, expiry > now,
+                   let scope = approval["sessionScopeId"] as? String, !scope.isEmpty,
+                   let choices = approval["choices"] as? [[String: Any]] {
+                    let decisions = Set(choices.compactMap { choice -> String? in
+                        guard choice["scope"] == nil || choice["scope"] is NSNull else { return nil }
+                        return choice["decision"] as? String
+                    })
+                    let allow = decisions.contains("allow_once")
+                    let deny = decisions.contains("deny")
+                    if allow || deny {
+                        shortcut = ["uuid": id, "approvalId": item, "sessionScopeId": scope,
+                                    "expiresAtMs": expiry, "allow": allow, "deny": deny]
+                    }
+                }
+                record("approval", source: item, shortcut: shortcut)
+            }
+        }
+        accounts[index] = row
+        return notices
+    }
+
+    private static func taskKey(_ id: String, kind: String, source: String) -> String {
+        SHA256.hash(data: Data("\(id)|\(kind)|\(source)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func addTaskKey(_ key: String, row: inout [String: Any]) -> Bool {
+        var keys = row["taskNoticeKeys"] as? [String] ?? []
+        guard !keys.contains(key) else { return false }
+        keys = Array(keys.suffix(255))
+        keys.append(key)
+        row["taskNoticeKeys"] = keys
+        return true
     }
 
     mutating func reserveAccount(provider: String) throws -> String {

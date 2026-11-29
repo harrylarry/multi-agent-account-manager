@@ -41,7 +41,7 @@ struct MuseTransport {
         self.receive = receive
     }
 
-    mutating func request(path: String, verb: String = "GET", headers: [(String, String)] = [], body: Data = Data(),
+    mutating func request(path: String, verb: String = "GET", service: UInt64 = 0, headers: [(String, String)] = [], body: Data = Data(),
                           fragmentID: UInt64 = UInt64.random(in: .min ... .max)) throws -> (UInt64, [Data]) {
         guard !poisoned, nextStream != .max else { throw MuseNoiseError.poisoned }
         do {
@@ -59,7 +59,10 @@ struct MuseTransport {
             let request = try MuseWire.encode(application)
             let frame = try MuseWire.encode([.init(number: 1, value: .integer(stream)),
                                              .init(number: 2, value: .bytes(request))])
-            let content = try MuseWire.encode([.init(number: 2, value: .bytes(frame))])
+            var envelope: [MuseWire.Field] = []
+            if service != 0 { envelope.append(.init(number: 1, value: .integer(service))) }
+            envelope.append(.init(number: 2, value: .bytes(frame)))
+            let content = try MuseWire.encode(envelope)
             let count = max(1, (content.count + Self.fragmentLimit - 1) / Self.fragmentLimit)
             guard count <= Self.fragmentCount else { throw MuseWire.DecodeError.malformed }
             var result: [Data] = []

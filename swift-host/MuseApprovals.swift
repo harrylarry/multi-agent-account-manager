@@ -1,0 +1,109 @@
+import Foundation
+
+enum MuseApprovals {
+    struct Choice: Codable {
+        let decision: String
+        let scope: String?
+    }
+
+    struct Item: Codable {
+        let id: String
+        let kind: String
+        let displayName: String
+        let requestedAtMs: Int64
+        let expiresAtMs: Int64
+        let status: String
+        let sessionScopeId: String
+        let choices: [Choice]
+
+        init(_ row: [String: Any]) {
+            func text(_ row: [String: Any], _ key: String) -> String {
+                (row[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            id = text(row, "approval_id")
+            let category = text(row, "approval_type")
+            kind = category.isEmpty ? text(row, "action_label") : category
+            displayName = text(row["display"] as? [String: Any] ?? row, "display_name")
+            requestedAtMs = row["requested_at_ms"] as? Int64 ?? 0
+            let expiry = row["request_expires_at_ms"] as? Int64 ?? 0
+            expiresAtMs = expiry > 0 ? expiry : row["expires_at_ms"] as? Int64 ?? 0
+            let state = text(row, "status")
+            status = state.isEmpty ? "pending" : state
+            let scope = text(row, "session_scope_id")
+            sessionScopeId = scope.isEmpty ? text(row["scope"] as? [String: Any] ?? [:], "session_scope_id") : scope
+            choices = (row["decision_options"] as? [Any] ?? []).compactMap { option in
+                let fields = option as? [String: Any] ?? [:]
+                switch option as? String ?? fields["kind"] as? String {
+                case "allow_once": return Choice(decision: "allow_once", scope: nil)
+                case "deny": return Choice(decision: "deny", scope: nil)
+                case "allow_always":
+                    let scope = (fields["label"] as? [String: Any])?["scope"] as? String
+                    return Choice(decision: "allow_always", scope: ["destination_domain", "entity"].contains(scope ?? "") ? scope : nil)
+                default: return nil
+                }
+            }
+        }
+    }
+
+    struct Decision: Decodable {
+        let approvalId: String
+        let sessionScopeId: String
+        let expiresAtMs: Int64
+        let decision: String
+        let scope: String?
+        let permanentConfirmed: Bool
+
+        func validate() throws {
+            guard !approvalId.isEmpty, approvalId.utf8.count <= 128,
+                  approvalId.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
+                      (48...57).contains($0) || $0 == 45 || $0 == 95 }),
+                  !sessionScopeId.isEmpty, sessionScopeId.utf8.count <= 128,
+                  ["allow_once", "deny", "allow_always"].contains(decision),
+                  decision == "allow_always" ? (permanentConfirmed && ["destination_domain", "entity"].contains(scope ?? "")) : scope == nil else {
+                throw SessionError(message: "审批选择或标识无效")
+            }
+        }
+
+        func stillMatches(_ raw: [String: Any], now: Int64) -> Bool {
+            let row = MuseApprovals.detail(raw)
+            let item = Item(row)
+            return row["status"] as? String == "pending" && item.id == approvalId &&
+                item.sessionScopeId == sessionScopeId && item.expiresAtMs == expiresAtMs && expiresAtMs > now &&
+                item.choices.contains { $0.decision == decision && $0.scope == scope }
+        }
+
+        var payload: [String: Any] {
+            var row: [String: Any] = ["approval_id": approvalId, "decision": decision,
+                "notification_channel": "ui", "reason": NSNull(), "expires_at_ms": NSNull(), "expected_message_revision": NSNull()]
+            if let scope {
+                row["allow_always_scope"] = scope
+                row["always_scope"] = scope
+            }
+            return row
+        }
+
+        func acknowledges(_ raw: [String: Any]) -> Bool {
+            let row = MuseApprovals.detail(raw)
+            return row["approval_id"] as? String == approvalId && row["decision"] as? String == decision &&
+                ["approved", "denied", "decided"].contains(row["status"] as? String ?? "")
+        }
+    }
+
+    static func pending(_ raw: [String: Any]) -> [Item]? {
+        let root = raw["result"] as? [String: Any] ?? raw
+        guard let items = (root["pending_approvals"] ?? root["pending"]) as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        var result: [Item] = []
+        for row in items {
+            let item = Item(row)
+            guard !item.id.isEmpty, seen.insert(item.id).inserted else { return nil }
+            result.append(item)
+        }
+        return result
+    }
+
+    private static func detail(_ raw: [String: Any]) -> [String: Any] {
+        let root = (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+        return root["approval"] as? [String: Any] ?? root
+    }
+}

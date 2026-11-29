@@ -395,16 +395,15 @@ final class ManagerSessions {
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         let readKinds = provider == "hark" ?
             ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "observeTasks"] :
-            ["list", "unreadCount", "museArtifacts"]
+            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota"]
         if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
             let file = try ManagerAccountFile.load(accountFile)
-            if kind == "observeTasks", timed["automatic"] as? Bool == true {
-                let index = try file.index(provider: provider, id: uuid)
-                guard file.accounts[index]["taskNotifications"] as? Bool == true else {
-                    throw SessionError(message: "自动任务检测暂缓")
-                }
+            let index = try file.index(provider: provider, id: uuid)
+            let notifications = file.accounts[index]["taskNotifications"] as? Bool == true
+            if kind == "observeTasks", timed["automatic"] as? Bool == true, !notifications {
+                throw SessionError(message: "自动任务检测暂缓")
             }
             let spec = try file.openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
@@ -412,7 +411,8 @@ final class ManagerSessions {
             guard let context = request["context"] as? String, initial["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
             }
-            let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30, "harkRecovery": 44, "observeTasks": 32]
+            let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30,
+                "harkRecovery": 44, "observeTasks": 32, "history": 18, "listApprovals": 60, "decideApproval": 60, "nativeQuota": 60]
             let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
@@ -423,6 +423,15 @@ final class ManagerSessions {
                 result = try await reader.response(kind: kind, thread: timed["threadId"] as? String,
                     tier: timed["tier"] as? String, cancellation: cancellation)
             } else {
+                if kind == "listApprovals", cookies.isEmpty {
+                    return MuseAccountReader.approvalFailure("no_cookies", error: "该账号还没有 muse.ai 登录态")
+                }
+                if kind == "observeTasks", cookies.isEmpty {
+                    return ["activity": NSNull(), "pending": NSNull(), "completed": [String](), "tier": timed["tier"] as? String ?? "watch"]
+                }
+                if kind == "nativeQuota", cookies.isEmpty {
+                    return ["ok": false, "quota": NSNull(), "diag": [String](), "error": "该账号没有 Muse 登录态。"]
+                }
                 let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
                 switch kind {
                 case "list":
@@ -434,6 +443,46 @@ final class ManagerSessions {
                         throw SessionError(message: "服务未返回可核验的计数")
                     }
                     result = ["count": count]
+                case "history":
+                    let thread = (timed["threadId"] as? String).flatMap(UUID.init(uuidString:))
+                    guard let parkedAt = timed["parkedAtMs"] as? UInt64, parkedAt > 0 else {
+                        throw SessionError(message: "前台历史时间无效。")
+                    }
+                    result = try await reader.foregroundHistory(thread: thread, primary: timed["primary"] as? Bool == true,
+                        parkedAt: parkedAt, cancellation: cancellation)
+                case "listApprovals":
+                    result = try await reader.approvals(cancellation: cancellation)
+                case "nativeQuota":
+                    result = try await reader.quota(cancellation: cancellation)
+                case "decideApproval":
+                    guard let raw = timed["decision"] as? [String: Any] else {
+                        throw SessionError(message: "审批选择或标识无效")
+                    }
+                    let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: JSONSerialization.data(withJSONObject: raw))
+                    let routing = try file.routingIdentity(provider: provider, id: uuid)
+                    try await reader.decide(decision, cancellation: cancellation) { confirmed in
+                        try ManagerSnapshot.editFile(self.accountFile) { current in
+                            try current.recordApproval(id: uuid, context: routing, approval: decision.approvalId, confirm: confirmed)
+                        }
+                    }
+                    return [:]
+                case "observeTasks":
+                    let tier = timed["tier"] as? String ?? "watch"
+                    let windows = ["idle": 5, "watch": 5, "live": 18]
+                    guard let seconds = windows[tier] else { throw SessionError(message: "任务监听档位无效") }
+                    if notifications {
+                        let approvals = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
+                        async let activity = reader.watch(seconds: seconds, cancellation: cancellation)
+                        async let pending = approvals.approvals(cancellation: cancellation)
+                        let (status, completed) = try await activity
+                        let report = (try await pending)["result"] as? [String: Any]
+                        let items = report?["ok"] as? Bool == true ? report?["items"] : nil
+                        result = ["activity": status as Any? ?? NSNull(), "completed": completed,
+                                  "pending": items ?? NSNull(), "tier": tier]
+                    } else {
+                        let (status, completed) = try await reader.watch(seconds: seconds, cancellation: cancellation)
+                        result = ["activity": status as Any? ?? NSNull(), "completed": completed, "pending": NSNull(), "tier": tier]
+                    }
                 default:
                     guard let thread = (timed["threadId"] as? String).flatMap(UUID.init(uuidString:)) else {
                         throw SessionError(message: "会话标识无效")
@@ -494,11 +543,15 @@ final class ManagerSessions {
         let id = uuid.lowercased()
         if let existing = quotaRequests[id] { return try await existing.value }
         let task = Task { @MainActor in
-            var request = try queryRequest(kind: "nativeQuota", provider: "muse", uuid: id)
+            let request = try queryRequest(kind: "nativeQuota", provider: "muse", uuid: id)
+            let reading = try ManagerAccountFile.load(accountFile)
+            let context = try reading.routingIdentity(provider: "muse", id: id)
             let response = try await query(request, provider: "muse", uuid: id)
-            request["kind"] = "applyNativeQuota"
-            request["quota"] = response["quota"] ?? NSNull()
-            let payload = try ManagerSnapshot.session(request, file: accountFile)
+            try Task.checkCancellation()
+            let payload = try ManagerSnapshot.editFile(accountFile) { file in
+                try file.applyNativeQuota(id: id, context: context, quota: response["quota"])
+                return file.snapshot()
+            }
             onUpdate(payload, session, committed, nil)
             return response
         }
@@ -508,15 +561,19 @@ final class ManagerSessions {
     }
 
     func approvals(uuid: String) async throws -> [String: Any] {
-        var request = try queryRequest(kind: "listApprovals", provider: "muse", uuid: uuid)
+        let request = try queryRequest(kind: "listApprovals", provider: "muse", uuid: uuid)
+        let before = try ManagerAccountFile.load(accountFile)
+        let context = try before.routingIdentity(provider: "muse", id: uuid)
         let response = try await query(request, provider: "muse", uuid: uuid)
         guard let result = response["result"] as? [String: Any] else {
             throw SessionError(message: "无法读取审批结果。")
         }
-        if let count = response["count"] as? NSNumber {
-            request["kind"] = "applyApprovalCount"
-            request["count"] = count
-            let payload = try ManagerSnapshot.session(request, file: accountFile)
+        if let count = response["count"] as? NSNumber, let value = UInt64(count.stringValue) {
+            try Task.checkCancellation()
+            let payload = try ManagerSnapshot.editFile(accountFile) { file in
+                try file.applyApprovalCount(id: uuid, context: context, count: value)
+                return file.snapshot()
+            }
             onUpdate(payload, session, committed, nil)
         }
         return result
@@ -559,7 +616,7 @@ final class ManagerSessions {
         let accounts = snapshot["accounts"] as? [[String: Any]] ?? []
         let sequence = nextSequence
         var targets: [QuotaSyncRunner.Target] = []
-        var contexts: [String: String] = [:]
+        var contexts: [String: Data] = [:]
         var diagnostics: [[String: Any]] = []
         var positions: [String: Int] = [:]
         for row in accounts {
@@ -570,9 +627,10 @@ final class ManagerSessions {
             var diagnostic: [String: Any] = ["account": String(id.suffix(8)), "provider": service,
                 "proxy": "push_failed", "network": "not_attempted", "quota": "not_updated"]
             defer { diagnostics.append(diagnostic) }
-            guard let input = try? ManagerSnapshot.session(["kind": "pageQuotaTarget", "providerId": service, "uuid": id], file: accountFile),
+            guard let file = try? ManagerAccountFile.load(accountFile),
+                  let input = try? file.openSession(provider: service, id: id),
                   let account = try? JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: input)),
-                  let context = input["context"] as? String else { continue }
+                  let context = try? file.routingIdentity(provider: service, id: id) else { continue }
             let expected = account.proxy ?? AccountProxyStore.directMarker
             if coordinator.accountProxyConfig(uuid: id) != expected {
                 guard coordinator.setAccountProxy(uuid: id, config: account.proxy).applied else { continue }
@@ -614,10 +672,12 @@ final class ManagerSessions {
                 continue
             }
             do {
-                let applied = try ManagerSnapshot.session(["kind": "applyPageQuota", "providerId": result.providerId,
-                    "uuid": id, "context": context, "result": result.json], file: accountFile)
-                diagnostics[index]["quota"] = applied["quota"]
-                updated = applied["snapshot"] as? [String: Any]
+                let applied = try ManagerSnapshot.editFile(accountFile) { file in
+                    let state = try file.applyPageQuota(provider: result.providerId, id: id, context: context, result: result.json)
+                    return (state, file.snapshot())
+                }
+                diagnostics[index]["quota"] = applied.0
+                updated = applied.1
             } catch {
                 diagnostics[index]["quota"] = "save_failed"
             }
@@ -685,25 +745,29 @@ final class ManagerSessions {
             request["timezone"] = timezone
             request["tier"] = tier
             request["automatic"] = automatic
+            let before = try ManagerAccountFile.load(accountFile)
+            let context = try before.routingIdentity(provider: provider, id: key)
             let native = try await query(request, provider: provider, uuid: key)
             try Task.checkCancellation()
             guard !automatic || automaticTaskPollingAvailable || usesTaskFixture else {
                 throw SessionError(message: "系统已暂停自动任务监听")
             }
-            request["kind"] = "applyTaskObservation"
-            request["native"] = native
-            request["active"] = session?.uuid == key
-            let updated = try ManagerSnapshot.session(request, file: accountFile)
-            if let payload = updated["snapshot"] as? [String: Any] {
+            let (payload, notices) = try ManagerSnapshot.editFile(accountFile) { file -> ([String: Any]?, [[String: Any]]) in
+                let index = try file.index(provider: provider, id: key)
+                let previous = NSDictionary(dictionary: file.accounts[index])
+                let notices = try file.applyTaskObservation(provider: provider, id: key, context: context,
+                    automatic: automatic, active: session?.uuid == key, observed: native)
+                let snapshot = previous.isEqual(to: file.accounts[index]) ? nil : file.snapshot()
+                return (snapshot, notices)
+            }
+            if let payload {
                 updateUnreadBadge(from: payload)
                 onUpdate(payload, session, committed, nil)
             }
-            if let notices = updated["notices"] as? [[String: Any]] {
-                for notice in notices {
-                    guard let data = try? JSONSerialization.data(withJSONObject: notice),
-                          let args = try? JSONDecoder().decode(TaskNotificationArgs.self, from: data) else { continue }
-                    deliverTaskNotification(args)
-                }
+            for notice in notices {
+                guard let data = try? JSONSerialization.data(withJSONObject: notice),
+                      let args = try? JSONDecoder().decode(TaskNotificationArgs.self, from: data) else { continue }
+                deliverTaskNotification(args)
             }
             var activity = native["activity"] as? String
             var source: String? = activity == nil ? nil : "native"
@@ -818,13 +882,16 @@ final class ManagerSessions {
         var request = try queryRequest(kind: "unreadCount", provider: provider, uuid: uuid)
         request["timezone"] = timezone
         let result = try await query(request, provider: provider, uuid: uuid)
+        let current = try queryRequest(kind: "unreadCount", provider: provider, uuid: uuid)
         guard nextSequence == sequence, session?.uuid != uuid,
-              let count = result["count"] as? NSNumber else {
+              let count = result["count"] as? NSNumber, let value = UInt64(count.stringValue),
+              current["context"] as? String == request["context"] as? String else {
             throw SessionError(message: "账号有变化，未读状态未更新。")
         }
-        request["kind"] = "applyManualUnread"
-        request["count"] = count
-        let payload = try ManagerSnapshot.session(request, file: accountFile)
+        let payload = try ManagerSnapshot.editFile(accountFile) { file in
+            try file.applyUnread(provider: provider, id: uuid, count: value)
+            return file.snapshot()
+        }
         updateUnreadBadge(from: payload)
         onUpdate(payload, session, committed, nil)
         return count
@@ -885,10 +952,13 @@ final class ManagerSessions {
                     request["primary"] = target["primary"]
                     let observed = try await self.query(request, provider: "muse", uuid: uuid)
                     guard !Task.isCancelled, self.canCatchUp, self.nextSequence == sequence else { return }
-                    request["kind"] = "applyUnread"
-                    request["hasHistoryTarget"] = target["threadId"] != nil || target["primary"] as? Bool == true
-                    request["observation"] = observed
-                    let payload = try ManagerSnapshot.session(request, file: self.accountFile)
+                    let latest = try self.queryRequest(kind: "history", provider: "muse", uuid: uuid)
+                    guard latest["context"] as? String == request["context"] as? String else { continue }
+                    let payload = try ManagerSnapshot.editFile(self.accountFile) { file in
+                        try file.applyMuseHistory(id: uuid, observation: observed,
+                            hasTarget: target["threadId"] != nil || target["primary"] as? Bool == true)
+                        return file.snapshot()
+                    }
                     self.updateUnreadBadge(from: payload)
                     self.onUpdate(payload, nil, false, nil)
                 } catch {

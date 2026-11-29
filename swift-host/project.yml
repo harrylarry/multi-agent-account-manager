@@ -28,6 +28,9 @@ targets:
       - MuseWire.swift
       - MuseTransport.swift
       - MuseAccountReader.swift
+      - MuseApprovals.swift
+      - MuseWatch.swift
+      - MuseQuota.swift
       - ManagerCredentials.swift
       - ManagerProxyPool.swift
       - ManagerProxyMeasurement.swift

@@ -92,6 +92,71 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(file.accounts.first?["authState"] as? String, "logged_out")
     }
 
+    func testQuotaKeepsNativeObservationAndRejectsStaleRouting() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try file.routingIdentity(provider: "muse", id: id)
+        try file.applyNativeQuota(id: id, context: context, quota: ["tier": "Fixture", "percentUsed": 27,
+                                                                  "usageObserved": true, "window": "week", "resetsAtMs": 0])
+        XCTAssertEqual(file.accounts[0]["quotaPercent"] as? Int, 73)
+        let page: [String: Any] = ["authenticated": true, "quotaText": "已用 31%", "quotaPercent": 69, "observation": "loaded"]
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page), "native_retained")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        try file.applyNativeQuota(id: id, context: context, quota: NSNull())
+        XCTAssertEqual((file.accounts[0]["quotaObservation"] as? [String: Any])?["stale"] as? Bool, true)
+        file.accounts[0]["timezone"] = "Asia/Shanghai"
+        XCTAssertThrowsError(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page))
+    }
+
+    func testTaskNotificationsAreScopedAndDeduplicated() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
+            "authState": "authenticated", "taskNotifications": true]])
+        let context = try file.routingIdentity(provider: "muse", id: id)
+        let expiry = Int64(Date.now.addingTimeInterval(600).timeIntervalSince1970 * 1_000)
+        let observation: [String: Any] = ["completed": ["done"], "pending": [
+            ["id": "approval", "status": "pending", "sessionScopeId": "fixture", "expiresAtMs": expiry,
+             "choices": [["decision": "deny"], ["decision": "allow_always"]]],
+            ["id": "expired", "status": "pending", "sessionScopeId": "fixture", "expiresAtMs": 1]
+        ]]
+        let notices = try file.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: false, active: false, observed: observation)
+        XCTAssertEqual(notices.count, 2)
+        let shortcut = try XCTUnwrap(notices.last?["approval"] as? [String: Any])
+        XCTAssertEqual(shortcut["uuid"] as? String, id)
+        XCTAssertEqual(shortcut["allow"] as? Bool, false)
+        XCTAssertEqual(shortcut["deny"] as? Bool, true)
+        XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
+        XCTAssertEqual(file.accounts[0]["pendingApprovalCount"] as? Int, 1)
+        XCTAssertTrue(try file.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: false, active: false, observed: observation).isEmpty)
+    }
+
+    func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
+         "scope":"entity","permanentConfirmed":true}
+        """.utf8))
+        try decision.validate()
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        XCTAssertFalse(decision.stillMatches(detail, now: 200))
+        detail["session_scope_id"] = "other"
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
+        XCTAssertFalse(decision.acknowledges(detail))
+        XCTAssertTrue(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "status": "approved"]))
+        XCTAssertNil(MuseApprovals.pending(["pending": [detail, detail]]))
+
+        var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
+        let context = try store.routingIdentity(provider: "muse", id: id)
+        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false))
+        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true))
+    }
+
     @MainActor
     func testNativeSessionCachePreservesLegacyRowsAcrossRestarts() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -146,6 +211,60 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(reply.stream, stream)
         XCTAssertTrue(reply.end)
         XCTAssertEqual(reply.body, Data("{}".utf8))
+    }
+
+    func testMuseHistoryAndArtifactsRequireConversationOwnership() throws {
+        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
+        let other = UUID()
+        let history = Data("""
+        {"result":{"session_id":"\(thread.uuidString)","chat_events":[
+          {"seq":2,"event_name":"message.assistant","message_id":"a","reply_to_message_id":"u",
+           "visibility":"public","occurred_at_ms":200,"payload":{"status":"completed"}},
+          {"seq":1,"event_name":"message.user","message_id":"u","payload":{}}
+        ]}}
+        """.utf8)
+        let observed = try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 100))
+        XCTAssertEqual(observed, "a")
+        XCTAssertNil(try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 201)))
+        let unmatched = MuseAccountReader.historyCompletion(history, thread: other, after: 100)
+        XCTAssertTrue(unmatched == nil)
+        let artifacts = Data("""
+        {"items":[
+          {"thread_id":"\(thread.uuidString)","id":"a","name":"folder/report.pdf?hidden=token"},
+          {"session_id":"\(thread.uuidString)","thread_id":"\(other.uuidString)","id":"b","name":"other.pdf"},
+          {"id":"c","name":"unscoped.pdf"}
+        ]}
+        """.utf8)
+        let report = try MuseAccountReader.artifacts(artifacts, thread: thread)
+        XCTAssertEqual(report["names"] as? [String], ["report.pdf"])
+        XCTAssertEqual(report["unscoped"] as? Int, 1)
+    }
+
+    func testMuseTaskObservationUsesLiveCompletionOnly() {
+        var watch = MuseWatchTracker()
+        for line in [
+            #"{"type":"event","event":"message.assistant","seq":1,"payload":{"message_id":"history","status":"completed"}}"#,
+            #"{"type":"event","event":"delta.message_start","seq":2,"payload":{"message_id":"live"}}"#,
+            #"{"type":"event","event":"delta.message_done","seq":3,"payload":{"message_id":"live","status":"completed"}}"#,
+            #"{"type":"event","event":"agent.status","seq":4,"payload":{"activity_code":"needs_approval"}}"#,
+            #"{"type":"event","event":"agent.status","seq":4,"payload":{"activity_code":"online"}}"#
+        ] { watch.observe(Data(line.utf8)) }
+        XCTAssertEqual(watch.completed, ["live"])
+        XCTAssertEqual(watch.activity, "approval")
+    }
+
+    func testMuseQuotaDiscoveryAndFlightKeepUnobservedUsageDistinct() throws {
+        let action = String(repeating: "a", count: 42)
+        XCTAssertEqual(MuseQuota.action("createServerReference(\"\(action)\",null,\"fetchSubscriptionAction\")"), action)
+        XCTAssertEqual(MuseQuota.chunkPaths("/_next/static/immutable/chunks/one.js static/chunks/two.js static/chunks/two.js"),
+            ["/_next/static/immutable/chunks/one.js", "/_next/static/chunks/two.js"])
+        XCTAssertNil(MuseQuota.flight(#"0:{"success":false,"subscription":{"tier":{"name":"Test"}}}"#))
+        let tierOnly = try XCTUnwrap(MuseQuota.flight(#"0:{"success":true,"subscription":{"tier":{"name":"Test"}}}"#))
+        XCTAssertEqual(tierOnly["usageObserved"] as? Bool, false)
+        let zero = try XCTUnwrap(MuseQuota.flight(#"a:{"success":true,"subscription":{"usage":{"percent_used":0,"resets_at":1700000000}}}"#))
+        XCTAssertEqual(zero["usageObserved"] as? Bool, true)
+        XCTAssertEqual(zero["percentUsed"] as? Int64, 0)
+        XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
     }
 
     func testHarkReadResponseValidation() throws {

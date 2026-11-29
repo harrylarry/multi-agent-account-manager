@@ -282,6 +282,12 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 
 ## #38 / PR #39 全 Swift 改写仍在进行
 
-原 Tauri 应用基线为 `0bd4341`。迁移分支的 9 项模拟器回归基线为 `9deb252`，保留用于同场景复测。账号资料、Cookie 编解码、代理池与测速、加密文件与局域网备份、Hark 只读会话与回复补同步已有 Swift 实现。Muse 会话列表、未读总数和产物使用 Swift Noise 网关。SwiftUI 管理页通过调试入口启用，日常构建继续使用原管理页。
+原 Tauri 日常版基线为 `0bd4341`，main 核对点为 `1155ef3`。在 `feat/swift-tauri-host-migration` 继续开发。原管理页与会话控制器的 9 项模拟器回归基线为 `9deb252`。现有 SwiftUI 管理页通过模拟器调试入口启用，日常构建继续使用原管理页。账号资料、Cookie 编解码、代理池与测速、加密文件与局域网备份、Hark 会话和回复补同步、原生会话缓存迁移已有 Swift 实现。
 
-仍待迁移原管理页的全部入口、Muse 历史与联网额度及审批、两服务的发送和对账台账等 Rust 服务，并在同一提交验证模拟器、独立打包和原版同签名覆盖升级。真机验收集中安排，PR 保持草稿。提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
+Muse 的 Swift Noise 读链路已接入会话、产物、未读和前台历史补同步。额度 Server Action 发现、审批读取与提交前复查、任务订阅也已接入 Swift。配套测试覆盖协议向量、审批归属和重复提交、额度语义，以及任务通知去重。以上最近一批以对应 CI 结论为准，模拟器环境使用测试数据，服务联网和同签名升级还须真机核验。
+
+接续先查看草稿 PR 的最新 HEAD 和 Actions。若有失败，下载 `original-manager` 日志，修复后同提交复跑。上一轮 `5be35fe` 的原版 Rust 测试和原 Tauri IPA 已通过。更早的 `f57381f` 有 6 个 Swift 核心与 6 个 UI 用例通过，Hark 未读用例卡在模拟页的 Cookie 存储初始化。后续对模拟页增加了有界重试。前两轮 Xcode 编译问题分别是 Hark 初始化器访问控制与读取超时的类型推断，两项修复已包含在 `5be35fe`。
+
+剩余重点是把 Muse/Hark 新建会话、回执和只读对账连同共用的 `send-ledger.json` 整体迁到 Swift。当前 Rust 发送服务对该台账使用进程内缓存。切换时须一次性移交台账写入权，保留旧 `UNKNOWN`、Muse 的 26 秒只读核对和 Hark 的响应关联，避免双写与自动重发。之后迁走会话上下文和账号文件写锁的 FFI，并移除 Swift 目标的 Cargo、Rust 静态库和前端打包链。原生管理页还需按原版逐项对照，重点核查模型指纹、账号诊断、管理入口、布局和操作顺序。原 Tauri 构建继续作为对照。
+
+集中模拟器验收、最终 IPA、依赖核查和同签名覆盖升级待完成。仅用非主力 Muse/Hark 账号做最终真机验收，PR 保持草稿。最新提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
