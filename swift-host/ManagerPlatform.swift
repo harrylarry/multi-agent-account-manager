@@ -69,7 +69,7 @@ enum ManagerPlatform {
     }
 
     static func checkUpdate() async throws -> Update {
-        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.26"
+        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         func result(version: String, notes: String, date: String?, url: String?, digest: String?,
@@ -94,7 +94,8 @@ enum ManagerPlatform {
         }
         guard (200..<300).contains(status) else { throw SessionError(message: "检查更新失败（GitHub API HTTP \(status)）") }
         let info = try decoder.decode(Release.self, from: bytes)
-        let asset = info.assets?.first { $0.name.lowercased().hasSuffix(".ipa") }
+        let asset = info.assets?.first { $0.name == "diehao-swift-upgrade-unsigned.ipa" }
+            ?? info.assets?.first { $0.name.lowercased().hasSuffix(".ipa") }
         return result(version: info.tagName, notes: info.body ?? "", date: info.publishedAt, url: asset?.browserDownloadUrl,
                       digest: asset?.digest, filename: asset?.name, size: asset?.size, page: info.htmlUrl)
     }
@@ -128,6 +129,7 @@ enum ManagerPlatform {
 
     private static func cleanVersion(_ raw: String) -> String {
         let version = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if version.hasPrefix("ios-v") { return String(version.dropFirst("ios-v".count)) }
         return version.hasPrefix("v") ? String(version.dropFirst()) : version
     }
 

@@ -4,8 +4,8 @@
 
 - **公开发布**：[Tauri iOS 0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21) 为最新公开 Release，未签名 IPA 最低 iOS 17.0。
 - **默认分支**：已包含 [#40 文档更新](https://github.com/harrylarry/multi-agent-account-manager/pull/40)（`c3361aa`）。`1155ef3` 合入 T1 独立原型骨架，仍有对应 [Tauri iOS CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46131515918)。0.1.26 的 Tauri 日常版构建来自 #16 合入后的 [CI 46003223632](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，该构建未发布为 Release。
-- **迁移实现**：[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)（`1e2e7fb`）是唯一交付路线，仍为草稿。[基线 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46268510296) 通过，原生模拟器 30/30、原管理页对照 10/10。
-- **当前复测**：刷新、额度和未读补丁在 `fix/swift-host-account-refresh`（`0ee2580`），未进入 #39。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 原生模拟器 33/33，产出 [未签名同标识 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877)，版本 0.1.26 (1)、arm64、iOS 26.0+、包标识 `com.ldjx.accountmanager`。IPA SHA-256 为 `835757300cdeca954fde59dbde470d144fe6475347d9bc5490a7aca232188a4b`。产物可能过期，候选以 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 为准。
+- **迁移实现**：[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 集成刷新修复和首发入口。首发目标为 Swift 0.2.1 (2)、arm64、iOS 26.0+、包标识 `com.ldjx.accountmanager`，公开包从最终 `main` 构建。
+- **刷新回执所用指引**：`0ee2580` 的[原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 为 33/33，产出 [0.1.26 (1) 未签名同标识复测包](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877)，IPA SHA-256 为 `835757300cdeca954fde59dbde470d144fe6475347d9bc5490a7aca232188a4b`。
 - **待验**：以原签名身份在非主力 Muse/Hark 资料上覆盖，核对 UUID、离线缓存、登录及代理凭据，再复测下拉、额度和未读。以 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md) 执行，将结果记录到 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
 
 ### 刷新真机回执与本地集成

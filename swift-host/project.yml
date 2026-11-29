@@ -67,8 +67,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: 用于在同一 Wi-Fi 下传输加密的账号资料备份。
         INFOPLIST_KEY_NSCameraUsageDescription: 用于扫描叠号局域网备份配对码。
-        MARKETING_VERSION: "0.1.26"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "2"
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG DIEHAO_SESSION_TESTS"

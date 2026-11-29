@@ -17,6 +17,7 @@ on:
       - 'package*.json'
       - '.github/workflows/ios.yml'
       - '.github/workflows/swift-host.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,12 +44,14 @@ jobs:
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Generate the Swift Xcode project
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -123,13 +126,22 @@ jobs:
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
           if-no-files-found: error
       - name: Build the unsigned same-identifier upgrade candidate
+        shell: bash
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/SwiftPreview" CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath "$RUNNER_TEMP/SwiftUpgrade" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName=叠号 build
-          app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
+          app="$RUNNER_TEMP/SwiftUpgrade/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          if otool -l "$app/DiehaoManager" | grep 'cmd LC_CODE_SIGNATURE'; then
+            echo "The Swift upgrade app unexpectedly contains a code signature."
+            exit 1
+          fi
           test ! -d "$app/Assets"
           test -z "$(find "$app" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -print -quit)"
           if nm "$app/DiehaoManager" | grep -E 'diehao_manager_|diehao_with_account_write_lock'; then
@@ -142,10 +154,59 @@ jobs:
           ditto -c -k --keepParent Payload ../diehao-swift-upgrade-unsigned.ipa
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-upgrade-unsigned.ipa | tee diehao-swift-upgrade-unsigned.ipa.sha256
+      - name: Prepare iOS update manifest from the Swift IPA
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import re
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          output = Path(os.environ["RUNNER_TEMP"])
+          ipa = output / "diehao-swift-upgrade-unsigned.ipa"
+          with ZipFile(ipa) as archive:
+              info = plistlib.loads(archive.read("Payload/DiehaoManager.app/Info.plist"))
+          version = info["CFBundleShortVersionString"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit(f"Invalid iOS release version: {version}")
+          releases = f'{os.environ["GITHUB_SERVER_URL"]}/{os.environ["GITHUB_REPOSITORY"]}/releases'
+          tag = f"ios-v{version}"
+          with ipa.open("rb") as package:
+              digest = hashlib.file_digest(package, "sha256").hexdigest()
+          manifest = {
+              "version": version,
+              "release_page_url": f"{releases}/tag/{tag}",
+              "platforms": {"ios": {
+                  "url": f"{releases}/download/{tag}/{ipa.name}",
+                  "sha256": digest,
+                  "filename": ipa.name,
+                  "size": ipa.stat().st_size,
+              }},
+          }
+          (output / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write(f'Swift {tag} ({info["CFBundleVersion"]}) from `{os.environ["GITHUB_SHA"]}`\n\n'
+                            f'IPA SHA-256: `{digest}`\n')
+          PY
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'workflow_dispatch'
         with:
           name: diehao-swift-upgrade-unsigned
           path: ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: diehao-swift-release-unsigned
+          path: |
+            ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa
+            ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa.sha256
+            ${{ runner.temp }}/latest.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()

@@ -1,11 +1,12 @@
 # 叠号 iOS 更新日志
 
-本仓库从上游 v0.1.5 开始移植 iPhone。以下日期保留各条目原有的发布或开发记录。公开 iOS Release 为 [0.1.5](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.5)、[0.1.13](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.13)、[0.1.16](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.16) 和 [0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21)。最新公开 IPA 为 0.1.21（最低 iOS 17.0，需签名侧载）。后续主线、Spike 与迁移候选按各自状态记录。
+本仓库从上游 v0.1.5 开始移植 iPhone。下文保留各条目原有的发布和开发记录。公开安装包及实际发布日期见 [GitHub Releases](https://github.com/harrylarry/multi-agent-account-manager/releases)。
 
-## 开发中（Unreleased）
+## 0.2.1（Swift iOS 首发）
 
-- 同容器原生 Swift 迁移为当前交付路线。[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 仍为草稿，目标是续用既有账号与会话数据。原签名覆盖安装、真实 Muse/Hark 会话及代理凭据仍待设备验收。[Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)
-- 下拉进度、额度和未读修复在独立分支 [`0ee2580`](https://github.com/harrylarry/multi-agent-account-manager/commit/0ee258086ebb9c756ce65e81047e43f9bca752fb)。[CI 46284470586](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 原生 33/33，[未签名同标识候选](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877) 待真机复测。该修复尚未进入 #39 或 `main`。
+- 原生 Swift 宿主使用原包标识 `com.ldjx.accountmanager`，构建号 2，最低 iOS 26.0，提供 arm64 未签名 IPA。覆盖时沿用原签名身份和 App ID。原账号 UUID、网页登录态、代理凭据和缓存的真机续用仍待逐项验收。[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)
+- 集成下拉进度、额度和未读刷新修复。用户回报「已经可以正常刷新」，未单列实际构建 SHA，也未分项回报下拉提示与进度、详情额度和未读。[刷新修复](https://github.com/harrylarry/multi-agent-account-manager/commit/0ee258086ebb9c756ce65e81047e43f9bca752fb)
+- Swift 工作流从最终 `main` 构建发布 IPA，并用包体生成 iOS 更新清单。应用内兼容 GitHub 的 `ios-v*` 标签。
 - T2–T10 独立 Swift App 作为历史原型收尾，各阶段记录与仍有效的验收要求见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
 
 ## 0.2.0（2026-11-28，T1 骨架合入 main）

@@ -499,6 +499,8 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://example.test; https://example.test/path"))
         XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://user@example.test:8080"))
         XCTAssertTrue(ManagerPlatform.isNewer("v0.2.1", than: "0.2.0"))
+        XCTAssertTrue(ManagerPlatform.isNewer(" ios-v0.2.1\n", than: "0.2.0"))
+        XCTAssertFalse(ManagerPlatform.isNewer("ios-v0.2.1", than: "0.2.1"))
         XCTAssertNil(ManagerPlatform.updateURL("https://github.com.example.test/file.ipa"))
         XCTAssertNil(ManagerProxyMeasurement.exitReport(["ip": "not-an-ip"]))
         let exit = try XCTUnwrap(ManagerProxyMeasurement.exitReport(["ip": "192.0.2.1",
