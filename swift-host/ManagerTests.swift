@@ -513,7 +513,8 @@ final class ManagerTests: XCTestCase {
 
         func signInAndCompose(_ alias: String, text: String) -> XCUIElement {
             let row = app.buttons["manager.open.\(alias)"]
-            XCTAssertTrue(row.waitForExistence(timeout: 30), app.debugDescription)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: row)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, app.debugDescription)
             row.tap()
             signIn(in: app)
             assertFixtureState("已保留本账号登录态", in: app)

@@ -799,6 +799,8 @@ struct NativeManagerView: View {
                     Spacer()
                     if let quota = account.quota { Text(quota).font(.subheadline.monospacedDigit().weight(.semibold)) }
                 }
+                .frame(maxWidth: .infinity, minHeight: 59, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manager.open.\(account.alias)")
