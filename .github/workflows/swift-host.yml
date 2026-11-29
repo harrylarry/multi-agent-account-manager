@@ -1,4 +1,4 @@
-name: Original manager on Swift host
+name: Swift manager and original comparison
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: swift-original-host-${{ github.ref }}
+  group: swift-native-manager-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,31 +37,19 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
-  original-manager:
+  native-manager:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build && npm test && npm run build:swift-manager
-      - name: Build shared Rust service and test original account parsing
-        run: |
-          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-          cargo test --locked --manifest-path swift-host/core/Cargo.toml
-          cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios-sim
-          cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios
       - name: Generate the Swift Xcode project
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate --spec swift-host/project.yml
-      - name: Test original manager and UIKit navigation
+      - name: Test native manager and UIKit navigation
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
@@ -76,7 +64,11 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+            -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
+            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - name: Build unsigned Swift preview IPA
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
@@ -84,6 +76,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/SwiftPreview" CODE_SIGNING_ALLOWED=NO build
           app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+          test ! -d "$app/Assets"
+          test -z "$(find "$app" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -print -quit)"
+          if nm "$app/DiehaoManager" | grep -E 'diehao_manager_(query|session)|diehao_with_account_write_lock'; then
+            echo "The Swift app unexpectedly links the old Rust bridge."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/SwiftIPA/Payload"
           cp -R "$app" "$RUNNER_TEMP/SwiftIPA/Payload/"
           cd "$RUNNER_TEMP/SwiftIPA"
@@ -95,6 +93,77 @@ jobs:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
           if-no-files-found: error
+      - name: Build the unsigned same-identifier upgrade candidate
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/SwiftPreview" CODE_SIGNING_ALLOWED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName=叠号 build
+          app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
+          test ! -d "$app/Assets"
+          mkdir -p "$RUNNER_TEMP/SwiftUpgradeIPA/Payload"
+          cp -R "$app" "$RUNNER_TEMP/SwiftUpgradeIPA/Payload/"
+          cd "$RUNNER_TEMP/SwiftUpgradeIPA"
+          ditto -c -k --keepParent Payload ../diehao-swift-upgrade-unsigned.ipa
+          cd "$RUNNER_TEMP"
+          shasum -a 256 diehao-swift-upgrade-unsigned.ipa > diehao-swift-upgrade-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-swift-upgrade-unsigned
+          path: ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-manager-simulator
+          path: ${{ runner.temp }}/NativeManager.xcresult
+          if-no-files-found: ignore
+
+  original-manager-regression:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test && npm run build:swift-manager
+      - name: Build and exercise the original manager comparison
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("swift-host/project.yml")
+          spec = path.read_text()
+          entry = "      - App.swift\n"
+          assert spec.count(entry) == 1
+          spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
+          spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
+          path.with_name("project-original-test.yml").write_text(spec)
+          PY
+          xcodegen generate --spec swift-host/project-original-test.yml
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          device = next((d["udid"] for v in sorted(devices, reverse=True) if ".iOS-26" in v
+                         for d in devices[v] if d["name"].startswith("iPhone")), None)
+          if not device:
+              sys.exit("No available iOS 26 iPhone simulator.")
+          print(device)
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerTests \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
+            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
         with:

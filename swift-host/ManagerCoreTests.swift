@@ -3,6 +3,39 @@ import CryptoKit
 @testable import DiehaoManager
 
 final class ManagerCoreTests: XCTestCase {
+    @MainActor
+    func testSendLedgerRestoresUnknownAndStopsDuplicateSend() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let account = "8915f479-4e7e-42b3-b313-83430010883d"
+        let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
+        let ledger = ManagerSendLedger(accountFile: file)
+        let attempt = try ledger.begin(account: account, kind: .muse, text: "fixture message", conversation: "new")
+        try ledger.transition(attempt.sendID, to: .inFlight, conversation: thread)
+        let restarted = ManagerSendLedger(accountFile: file)
+        let pending = try XCTUnwrap(restarted.pending(account: account, kind: .muse, text: "fixture message"))
+        XCTAssertEqual(pending.conversationID, thread)
+        XCTAssertThrowsError(try restarted.begin(account: account, kind: .muse, text: "fixture message", conversation: thread))
+        XCTAssertNil(restarted.pending(account: account, kind: .hark, text: "fixture message"))
+        try restarted.transition(pending.sendID, to: .confirmed)
+        XCTAssertNil(restarted.pending(account: account, kind: .muse, text: "fixture message"))
+        let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
+        XCTAssertTrue(journal.contains("send_id"))
+        XCTAssertFalse(journal.contains("fixture message"))
+    }
+
+    func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
+        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
+        let digest = ManagerSendLedger.digest("fixture")
+        let history = Data("""
+        {"result":{"session_id":"\(thread.uuidString.lowercased())","messages":[{"id":"a","role":"user","text":"fixture"}]}}
+        """.utf8)
+        XCTAssertTrue(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: UUID(), digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
+        XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
+    }
     func testCookieValidationMatchesOriginalDomainsAndFormats() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let source = """

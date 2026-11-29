@@ -26,14 +26,16 @@ struct ManagerScreen: UIViewControllerRepresentable {
 }
 
 @MainActor
-final class ManagerController: UIViewController, WKNavigationDelegate {
+final class ManagerController: UIViewController {
     private let glass = ManagerGlassNavigation()
-    private var webView: WKWebView?
     private var snapshot: ManagerSnapshot?
     private var nativeManager: NativeManager?
     private var startupError: UILabel?
+    #if DIEHAO_ORIGINAL_MANAGER
+    private var webView: WKWebView?
     private var startupCheck: Task<Void, Never>?
     private lazy var bridge = ManagerMessageHandler(controller: self)
+    #endif
     private lazy var sessions = ManagerSessions(presenter: self, accountFile: accountFile, onUpdate: { [weak self] payload, spec, committed, notice in
         self?.applySession(payload, spec: spec, committed: committed, notice: notice)
     }, onEvent: { [weak self] name, payload in self?.publish(name, payload: payload) })
@@ -52,8 +54,11 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
             if ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
                !FileManager.default.fileExists(atPath: accountFile.path) {
-                for (provider, alias) in [("muse", "Muse A"), ("muse", "Muse B"), ("hark", "Hark A")] {
-                    _ = try ManagerSnapshot.session(["kind": "add", "providerId": provider, "alias": alias], file: accountFile)
+                try ManagerSnapshot.editFile(accountFile) { file in
+                    for (provider, alias) in [("muse", "Muse A"), ("muse", "Muse B"), ("hark", "Hark A")] {
+                        let id = try file.reserveAccount(provider: provider)
+                        try file.addProfile(provider: provider, id: id, options: ["alias": alias], route: nil)
+                    }
                 }
             }
             #endif
@@ -73,12 +78,11 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 self.snapshot?.setNotice(error.localizedDescription)
             }
         }
-        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
-        if ProcessInfo.processInfo.environment["DIEHAO_NATIVE_MANAGER_FIXTURE"] == "1", let snapshot {
-            showNativeManager(snapshot)
+        #if DIEHAO_ORIGINAL_MANAGER
+        if ProcessInfo.processInfo.environment["DIEHAO_NATIVE_MANAGER_FIXTURE"] == "1" {
+            if let snapshot { showNativeManager(snapshot) }
             return
         }
-        #endif
         guard let bundle = Bundle.main.url(forResource: "Assets", withExtension: nil) else {
             showError("缺少原版界面资源。")
             return
@@ -123,6 +127,9 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         }
         TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
+        #else
+        if let snapshot { showNativeManager(snapshot) }
+        #endif
     }
 
     private func showNativeManager(_ snapshot: ManagerSnapshot) {
@@ -151,6 +158,15 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         ApprovalNotificationDelegate.onAction = { [weak manager] in manager?.foreground() }
         TaskWatcher.shared.start()
         manager.foreground()
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if let fixture = ProcessInfo.processInfo.environment["DIEHAO_CREDENTIALS_FIXTURE"],
+           ["write", "read"].contains(fixture) {
+            Task {
+                do { manager.fixtureStatus = try await ManagerCredentialsFixture.run(fixture, sessions: sessions) }
+                catch { manager.fixtureStatus = "模拟器代理和 Cookie 自检失败 · " + error.localizedDescription }
+            }
+        }
+        #endif
     }
 
     @objc private func synchronizeForegroundQuota() {
@@ -208,9 +224,15 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         if name == "proxy-pool-binding-changed", let count = payload as? Int {
             nativeManager?.notice = "\(count) 个账号的原代理池条目已变化。当前保留原账号代理配置。"
         }
+#if DIEHAO_ORIGINAL_MANAGER
         webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.(name, payload)",
                                      arguments: ["name": name, "payload": payload], in: nil, in: .page, completionHandler: nil)
+        #endif
     }
+}
+
+#if DIEHAO_ORIGINAL_MANAGER
+extension ManagerController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -688,3 +710,5 @@ private final class ManagerAssets: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
+
+#endif

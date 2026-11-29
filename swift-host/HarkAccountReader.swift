@@ -240,9 +240,81 @@ struct HarkAccountReader {
         try await readJSON(path, items: items).value
     }
 
-    private func readJSON(_ path: String, items: [URLQueryItem]) async throws -> (value: Any, status: Int) {
+    func allocateConversation() async throws -> String {
+        let previous = try Self.projects(await read("/conversations"))
+        let main = try await mainID()
+        let title = "新对话 " + UUID().uuidString.prefix(8).lowercased()
+        let payload = try await readJSON("/conversations", items: [], body: ["title": title, "timezone": timezone, "autoTitle": false])
+        guard let row = payload.value as? [String: Any], let id = Self.projectID(row), id != main,
+              !previous.contains(where: { Self.projectID($0) == id }) else {
+            throw SessionError(message: "Hark 未证实新建的是独立会话")
+        }
+        for _ in 0..<3 {
+            let rows = try Self.projects(await read("/conversations"))
+            if rows.contains(where: { Self.projectID($0) == id && $0["title"] as? String == title }) { return id }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw SessionError(message: "无法在账号列表核验新建隔离会话，尚未发送")
+    }
+
+    static func responseID(_ sendID: String) -> String? {
+        guard let id = UUID(uuidString: sendID) else { return nil }
+        var bytes = id.uuid
+        bytes.15 ^= 1
+        return UUID(uuid: bytes).uuidString.lowercased()
+    }
+
+    func sendMessage(_ text: String, conversation: String, sendID: String) async throws -> Bool {
+        guard Self.validID(conversation), let reply = Self.responseID(sendID) else { return false }
+        let response = try await readJSON("/messages/send", items: [.init(name: "cid", value: conversation)],
+            body: ["timezone": timezone, "conversationId": conversation, "message": text,
+                   "idempotencyKey": sendID, "responseMessageId": reply])
+        guard let row = response.value as? [String: Any], row["ok"] as? Bool != false,
+              row["success"] as? Bool != false, row["error"] == nil || row["error"] is NSNull else { return false }
+        let scope = row["conversationId"] as? String ?? row["conversation_id"] as? String
+        guard scope == nil || scope == conversation else { return false }
+        return row["responseMessageId"] as? String == reply || row["response_message_id"] as? String == reply ||
+            row["idempotencyKey"] as? String == sendID ||
+            (scope == conversation && (row["userMessageId"] as? String)?.isEmpty == false)
+    }
+
+    func reconcile(conversation: String, sendID: String) async throws -> Bool {
+        guard Self.validID(conversation), let id = Self.responseID(sendID) else { return false }
+        let frames = try await poll(conversation).frames
+        var tracker = HarkReplyTracker(conversation: conversation)
+        for frame in frames { tracker.apply(Data(frame.utf8), polling: true) }
+        return tracker.sawReply(id)
+    }
+
+    func close() { session.invalidateAndCancel() }
+
+    func sendStage<T>(seconds: Int, cancellation: QueryCancellation, operation: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw URLError(.timedOut)
+            }
+            group.addTask {
+                while !cancellation.isCancelled { try await Task.sleep(for: .milliseconds(100)) }
+                throw CancellationError()
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw CancellationError() }
+            try Task.checkCancellation()
+            return result
+        }
+    }
+
+    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil) async throws -> (value: Any, status: Int) {
         do {
-            let (body, response) = try await session.bytes(for: request(path, items: items, accept: "application/json"))
+            var request = try request(path, items: items, accept: "application/json")
+            if let document {
+                request.httpMethod = "POST"
+                request.httpBody = try JSONSerialization.data(withJSONObject: document)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            let (body, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw SessionError(message: "Hark 回执无效") }
             guard (200..<300).contains(http.statusCode) else { throw SessionError(message: "Hark HTTP \(http.statusCode)") }
             var data = Data()

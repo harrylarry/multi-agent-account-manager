@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class NativeManager: ObservableObject {
@@ -12,6 +13,9 @@ final class NativeManager: ObservableObject {
         let authenticated: Bool
         let unread: Bool
         let quota: String?
+        let quotaObservation: [String: Any]?
+        let quotaDetail: [String: Any]?
+        let fingerprintHistory: [[String: Any]]
 
         init?(_ row: [String: Any]) {
             guard let id = row["uuid"] as? String, let provider = row["providerId"] as? String,
@@ -25,6 +29,9 @@ final class NativeManager: ObservableObject {
             authenticated = row["authState"] as? String == "authenticated"
             unread = row["hasUnreadReply"] as? Bool == true
             quota = row["quotaText"] as? String
+            quotaObservation = row["quotaObservation"] as? [String: Any]
+            quotaDetail = row["quotaDetail"] as? [String: Any]
+            fingerprintHistory = row["fingerprintHistory"] as? [[String: Any]] ?? []
         }
 
         var key: String { provider + ":" + id }
@@ -46,12 +53,16 @@ final class NativeManager: ObservableObject {
     enum Page: Equatable {
         case accounts, sessions, manage, overview, search, detail(String), edit(String)
         case backup, add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), approvals(String), harkReplies(String), compose
+        case network, diagnostics(String), models(String)
     }
 
     @Published var page: Page = .accounts
     @Published var query = ""
     @Published var provider = "muse"
     @Published var notice: String?
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    @Published var fixtureStatus: String?
+    #endif
     @Published private(set) var accounts: [Account] = []
     @Published private(set) var groups: [String] = []
     @Published private(set) var conflicts: [Conflict] = []
@@ -109,7 +120,8 @@ final class NativeManager: ObservableObject {
         case .manage: return .manage
         case .overview: return .overview
         case .search: return .search
-        case .detail, .edit, .backup, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .approvals, .harkReplies, .compose: return .detail
+        case .detail, .edit, .backup, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .approvals, .harkReplies, .compose,
+             .network, .diagnostics, .models: return .detail
         }
     }
 
@@ -138,9 +150,10 @@ final class NativeManager: ObservableObject {
         case "compose": navigate(.compose)
         case "back":
             switch page {
-            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key), .harkReplies(let key):
+            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key),
+                 .harkReplies(let key), .diagnostics(let key), .models(let key):
                 navigate(.detail(key))
-            case .proxyPool, .backup: navigate(.manage)
+            case .proxyPool, .backup, .network: navigate(.manage)
             default: navigate(.accounts)
             }
         case "insets":
@@ -231,6 +244,9 @@ struct NativeManagerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+                if let status = manager.fixtureStatus { Text(status) }
+                #endif
                 if let message = manager.notice {
                     Text(message).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
                     Button("关闭提示") { manager.notice = nil }.font(.caption)
@@ -305,6 +321,9 @@ struct NativeManagerView: View {
         case .tasks: return "任务与通知"
         case .approvals: return "审批"
         case .harkReplies: return "回复补同步"
+        case .network: return "网络设置"
+        case .diagnostics: return "账号诊断"
+        case .models: return "模型指纹"
         case .compose: return "新建对话"
         }
     }
@@ -330,6 +349,7 @@ struct NativeManagerView: View {
         case .manage:
             row("备份与迁移", icon: "externaldrive") { manager.navigate(.backup) }
             row("代理池", icon: "network") { manager.navigate(.proxyPool) }
+            row("网络设置", icon: "gearshape") { manager.navigate(.network) }
             row("检查更新", icon: "arrow.down.circle") {
                 manager.perform {
                     let update = try await ManagerPlatform.checkUpdate()
@@ -397,6 +417,22 @@ struct NativeManagerView: View {
         case .quota(let key):
             if let account = manager.account(key) {
                 Text(account.quota ?? "尚未同步").font(.title2)
+                if let detail = account.quotaDetail {
+                    if let plan = detail["planLabel"] as? String { Text(plan).font(.headline) }
+                    if let extra = detail["extraValue"] as? String { LabeledContent("额外额度", value: extra) }
+                }
+                if let quota = account.quotaObservation {
+                    let last = (quota["checkedAtMs"] as? NSNumber)?.doubleValue
+                    let reset = (quota["resetsAtMs"] as? NSNumber)?.doubleValue
+                    let now = Date.now.timeIntervalSince1970 * 1_000
+                    let stale = quota["stale"] as? Bool == true || last.map { now - $0 > 600_000 } == true ||
+                        reset.map { $0 <= now } == true
+                    LabeledContent("同步状态", value: stale ? "上次记录，待刷新" : "已同步")
+                    LabeledContent("来源", value: quota["source"] as? String == "native" ? "原生接口" : "网页")
+                    if let last { LabeledContent("最近更新", value: Date(timeIntervalSince1970: last / 1_000).formatted()) }
+                    LabeledContent("窗口", value: quota["window"] as? String ?? "未观测")
+                    if let reset { LabeledContent("重置时间", value: Date(timeIntervalSince1970: reset / 1_000).formatted()) }
+                }
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
                         if account.provider == "muse" { _ = try await manager.sessions.nativeQuota(uuid: account.id) }
@@ -411,6 +447,11 @@ struct NativeManagerView: View {
             if let account = manager.account(key) { NativeApprovalView(manager: manager, account: account).id(key) }
         case .harkReplies(let key):
             if let account = manager.account(key) { NativeHarkReplies(manager: manager, account: account).id(key) }
+        case .network: NativeNetworkSettings(manager: manager)
+        case .diagnostics(let key):
+            if let account = manager.account(key) { NativeAccountDiagnostics(manager: manager, account: account).id(key) }
+        case .models(let key):
+            if let account = manager.account(key) { NativeFingerprintHistory(account: account).id(key) }
         case .compose: NativeComposeView(manager: manager)
         }
     }
@@ -425,6 +466,16 @@ struct NativeManagerView: View {
                     row("回复补同步", icon: "arrow.trianglehead.clockwise.rotate.90") { manager.navigate(.harkReplies(account.key)) }
                 }
                 row("账号额度", icon: "chart.bar") { manager.navigate(.quota(account.key)) }
+                row("模型指纹", icon: "waveform.path") { manager.navigate(.models(account.key)) }
+                row("账号诊断", icon: "waveform.path.ecg") { manager.navigate(.diagnostics(account.key)) }
+                row("刷新未读", icon: "envelope.badge") {
+                    manager.perform {
+                        let count = try await manager.sessions.refreshUnread(provider: account.provider, uuid: account.id,
+                            timezone: account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone)
+                        try manager.reload()
+                        manager.notice = "未读回复 \(count) 条"
+                    }
+                }
             }
             row("登录恢复", icon: "person.badge.key") { manager.navigate(.cookies(account.key)) }
             row("账号代理", icon: "network") { manager.navigate(.accountProxy(account.key)) }
@@ -452,6 +503,7 @@ struct NativeManagerView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("manager.open.\(account.alias)")
             Button { manager.navigate(.detail(account.key)) } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44)
             }
@@ -521,6 +573,80 @@ struct NativeManagerView: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+    }
+}
+
+@MainActor
+private struct NativeNetworkSettings: View {
+    @ObservedObject var manager: NativeManager
+    @State private var isolated = false
+    @State private var minutes = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle("强隔离模式", isOn: $isolated)
+            Picker("自动同步额度", selection: $minutes) {
+                Text("默认").tag(0)
+                ForEach([5, 15, 30], id: \.self) { Text("\($0) 分钟").tag($0) }
+            }
+            Button("保存设置") {
+                let result = RecentAccountPages.networkPreferences(isolate: isolated, quotaMinutes: minutes)
+                apply(result)
+                manager.notice = "网络设置已保存"
+            }.buttonStyle(.borderedProminent)
+        }.onAppear { apply(RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)) }
+    }
+
+    private func apply(_ result: [String: Any]) {
+        isolated = result["isolate"] as? Bool ?? false
+        minutes = result["quotaMinutes"] as? Int ?? 0
+    }
+}
+
+@MainActor
+private struct NativeAccountDiagnostics: View {
+    @ObservedObject var manager: NativeManager
+    let account: NativeManager.Account
+    @State private var result: [String: Any] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LabeledContent("账号", value: account.alias)
+            LabeledContent("登录状态", value: account.authenticated ? "已登录" : "需要重新登录")
+            if let proxy = result["proxy"] as? String { LabeledContent("代理", value: proxy) }
+            if let network = result["network"] as? String { LabeledContent("网页同步", value: network) }
+            if let quota = result["quota"] as? String { LabeledContent("额度", value: quota) }
+            Button("检查账号") {
+                manager.perform {
+                    result = try await manager.sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id).first ?? [:]
+                    try manager.reload()
+                }
+            }.buttonStyle(.borderedProminent)
+        }.disabled(manager.busy)
+    }
+}
+
+private struct NativeFingerprintHistory: View {
+    let account: NativeManager.Account
+
+    var body: some View {
+        let records = account.fingerprintHistory.sorted {
+            (($0["recordedAtMs"] as? NSNumber)?.doubleValue ?? 0) > (($1["recordedAtMs"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        VStack(alignment: .leading, spacing: 14) {
+            if records.isEmpty { Text("本机暂无检测记录。").foregroundStyle(.secondary) }
+            ForEach(records.indices, id: \.self) { index in
+                let row = records[index]
+                DisclosureGroup(row["model"] as? String ?? "不可判定") {
+                    if let date = (row["recordedAtMs"] as? NSNumber)?.doubleValue {
+                        LabeledContent("检测时间", value: Date(timeIntervalSince1970: date / 1_000).formatted())
+                    }
+                    if let samples = row["validSamples"] as? Int { LabeledContent("有效样本", value: "\(samples)/3") }
+                    if let reference = row["referenceBuiltAt"] as? String { LabeledContent("参考库时间", value: reference) }
+                    if let sha = row["referenceSha256"] as? String { LabeledContent("参考库 SHA-256", value: String(sha.prefix(12))) }
+                }
+            }
+        }
     }
 }
 
@@ -657,6 +783,7 @@ private struct NativeCookieView: View {
     @State private var count: Int?
     @State private var clipboardSeconds = 60
     @State private var exportConfirmation = false
+    @State private var importing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -666,6 +793,7 @@ private struct NativeCookieView: View {
                 .accessibilityLabel("Cookie")
                 .background(.background, in: RoundedRectangle(cornerRadius: 10))
             if let preview { Text(preview) }
+            Button("选择 Cookie 文件") { importing = true }
             Button(confirmedInput == raw ? "确认导入" : "预览 Cookie") {
                 manager.perform {
                     if confirmedInput == raw {
@@ -693,6 +821,16 @@ private struct NativeCookieView: View {
             Button("复制本机 Cookie") { exportConfirmation = true }
         }
         .disabled(manager.busy)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .json, .plainText]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? .max
+                guard size <= 2_800_000 else { throw SessionError(message: "Cookie 文件过大") }
+                raw = try String(contentsOf: url, encoding: .utf8)
+            } catch { manager.notice = error.localizedDescription }
+        }
         .onChange(of: raw) { _, _ in
             confirmedInput = nil
             preview = nil
@@ -728,6 +866,11 @@ private struct NativeProxyView: View {
     @State private var rows: [[String: Any]] = []
     @State private var setting: String?
     @State private var selection: String?
+    @State private var manualEndpoint = ""
+    @State private var manualUser = ""
+    @State private var manualPassword = ""
+    @State private var editEntry: String?
+    @State private var removeEntry: String?
     @State private var confirmApply = false
     @State private var confirmClear = false
 
@@ -743,12 +886,27 @@ private struct NativeProxyView: View {
                     }
                 }
                 Button("清除账号代理", role: .destructive) { confirmClear = true }
+                TextField("代理地址", text: $manualEndpoint).textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("用户名（可选）", text: $manualUser).textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("代理密码（可选）", text: $manualPassword).textFieldStyle(.roundedBorder)
+                Button("保存账号代理") {
+                    manager.perform {
+                        let args = account.args.merging(["uri": manualEndpoint, "enabled": true,
+                            "username": manualUser, "password": manualPassword]) { _, new in new }
+                        defer { manualPassword = "" }
+                        _ = try await manager.sessions.credentials("muse_native_set_account_proxy", args: args)
+                        try await reload()
+                    }
+                }.disabled(manualEndpoint.isEmpty)
             } else {
                 SecureField("代理地址或 HTTPS 订阅链接", text: $input).textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 HStack {
                     Button("导入代理") { change("import") }
                     Button("添加订阅") { change("subscribe") }
+                    Button("刷新订阅") { change("refresh") }
                 }.buttonStyle(.bordered)
             }
             if rows.isEmpty { Text("暂无代理").foregroundStyle(.secondary) }
@@ -758,12 +916,54 @@ private struct NativeProxyView: View {
                     Button(endpoint) { selection = id; confirmApply = true }
                         .disabled(rows[index]["missingCredentials"] as? Bool == true)
                         .accessibilityHint("为 \(account.alias) 选择代理")
-                } else {
-                    Text(endpoint).textSelection(.enabled)
+                } else if let id = rows[index]["id"] as? String {
+                    HStack {
+                        Text(endpoint).textSelection(.enabled)
+                        Spacer()
+                        Menu("操作") {
+                            Button("测速") { measure(id, exit: false) }
+                            Button("检测出口") { measure(id, exit: true) }
+                            Button("编辑") { manualEndpoint = endpoint; manualUser = ""; manualPassword = ""; editEntry = id }
+                            Button("复制地址") {
+                                manager.perform {
+                                    _ = try await manager.sessions.credentials("proxy_pool_entry_credentials",
+                                        args: ["entryId": id, "copy": true])
+                                    manager.notice = "已复制代理地址，60 秒后到期"
+                                }
+                            }
+                            Button("移出代理池", role: .destructive) { removeEntry = id }
+                        }
+                    }
                 }
             }
         }
         .disabled(manager.busy)
+        .alert("编辑代理", isPresented: Binding(get: { editEntry != nil }, set: { if !$0 { editEntry = nil } })) {
+            TextField("代理地址", text: $manualEndpoint)
+            TextField("用户名", text: $manualUser)
+            SecureField("密码", text: $manualPassword)
+            Button("取消", role: .cancel) { manualPassword = "" }
+            Button("保存") {
+                guard let id = editEntry else { return }
+                let row = ["endpoint": manualEndpoint, "username": manualUser, "password": manualPassword]
+                manualPassword = ""
+                manager.perform {
+                    let bytes = try JSONSerialization.data(withJSONObject: row)
+                    _ = try await manager.sessions.credentials("manage_proxy_pool",
+                        args: ["action": "edit", "entryId": id, "input": String(decoding: bytes, as: UTF8.self)])
+                    try await reload()
+                }
+            }
+        }
+        .confirmationDialog("将代理移出代理池", isPresented: Binding(get: { removeEntry != nil }, set: { if !$0 { removeEntry = nil } })) {
+            Button("移出", role: .destructive) {
+                guard let id = removeEntry else { return }
+                manager.perform {
+                    _ = try await manager.sessions.credentials("manage_proxy_pool", args: ["action": "remove", "entryId": id])
+                    try await reload()
+                }
+            }
+        }
         .confirmationDialog("更换账号代理", isPresented: $confirmApply, titleVisibility: .visible) {
             Button("应用") {
                 guard let account, let selection else { return }
@@ -795,6 +995,25 @@ private struct NativeProxyView: View {
             _ = try await manager.sessions.credentials("manage_proxy_pool", args: ["action": action, "input": input])
             input = ""
             try await reload()
+        }
+    }
+
+    private func measure(_ id: String, exit: Bool) {
+        manager.perform {
+            let response = try await manager.sessions.credentials("measure_proxy_pool_entry",
+                args: ["entryId": id, "providerId": manager.provider, "inspectExit": exit])
+            let row = response as? [String: Any] ?? [:]
+            var details: [String] = []
+            if let status = row["status"] as? Int, let delay = row["milliseconds"] as? Int {
+                details.append("HTTPS \(status) · \(delay) ms")
+            }
+            if let error = row["reachabilityError"] as? String { details.append(error) }
+            if let info = row["exit"] as? [String: Any], let ip = info["ip"] as? String {
+                details.append([ip, info["country"] as? String, info["region"] as? String, info["city"] as? String]
+                    .compactMap { $0 }.joined(separator: " · "))
+            }
+            if let error = row["exitError"] as? String { details.append(error) }
+            manager.notice = details.joined(separator: "\n")
         }
     }
 

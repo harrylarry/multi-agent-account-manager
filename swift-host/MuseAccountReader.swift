@@ -53,6 +53,103 @@ struct MuseAccountReader {
         }
     }
 
+    func sendConversation(_ text: String, cancellation: QueryCancellation,
+                          beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> String? {
+        try await perform(cancellation: cancellation) { gateway in
+            let headers = [("x-request-id", UUID().uuidString.lowercased()), ("x-app-id", "hatch-web"),
+                           ("Accept-Language", "en-US")]
+            let before = try await gateway.requestRaw("/api/session/list", headers: headers)
+            let existing = try Self.conversationIDs(before.status, before.body)
+            let start = Data(#"{"method":"/api/session/start","params":{"origin":"fresh","lifecycle":"persistent"}}"#.utf8)
+            let jsonHeaders = [("Content-Type", "application/json")] + headers
+            let (status, body) = try await gateway.requestRaw("/session/start", verb: "POST", headers: jsonHeaders, body: start)
+            let raw = try Self.successfulObject(status, body)
+            let payload = (raw["result"] ?? raw["data"]) as? [String: Any] ?? raw
+            let fields = ["session_id", "sessionId", "thread_id", "threadId", "id"]
+            let nested = (payload["session"] ?? payload["thread"]) as? [String: Any] ?? [:]
+            guard let id = (Self.field(nested, fields) ?? Self.field(payload, fields)).flatMap(UUID.init(uuidString:)), !existing.contains(id) else {
+                throw SessionError(message: "Muse 未确认新建的是独立会话")
+            }
+            let after = try await gateway.requestRaw("/api/session/list", headers: headers)
+            guard try Self.conversationIDs(after.status, after.body).contains(id) else {
+                throw SessionError(message: "Muse 会话列表没有确认新会话，尚未发送")
+            }
+            let conversation = id.uuidString.lowercased()
+            let params: [String: Any] = ["items": [["type": "text", "text": text]], "node_id": "", "session_id": conversation,
+                "capabilities": ["hotel_results", "chat_cancel", "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]]
+            let encoded = try JSONSerialization.data(withJSONObject: params)
+            try Task.checkCancellation()
+            try await beforeWrite(conversation)
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw CancellationError() }
+            let confirmed = try await gateway.sendChat(encoded, headers: jsonHeaders, conversation: conversation)
+            return confirmed ? conversation : nil
+        }
+    }
+
+    func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {
+        guard let id = UUID(uuidString: conversation) else { return false }
+        let data = try await query(path: "/chat/history?limit=30&transcript_mode=messages&session_id=" +
+            id.uuidString.lowercased(), cancellation: cancellation)
+        return Self.matchesFirstMessage(data, conversation: id, digest: digest)
+    }
+
+    static func matchesFirstMessage(_ data: Data, conversation: UUID, digest: String) -> Bool {
+        guard let row = try? successfulObject(200, data) else { return false }
+        let payload = row["result"] as? [String: Any] ?? row
+        guard row["has_more"] as? Bool != true, payload["has_more"] as? Bool != true,
+              let events = (payload["chat_events"] ?? payload["messages"]) as? [[String: Any]] else { return false }
+        let scope = payload["session_id"] as? String
+        if let scope, UUID(uuidString: scope) != conversation { return false }
+        var matched: String?
+        for event in events {
+            let body = event["payload"] as? [String: Any] ?? event
+            guard event["event_name"] as? String == "message.user" || body["role"] as? String == "user" else { continue }
+            guard let owner = (body["session_id"] as? String) ?? scope, UUID(uuidString: owner) == conversation,
+                  let id = (event["message_id"] as? String) ?? (body["id"] as? String), !id.isEmpty,
+                  matched == nil || matched == id else { return false }
+            var text = body["text"] as? String ?? body["content"] as? String
+            if text == nil, let parts = body["content"] as? [[String: Any]], !parts.isEmpty {
+                let pieces = parts.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                if parts.count == pieces.count { text = pieces.joined() }
+            }
+            guard let text, ManagerSendLedger.digest(text) == digest else { return false }
+            matched = id
+        }
+        return matched != nil
+    }
+
+    private static func successfulObject(_ status: Int, _ data: Data) throws -> [String: Any] {
+        guard (200..<300).contains(status), let row = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              row["ok"] as? Bool != false, row["success"] as? Bool != false,
+              row["error"] == nil || row["error"] is NSNull else {
+            throw SessionError(message: "Muse 会话回执无法核验")
+        }
+        return row
+    }
+
+    private static func conversationIDs(_ status: Int, _ data: Data) throws -> Set<UUID> {
+        guard (200..<300).contains(status) else { throw SessionError(message: "Muse 会话列表无法读取") }
+        let json = try JSONSerialization.jsonObject(with: data)
+        let rows: [[String: Any]]?
+        if let array = json as? [[String: Any]] { rows = array } else {
+            let object = try successfulObject(status, data)
+            let root = object["result"] ?? object["data"] ?? object
+            rows = root as? [[String: Any]] ?? ["sessions", "items", "results"].compactMap {
+                (root as? [String: Any])?[$0] as? [[String: Any]]
+            }.first
+        }
+        guard let rows else { throw SessionError(message: "Muse 会话列表无法核验") }
+        var ids = Set<UUID>()
+        for row in rows {
+            guard let id = field(row, ["session_id", "sessionId", "thread_id", "threadId", "id"]) else {
+                throw SessionError(message: "Muse 会话列表包含无标识条目")
+            }
+            if let uuid = UUID(uuidString: id) { ids.insert(uuid) }
+        }
+        return ids
+    }
+
     func quota(cancellation: QueryCancellation) async throws -> [String: Any] {
         do {
             return try await bounded(cancellation: cancellation) {
@@ -447,6 +544,56 @@ struct MuseAccountReader {
         }
 
         func close() { socket.cancel(with: .goingAway, reason: nil) }
+
+        func sendChat(_ data: Data, headers: [(String, String)], conversation: String) async throws -> Bool {
+            let (stream, packets) = try transport.request(path: "/chat/stream", verb: "POST", headers: headers, body: data)
+            for packet in packets {
+                try Task.checkCancellation()
+                try await socket.send(.data(packet))
+            }
+            var line = Data()
+            var status: Int?
+            var total = 0
+            func receipt(_ line: Data, _ status: Int?) -> Bool? {
+                guard let raw = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                      raw["type"] as? String != "event" else { return nil }
+                if let status, (300..<600).contains(status) { return false }
+                if raw["type"] as? String == "error" { return false }
+                if let error = raw["error"], !(error is NSNull), (error as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) != "",
+                   (error as? [String: Any])?.isEmpty != true, (error as? [Any])?.isEmpty != true { return false }
+                if let code = raw["code"] as? String,
+                   !["", "0", "200", "ok"].contains(code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) { return false }
+                if let code = raw["code"] as? NSNumber, CFGetTypeID(code) != CFBooleanGetTypeID(),
+                   !["0", "200"].contains(code.stringValue) { return false }
+                if let status = raw["status"] as? String, ["error", "failed", "failure", "denied", "rejected", "cancelled", "canceled"].contains(status.lowercased()) { return false }
+                if let status = raw["status"] as? NSNumber, CFGetTypeID(status) != CFBooleanGetTypeID(),
+                   !(200..<300).contains(status.intValue) { return false }
+                let row = raw["result"] as? [String: Any] ?? raw
+                guard Self.nonempty(row["message_id"]) != nil || Self.nonempty(row["user_message_id"]) != nil else { return nil }
+                return Self.nonempty(row["session_id"]) == conversation
+            }
+            while !Task.isCancelled {
+                guard case .data(let message) = try await socket.receive(),
+                      let reply = try transport.response(message), reply.stream == stream else { continue }
+                if let value = reply.status { status = value }
+                total += reply.body.count
+                guard total <= 2 * 1024 * 1024 else { return false }
+                for byte in reply.body {
+                    if byte == 10 {
+                        if let outcome = receipt(line, status) { return outcome }
+                        line.removeAll(keepingCapacity: true)
+                    } else if line.count < 256 * 1024 { line.append(byte) }
+                    else { return false }
+                }
+                if reply.end { return receipt(line, status) ?? false }
+            }
+            throw CancellationError()
+        }
+
+        private static func nonempty(_ value: Any?) -> String? {
+            guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return text
+        }
 
         func subscribe(_ monitor: WatchStream) async throws {
             let body = try JSONSerialization.data(withJSONObject: ["capabilities": ["hotel_results", "chat_cancel",

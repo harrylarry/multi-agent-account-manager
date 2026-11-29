@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 import WebKit
 import OSLog
@@ -21,6 +22,7 @@ final class ManagerSessions {
     }
 
     let accountFile: URL
+    private lazy var sendLedger = ManagerSendLedger(accountFile: accountFile)
     let lanBackup = ManagerLanBackup()
     private let coordinator = AccountSessionCoordinator.shared
     private weak var presenter: UIViewController?
@@ -497,37 +499,120 @@ final class ManagerSessions {
             }
             return result
         }
-        return try await runQuery(timed, cookies: cookies, cancellation: cancellation)
-    }
-
-    func runQuery(_ input: [String: Any], cookies: [[String]], uuid: String? = nil,
-                  cancellation: QueryCancellation = QueryCancellation()) async throws -> [String: Any] {
-        let key = uuid?.lowercased()
-        let id = UUID()
-        if let key { accountQueries[key, default: [:]][id] = cancellation }
-        defer { if let key { accountQueries[key]?[id] = nil } }
-        let file = accountFile
-        guard !cancellation.isCancelled else { throw SessionError(message: "账号设置已变更，操作已停止。") }
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result {
-                        try ManagerSnapshot.query(input, cookies: cookies, file: file, cancellation: cancellation)
-                    })
-                }
-            }
-        } onCancel: {
-            cancellation.cancel()
+        guard let kind = timed["kind"] as? String, ["sendConversation", "verifyConversation"].contains(kind),
+              let body = timed["text"] as? String else { throw SessionError(message: "会话操作无效。") }
+        let file = try ManagerAccountFile.load(accountFile)
+        let routing = try file.authenticatedRouting(provider: provider, id: uuid)
+        guard Self.routingDigest(routing) == request["context"] as? String else {
+            throw SessionError(message: "账号设置有变化，操作已停止。")
         }
+        let spec = try file.openSession(provider: provider, id: uuid)
+        let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+        return await performSend(provider: provider, id: account.uuid, timezone: account.timezone ?? "UTC",
+            proxy: account.proxy, cookies: cookies, text: body, verify: kind == "verifyConversation",
+            routing: routing, cancellation: cancellation, elapsed: ProcessInfo.processInfo.systemUptime - startedAt)
     }
 
     private func queryRequest(kind: String, provider: String, uuid: String) throws -> [String: Any] {
-        var request: [String: Any] = ["kind": "queryContext", "providerId": provider, "uuid": uuid]
-        let response = try ManagerSnapshot.session(request, file: accountFile)
-        guard let context = response["context"] as? String else { throw SessionError(message: "无法核对账号资料。") }
-        request["kind"] = kind
-        request["context"] = context
-        return request
+        let file = try ManagerAccountFile.load(accountFile)
+        let context = try file.authenticatedRouting(provider: provider, id: uuid)
+        return ["kind": kind, "providerId": provider, "uuid": uuid, "context": Self.routingDigest(context)]
+    }
+
+    private static func routingDigest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func performSend(provider: String, id: String, timezone: String, proxy: AccountProxyConfig?,
+                             cookies: [[String]], text raw: String, verify: Bool, routing: Data,
+                             cancellation: QueryCancellation, elapsed: TimeInterval) async -> [String: Any] {
+        func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
+            ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
+        }
+        let kind: ManagerSendLedger.Kind = provider == "muse" ? .muse : .hark
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.unicodeScalars.count <= 16_000 else { return receipt(verify ? .unknown : .failed) }
+        guard !sendLedger.unavailable else { return receipt(.unknown) }
+        let pending = sendLedger.pending(account: id, kind: kind, text: text)
+        if verify != (pending != nil) { return receipt(.unknown) }
+        func verifyRoute() throws {
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled,
+                  try ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id) == routing else {
+                throw SessionError(message: "账号设置有变化，操作已停止。")
+            }
+        }
+        if let pending {
+            do {
+                let found: Bool
+                if provider == "muse" {
+                    let timeout = 26 - elapsed
+                    guard timeout > 0 else { return receipt(.unknown) }
+                    let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: timeout)
+                    found = try await reader.reconcile(conversation: pending.conversationID, digest: pending.digest, cancellation: cancellation)
+                } else {
+                    let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 25)
+                    defer { reader.close() }
+                    found = try await reader.sendStage(seconds: 25, cancellation: cancellation) {
+                        try await reader.reconcile(conversation: pending.conversationID, sendID: pending.sendID)
+                    }
+                }
+                guard found else { return receipt(.unknown) }
+                try verifyRoute()
+                try sendLedger.transition(pending.sendID, to: .confirmed)
+                return receipt(.confirmed, pending.conversationID)
+            } catch { return receipt(.unknown) }
+        }
+
+        var entry: ManagerSendLedger.Entry?
+        var writing = false
+        do {
+            try verifyRoute()
+            let confirmed: String?
+            if provider == "muse" {
+                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
+                entry = prepared
+                let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
+                confirmed = try await reader.sendConversation(text, cancellation: cancellation) { conversation in
+                    try verifyRoute()
+                    try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
+                    writing = true
+                }
+            } else {
+                let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
+                defer { reader.close() }
+                let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) { try await reader.allocateConversation() }
+                try verifyRoute()
+                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: target)
+                entry = prepared
+                try sendLedger.transition(prepared.sendID, to: .inFlight)
+                writing = true
+                let receipt = try? await reader.sendStage(seconds: 18, cancellation: cancellation) {
+                    try await reader.sendMessage(text, conversation: target, sendID: prepared.sendID)
+                }
+                let checked: Bool
+                if receipt == true { checked = true } else {
+                    checked = (try? await reader.sendStage(seconds: 24, cancellation: cancellation) {
+                        while !cancellation.isCancelled {
+                            try Task.checkCancellation()
+                            if (try? await reader.reconcile(conversation: target, sendID: prepared.sendID)) == true { return true }
+                            try await Task.sleep(for: .seconds(2))
+                        }
+                        return false
+                    }) == true
+                }
+                confirmed = checked ? target : nil
+            }
+            guard let entry else { return receipt(.unknown) }
+            try verifyRoute()
+            let status: ManagerSendLedger.Status = confirmed == nil ? .unknown : .confirmed
+            try sendLedger.transition(entry.sendID, to: status)
+            return receipt(status, confirmed)
+        } catch {
+            let status: ManagerSendLedger.Status = writing || sendLedger.unavailable ? .unknown : .failed
+            if let entry, !sendLedger.unavailable { try? sendLedger.transition(entry.sendID, to: status) }
+            return receipt(sendLedger.unavailable ? .unknown : status)
+        }
     }
 
     private var usesServiceFixture: Bool {
@@ -605,7 +690,7 @@ final class ManagerSessions {
         }
     }
 
-    func refreshPageQuotas(provider: String?, fresh: Bool) async throws -> [[String: Any]] {
+    func refreshPageQuotas(provider: String?, fresh: Bool, accountID: String? = nil) async throws -> [[String: Any]] {
         guard !quotaBatchRunning else { throw SessionError(message: "后台额度同步正在运行，请稍后重试") }
         quotaBatchRunning = true
         defer {
@@ -621,7 +706,8 @@ final class ManagerSessions {
         var positions: [String: Int] = [:]
         for row in accounts {
             guard let id = row["uuid"] as? String, let service = row["providerId"] as? String,
-                  provider == nil || provider == service, session?.uuid != id, !profileWork.contains(id) else { continue }
+                  provider == nil || provider == service, accountID == nil || accountID == id,
+                  session?.uuid != id, !profileWork.contains(id) else { continue }
             positions[id] = diagnostics.count
             let proxyEnabled = (row["proxy"] as? [String: Any])?["enabled"] as? Bool == true
             var diagnostic: [String: Any] = ["account": String(id.suffix(8)), "provider": service,

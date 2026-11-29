@@ -318,8 +318,17 @@ struct ManagerAccountFile {
         try requireConsistentAccounts()
         let row = accounts[try index(provider: provider, id: id)]
         return try JSONSerialization.data(
-            withJSONObject: [provider, id, row["proxy"] ?? NSNull(), row["timezone"] ?? NSNull()],
+            withJSONObject: [provider, row["uuid"] ?? id, row["proxy"] ?? NSNull(), row["timezone"] ?? NSNull()],
             options: [.sortedKeys])
+    }
+
+    func authenticatedRouting(provider: String, id: String) throws -> Data {
+        let routing = try routingIdentity(provider: provider, id: id)
+        let row = accounts[try index(provider: provider, id: id)]
+        guard Self.text(row["authState"] ?? row["auth_state"]) == "authenticated" else {
+            throw SessionError(message: "请先登录此账号。")
+        }
+        return routing
     }
 
     mutating func applyPageQuota(provider: String, id: String, context: Data, result: [String: Any]) throws -> String {

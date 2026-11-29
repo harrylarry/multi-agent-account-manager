@@ -452,6 +452,48 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeNavigationAndSettings() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launch()
+        XCTAssertTrue(app.buttons["Muse A详情"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["管理"].tap()
+        let network = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "网络设置")).firstMatch
+        XCTAssertTrue(network.waitForExistence(timeout: 10), app.debugDescription)
+        network.tap()
+        let toggle = app.switches["强隔离模式"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["保存设置"].exists)
+        app.buttons["返回"].tap()
+        XCTAssertTrue(network.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(app.webViews.count, 0)
+    }
+
+    @MainActor
+    func testNativeProxyAndDualDomainCookieRecovery() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "write"
+        app.launch()
+        let first = app.staticTexts["代理与双域 Cookie 验证通过"]
+        XCTAssertTrue(first.waitForExistence(timeout: 95), app.debugDescription)
+        let account = app.buttons["manager.open.Muse A"]
+        XCTAssertTrue(account.waitForExistence(timeout: 10), app.debugDescription)
+        account.tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        XCUIDevice.shared.press(.home)
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed)
+        app.terminate()
+        app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["代理与双域 Cookie 重启复验通过"].waitForExistence(timeout: 60), app.debugDescription)
+    }
+
+    @MainActor
     func testOriginalManagerAndNativeNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()
