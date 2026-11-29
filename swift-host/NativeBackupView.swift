@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @MainActor
@@ -16,6 +17,10 @@ struct NativeBackupView: View {
     @State private var preview: [String: Any]?
     @State private var confirmRestore = false
     @State private var overwrite = false
+    @State private var lanCode = ""
+    @State private var shareCode = ""
+    @State private var shareQR: UIImage?
+    @State private var receivedOverLAN = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -46,13 +51,60 @@ struct NativeBackupView: View {
                 }
             }.buttonStyle(.borderedProminent).disabled(password.isEmpty)
             Divider()
+            Text("局域网迁移").font(.headline)
+            HStack {
+                Button("生成配对码") {
+                    let secret = password
+                    password = ""
+                    clearShare()
+                    manager.perform {
+                        let share = try await manager.sessions.startLanBackup(password: secret)
+                        shareCode = share["code"] as? String ?? ""
+                        shareQR = (share["png"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
+                    }
+                }.disabled(password.isEmpty)
+                Button("扫描配对码") {
+                    manager.perform {
+                        let scanned = try await ManagerLanBackup.scan()
+                        if !scanned.isEmpty { lanCode = scanned }
+                    }
+                }
+            }.buttonStyle(.bordered)
+            if let shareQR {
+                Image(uiImage: shareQR).interpolation(.none).resizable().scaledToFit()
+                    .frame(width: 192, height: 192).accessibilityLabel("局域网配对二维码")
+                Text(shareCode).font(.footnote.monospaced()).textSelection(.enabled)
+                Button("停止分享", action: clearShare)
+            }
+            TextField("填写配对码", text: $lanCode).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+            Button("接收加密备份") {
+                let code = lanCode
+                lanCode = ""
+                manager.perform {
+                    let received = try await ManagerLanBackup.receive(code)
+                    encrypted = received
+                    receivedOverLAN = true
+                    filename = "Wi-Fi 加密备份"
+                    preview = nil
+                    manager.notice = "已接收，请输入发送方口令并预览恢复。"
+                }
+            }.buttonStyle(.bordered).disabled(lanCode.isEmpty)
+            Divider()
             Button("选择备份文件") { importing = true }
             if !filename.isEmpty { Text(filename).font(.subheadline) }
             Button("预览恢复") {
                 let secret = password
                 password = ""
                 preview = nil
-                manager.perform { preview = try await manager.sessions.backupPreview(encrypted: encrypted, password: secret) }
+                manager.perform {
+                    let candidate = try await manager.sessions.backupPreview(encrypted: encrypted, password: secret)
+                    if receivedOverLAN,
+                       !(candidate["credentials"] as? [[String: Any]] ?? []).isEmpty {
+                        throw SessionError(message: "局域网迁移仅支持账号资料，请通过文件导入含登录态的加密备份。")
+                    }
+                    preview = candidate
+                }
             }.buttonStyle(.bordered).disabled(encrypted.isEmpty || password.isEmpty)
             if let preview {
                 Text("新增 \(preview["added"] as? Int ?? 0) · 已有 \(preview["existing"] as? Int ?? 0) · 代理池 \(preview["proxyPoolCount"] as? Int ?? 0) 条")
@@ -72,8 +124,17 @@ struct NativeBackupView: View {
             }
         }
         .disabled(manager.busy)
+        .task(id: shareCode) {
+            guard !shareCode.isEmpty else { return }
+            do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            clearShare()
+            manager.notice = "配对码已到期。"
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in clearShare() }
+        .onDisappear(perform: clearShare)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             encrypted = ""
+            receivedOverLAN = false
             preview = nil
             filename = ""
             do {
@@ -110,5 +171,11 @@ struct NativeBackupView: View {
         } message: {
             Text("登录 Cookie 和代理密码只恢复到预览标示的新增账号。")
         }
+    }
+
+    private func clearShare() {
+        manager.sessions.lanBackup.stop()
+        shareCode = ""
+        shareQR = nil
     }
 }

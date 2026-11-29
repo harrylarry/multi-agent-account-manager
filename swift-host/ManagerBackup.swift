@@ -124,17 +124,34 @@ extension ManagerAccountFile {
 extension ManagerSessions {
     func exportBackup(password: String, includeGroups: Bool, includeProxyEndpoints: Bool,
                       includeCredentials: Bool, expiryDays: Int) async throws -> Bool {
+        let encrypted = try await encryptedBackup(password: password, includeGroups: includeGroups,
+            includeProxyEndpoints: includeProxyEndpoints, includeCredentials: includeCredentials, expiryDays: expiryDays)
+        return try await shareBackup(encrypted)
+    }
+
+    func startLanBackup(password: String) async throws -> [String: Any] {
+        lanBackup.stop()
+        let generation = lanBackup.generation
+        let encrypted = try await encryptedBackup(password: password, includeGroups: true, includeProxyEndpoints: true,
+            includeCredentials: false, expiryDays: 0, includePool: false)
+        try Task.checkCancellation()
+        guard lanBackup.generation == generation else { throw CancellationError() }
+        return try lanBackup.start(encrypted: encrypted)
+    }
+
+    private func encryptedBackup(password: String, includeGroups: Bool, includeProxyEndpoints: Bool,
+                                 includeCredentials: Bool, expiryDays: Int, includePool: Bool = true) async throws -> String {
         guard [0, 1, 7, 30].contains(expiryDays) else { throw SessionError(message: "备份有效期无效") }
         guard !includeCredentials || isManagerIdleForBackup else {
             throw SessionError(message: "请关闭会话并等待账号同步结束后再备份登录态")
         }
         let includeProxy = includeProxyEndpoints || includeCredentials
-        let proxyList = includeProxy ? try await credentials("manage_proxy_pool", args: ["action": "list"]) : nil
+        let proxyList = includeProxy && includePool ? try await credentials("manage_proxy_pool", args: ["action": "list"]) : nil
         let file = try ManagerAccountFile.load(accountFile)
         try file.requireConsistentAccounts()
         guard file.pendingCleanup.isEmpty else { throw SessionError(message: "请完成账号清理后再备份") }
-        var pool: [ManagerBackup.ProxyProfile] = includeProxy ? file.storedProxyPool : []
-        if includeProxy {
+        var pool: [ManagerBackup.ProxyProfile] = includeProxy && includePool ? file.storedProxyPool : []
+        if includeProxy && includePool {
             guard let entries = (proxyList as? [String: Any])?["entries"] as? [[String: Any]] else {
                 throw SessionError(message: "无法读取代理池备份资料")
             }
@@ -201,11 +218,10 @@ extension ManagerSessions {
         let expiry = expiryDays == 0 ? nil : UInt64((Date.now.timeIntervalSince1970 + Double(expiryDays) * 86_400) * 1000)
         let backup = ManagerBackup(accounts: profiles, includesGroups: includeGroups, includesProxyEndpoints: includeProxy,
                                    proxyPool: pool, expiresAtMs: expiry, credentials: secrets)
-        let encrypted = try await Task.detached(priority: .userInitiated) {
+        return try await Task.detached(priority: .userInitiated) {
             let checked = try backup.validated(now: .now, hasCredentialHeader: true)
             return try ManagerBackupCodec.encrypt(checked, password: password)
         }.value
-        return try await shareBackup(encrypted)
     }
 
     func backupPreview(encrypted: String, password: String) async throws -> [String: Any] {

@@ -1,5 +1,11 @@
 # 当前开发进度
 
+## #38 / PR #39 全 Swift 改写仍在进行
+
+原 Tauri 应用基线为 `0bd4341`。迁移分支的 9 项模拟器回归基线为 `9deb252`，保留用于同场景复测。账号资料、Cookie 编解码、代理池维护、加密文件与局域网备份、Hark 只读会话与回复补同步已有 Swift 实现。Muse Noise 与消息编解码已有原版向量测试，生产网关仍使用 Rust。SwiftUI 管理页通过调试入口启用，日常构建继续使用原管理页。
+
+仍待迁移原管理页的全部入口、Muse 联网和两服务共用的发送台账等 Rust 服务，并在同一提交验证模拟器、独立打包和原版同签名覆盖升级。真机验收集中安排，PR 保持草稿。提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
+
 ## PR #16 已合入 main
 
 2026-11-27 20:59（CST），用户将 PR #16（181 个提交，167 个文件，+27838/−449）合入 `main`，合并提交 `d0a19ecc`（基线 `d5cd5aa6` → `d0a19ecc`）。合入后 `main` CI 全绿：Quick checks（run 46003223545）与 IPA 构建（run 46003223632）均 success。日常版 IPA（`com.ldjx.accountmanager`，0.1.26，最低 iOS 26.0）SHA-256 `40fe5b53aefc7322955da067b552a523bcf71225efdddc7e33e2345bcb69e11e`，5,750,990 字节。

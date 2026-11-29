@@ -87,115 +87,125 @@ struct HarkAccountReader {
             return ["count": count]
         case "verifyHarkThread", "harkArtifacts":
             guard let thread, Self.validID(thread) else { throw SessionError(message: "Hark 项目标识无效") }
-            let main = try await isMain(thread)
-            if kind == "verifyHarkThread" { return ["main": main] }
-            let manager = UUID().uuidString.lowercased()
-            let query = [("conversationId", thread), ("manager", manager), ("v", "2"), ("mode", "in_tab"),
-                         ("dial", "initial"), ("first", "1")].map { URLQueryItem(name: $0.0, value: $0.1) }
-            let payload = try await read("/sync/poll", items: query)
-            return ["names": try Self.artifactNames(payload, thread: thread), "unscoped": 0]
+            let main = try await mainID()
+            if main != thread {
+                let projects = try Self.projects(await read("/conversations"))
+                guard projects.contains(where: { Self.projectID($0) == thread }) else {
+                    throw SessionError(message: "该会话不在所选账号的项目列表中")
+                }
+            }
+            if kind == "verifyHarkThread" { return ["main": main == thread] }
+            let frames = try await poll(thread).frames
+            var tracker = HarkReplyTracker(conversation: thread)
+            for frame in frames { tracker.apply(Data(frame.utf8), polling: true) }
+            guard tracker.sawSnapshot, !tracker.rejectedFrame else {
+                throw SessionError(message: "Hark 项目会话记录不完整")
+            }
+            return ["names": tracker.artifactNames, "unscoped": 0]
+        case "harkRecovery":
+            return try await recover()
         default: throw SessionError(message: "会话读取操作无效。")
         }
     }
 
-    private func isMain(_ thread: String) async throws -> Bool {
+    private func mainID() async throws -> String {
         let raw = try await read("/conversations/main", items: [URLQueryItem(name: "timezone", value: timezone)])
         let row = raw as? [String: Any] ?? [:]
-        guard let main = Self.projectID(row) ?? (row["main"] as? [String: Any])?["id"] as? String else {
+        guard let main = Self.projectID(row) ?? ((row["main"] as? [String: Any])?["id"] as? String),
+              Self.validID(main) else {
             throw SessionError(message: "Hark 主会话不可核验")
         }
-        if main == thread { return true }
-        let projects = try Self.projects(await read("/conversations"))
-        guard projects.contains(where: { Self.projectID($0) == thread }) else {
-            throw SessionError(message: "该会话不在所选账号的项目列表中")
-        }
-        return false
+        return main
     }
 
-    static func artifactNames(_ payload: Any, thread: String) throws -> [String] {
-        guard let frames = (payload as? [String: Any])?["frames"] as? [Any] else {
-            throw SessionError(message: "Hark 项目未返回可核验的会话记录")
-        }
-        var sawSnapshot = false
-        var known = Set<String>()
-        var order: [String] = []
-        var artifacts: [String: [String]] = [:]
-        func observe(_ id: String, _ fields: [String: Any], patch: Bool) {
-            let author = fields["role"] as? String ?? fields["author"] as? String
-            guard !id.isEmpty, id.utf8.count <= 256,
-                  author.map({ ["assistant", "bot", "hark"].contains($0) }) ?? (patch && known.contains(id)),
-                  !["conversationId", "conversation_id"].contains(where: {
-                      (fields[$0] as? String).map { $0 != thread } == true
-                  }) else { return }
-            known.insert(id)
-            var names = artifacts[id] ?? []
-            for key in ["artifacts", "attachments", "files", "images", "videos"] {
-                for item in fields[key] as? [Any] ?? [] where names.count < 32 {
-                    let row = item as? [String: Any] ?? [:]
-                    let source = ["name", "filename", "path", "filePath"].compactMap { row[$0] as? String }.first ?? item as? String
-                    guard let source else { continue }
-                    let path = source.split(maxSplits: 1, omittingEmptySubsequences: false) { $0 == "?" || $0 == "#" }.first ?? ""
-                    let base = path.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? ""
-                    let name = base.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
-                        .filter { $0.properties.generalCategory != .control }.prefix(160).map(String.init).joined()
-                    if !name.isEmpty, !names.contains(name) { names.append(name) }
-                }
-            }
-            if artifacts[id] == nil, !names.isEmpty {
-                if order.count >= 64 { artifacts.removeValue(forKey: order.removeFirst()) }
-                order.append(id)
-            }
-            if !names.isEmpty { artifacts[id] = names }
-        }
-        for case let raw as String in frames {
-            guard let frame = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
-                throw SessionError(message: "Hark 项目会话记录不完整")
-            }
-            let data = frame["data"] as? [String: Any]
-            if ["conversationId", "conversation_id"].contains(where: { key in
-                ((frame[key] as? String) ?? data?[key] as? String).map { $0 != thread } == true
-            }) { throw SessionError(message: "Hark 项目会话记录不完整") }
-            switch frame["type"] as? String {
-            case "snapshot":
-                guard let data else { throw SessionError(message: "Hark 项目会话记录不完整") }
-                sawSnapshot = true
-                if let entries = data["messages"] as? [String: [String: Any]] {
-                    for id in entries.keys.sorted() { observe(id, entries[id] ?? [:], patch: false) }
-                } else {
-                    let rows = (data["messages"] ?? data["items"]) as? [[String: Any]] ?? []
-                    for row in rows {
-                        if let id = row["id"] as? String ?? row["messageId"] as? String { observe(id, row, patch: false) }
-                    }
-                }
-            case "patches":
-                guard let patches = frame["data"] as? [[String: Any]] else {
-                    throw SessionError(message: "Hark 项目会话记录不完整")
-                }
-                for patch in patches {
-                    guard let id = patch["id"] as? String ?? patch["messageId"] as? String else { continue }
-                    switch patch["op"] as? String {
-                    case "entry_add", "message_add":
-                        if (patch["entry"] as? String ?? "message") == "message" {
-                            observe(id, patch["value"] as? [String: Any] ?? [:], patch: false)
-                        }
-                    case "message_update":
-                        observe(id, patch["fields"] as? [String: Any] ?? [:], patch: true)
-                    case "entry_remove", "message_remove", "message_delete":
-                        known.remove(id)
-                        artifacts.removeValue(forKey: id)
-                        order.removeAll { $0 == id }
-                    default: break
-                    }
-                }
-            default: break
-            }
-        }
-        guard sawSnapshot else { throw SessionError(message: "Hark 项目会话记录不完整") }
-        var seen = Set<String>()
-        return Array(order.reversed().flatMap { artifacts[$0] ?? [] }.filter { seen.insert($0).inserted }.prefix(100))
+    private func syncItems(_ thread: String) -> [URLQueryItem] {
+        let manager = UUID().uuidString.lowercased()
+        return [("conversationId", thread), ("manager", manager), ("v", "2"), ("mode", "in_tab"),
+                ("dial", "initial")].map { URLQueryItem(name: $0.0, value: $0.1) }
     }
 
-    private func read(_ path: String, items: [URLQueryItem] = []) async throws -> Any {
+    private func poll(_ thread: String) async throws -> (frames: [String], status: Int) {
+        let items = syncItems(thread) + [URLQueryItem(name: "first", value: "1")]
+        let (json, status) = try await readJSON("/sync/poll", items: items)
+        guard let frames = (json as? [String: Any])?["frames"] as? [String] else {
+            throw SessionError(message: "Hark poll 未返回 frames")
+        }
+        return (frames, status)
+    }
+
+    private func recover() async throws -> [String: Any] {
+        let thread = try await mainID()
+        let captured = ReplyStream(conversation: thread)
+        let streamEnd = await withTaskGroup(of: String.self) { group in
+            group.addTask { await streamReplies(thread, collector: captured) }
+            group.addTask {
+                do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
+                return "observation_window"
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? "cancelled"
+        }
+        try Task.checkCancellation()
+        var tracker = await captured.tracker
+        var output: [String: Any] = ["streamEnd": streamEnd]
+        do {
+            guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
+            let result = try await poll(thread)
+            output["pollStatus"] = result.status
+            for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
+        } catch {
+            output["error"] = error.localizedDescription
+        }
+        try Task.checkCancellation()
+        output["replies"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.replies))
+        return output
+    }
+
+    private actor ReplyStream {
+        private(set) var tracker: HarkReplyTracker
+
+        init(conversation: String) { tracker = HarkReplyTracker(conversation: conversation) }
+        func consume(_ frame: Data) { tracker.apply(frame, polling: false) }
+    }
+
+    private func streamReplies(_ thread: String, collector: ReplyStream) async -> String {
+        do {
+            let params = syncItems(thread) + [URLQueryItem(name: "ids", value: "1"), URLQueryItem(name: "beat", value: "5")]
+            let (bytes, response) = try await session.bytes(for: request("/sync/conversation", items: params, accept: "text/event-stream"))
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { return "Hark SSE 回执无效" }
+            if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
+            guard (200..<300).contains(status) else { return "Hark SSE HTTP \(status)" }
+            var line = Data()
+            var frame = Data()
+            var skip = false
+            var observed = 0
+            for try await byte in bytes {
+                observed += 1
+                guard observed <= 4 * 1024 * 1024 else { return "Hark SSE 响应超出诊断容量" }
+                if byte != 10 {
+                    if line.count < 1_048_576 { line.append(byte) } else { skip = true }
+                    continue
+                }
+                if line.last == 13 { line.removeLast() }
+                if line.isEmpty {
+                    if !skip && !frame.isEmpty { await collector.consume(frame) }
+                    frame.removeAll(keepingCapacity: true)
+                    skip = false
+                } else if !skip && line.starts(with: Data("data:".utf8)) {
+                    var value = line.dropFirst(5)
+                    if value.first == 32 { value = value.dropFirst() }
+                    if !frame.isEmpty { frame.append(10) }
+                    if frame.count + value.count <= 1_048_576 { frame.append(contentsOf: value) } else { skip = true }
+                }
+                line.removeAll(keepingCapacity: true)
+            }
+            return "closed"
+        } catch {
+            return "Hark SSE 连接已停止"
+        }
+    }
+
+    private func request(_ path: String, items: [URLQueryItem], accept: String) throws -> URLRequest {
         guard var components = URLComponents(string: origin + "/api" + path) else {
             throw SessionError(message: "Hark 端点无效")
         }
@@ -203,12 +213,21 @@ struct HarkAccountReader {
         guard let url = components.url else { throw SessionError(message: "Hark 端点无效") }
         var request = URLRequest(url: url)
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue(origin + "/", forHTTPHeaderField: "Referer")
         request.setValue(timezone, forHTTPHeaderField: "X-Hark-Timezone")
+        return request
+    }
+
+    private func read(_ path: String, items: [URLQueryItem] = []) async throws -> Any {
+        try await readJSON(path, items: items).value
+    }
+
+    private func readJSON(_ path: String, items: [URLQueryItem]) async throws -> (value: Any, status: Int) {
         do {
-            let (body, response) = try await session.bytes(for: request)
+            let (body, response) = try await session.bytes(for: request(path, items: items, accept: "application/json"))
             guard let http = response as? HTTPURLResponse else { throw SessionError(message: "Hark 回执无效") }
             guard (200..<300).contains(http.statusCode) else { throw SessionError(message: "Hark HTTP \(http.statusCode)") }
             var data = Data()
@@ -219,7 +238,7 @@ struct HarkAccountReader {
             guard let json = try? JSONSerialization.jsonObject(with: data) else {
                 throw SessionError(message: "Hark JSON 响应无法解析")
             }
-            return json
+            return (json, http.statusCode)
         } catch let error as SessionError {
             throw error
         } catch {

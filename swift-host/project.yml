@@ -16,17 +16,21 @@ targets:
       - ManagerPlatform.swift
       - ManagerBackupCodec.swift
       - ManagerBackup.swift
+      - ManagerLanBackup.swift
+      - ManagerLanBackupWire.swift
       - NativeManager.swift
       - NativeBackupView.swift
       - NativeApprovalView.swift
       - ManagerSessions.swift
       - HarkAccountReader.swift
+      - HarkReplyTracker.swift
       - MuseWire.swift
       - ManagerCredentials.swift
       - ManagerProxyPool.swift
       - ManagerCookieCodec.swift
       - ManagerCredentialsFixture.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/LanBackupUI.swift
       - ../src-tauri/plugins/account-session/ios/Sources/ManagerGlassNavigation.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountSessionCoordinator.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift
@@ -52,6 +56,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 叠号迁移预览
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 用于在同一 Wi-Fi 下传输加密的账号资料备份。
+        INFOPLIST_KEY_NSCameraUsageDescription: 用于扫描叠号局域网备份配对码。
         MARKETING_VERSION: "0.1.26"
         CURRENT_PROJECT_VERSION: "1"
       configs:

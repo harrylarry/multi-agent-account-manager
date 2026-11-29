@@ -164,6 +164,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     @objc private func cancelForegroundHistory() {
         sessions.cancelCatchUp()
         sessions.stopAutomaticTaskObservations()
+        sessions.lanBackup.stop()
     }
 
     private func pin(_ child: UIView) {
@@ -493,6 +494,13 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 }
             }
             return
+        case "hark_recover_replies":
+            guard let uuid = args["uuid"] as? String else { reply(nil, "账号标识无效"); return }
+            Task {
+                do { reply(try await sessions.harkRecovery(uuid: uuid, timezone: args["timezone"] as? String ?? "UTC"), nil) }
+                catch { reply(nil, error.localizedDescription) }
+            }
+            return
         case "list_hark_thread_artifacts":
             guard let uuid = args["uuid"] as? String, let thread = args["threadId"] as? String else {
                 reply(nil, "账号或会话标识无效。")
@@ -521,6 +529,27 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 } catch {
                     reply(nil, error.localizedDescription)
                 }
+            }
+            return
+        case "manage_lan_backup":
+            Task { @MainActor in
+                do {
+                    switch args["action"] as? String {
+                    case "start":
+                        guard let password = args["input"] as? String else { throw SessionError(message: "请输入备份口令") }
+                        reply(try await sessions.startLanBackup(password: password), nil)
+                    case "stop":
+                        sessions.lanBackup.stop()
+                        reply(NSNull(), nil)
+                    case "scan":
+                        reply(["code": try await ManagerLanBackup.scan()], nil)
+                    case "receive":
+                        guard let code = args["input"] as? String else { throw SessionError(message: "请扫描或填写配对码") }
+                        reply(["encrypted": try await ManagerLanBackup.receive(code)], nil)
+                    default:
+                        throw SessionError(message: "局域网备份操作无效")
+                    }
+                } catch { reply(nil, error.localizedDescription) }
             }
             return
         case "export_account_backup", "preview_account_backup", "restore_account_backup":

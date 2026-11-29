@@ -45,7 +45,7 @@ final class NativeManager: ObservableObject {
 
     enum Page: Equatable {
         case accounts, sessions, manage, overview, search, detail(String), edit(String)
-        case backup, add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), approvals(String), compose
+        case backup, add, cookies(String), proxyPool, accountProxy(String), quota(String), tasks(String), approvals(String), harkReplies(String), compose
     }
 
     @Published var page: Page = .accounts
@@ -103,7 +103,7 @@ final class NativeManager: ObservableObject {
         case .manage: return .manage
         case .overview: return .overview
         case .search: return .search
-        case .detail, .edit, .backup, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .approvals, .compose: return .detail
+        case .detail, .edit, .backup, .add, .cookies, .proxyPool, .accountProxy, .quota, .tasks, .approvals, .harkReplies, .compose: return .detail
         }
     }
 
@@ -132,7 +132,7 @@ final class NativeManager: ObservableObject {
         case "compose": navigate(.compose)
         case "back":
             switch page {
-            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key):
+            case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key), .harkReplies(let key):
                 navigate(.detail(key))
             case .proxyPool, .backup: navigate(.manage)
             default: navigate(.accounts)
@@ -201,6 +201,10 @@ struct NativeManagerView: View {
     @State private var removing: NativeManager.Account?
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
+    @State private var latestRelease: ManagerPlatform.Update?
+    @State private var artifactThread: String?
+    @State private var artifactNames: [String] = []
+    @State private var artifactUnscoped = 0
 
     var body: some View {
         ScrollView {
@@ -279,6 +283,7 @@ struct NativeManagerView: View {
         case .quota: return "账号额度"
         case .tasks: return "任务与通知"
         case .approvals: return "审批"
+        case .harkReplies: return "回复补同步"
         case .compose: return "新建对话"
         }
     }
@@ -307,7 +312,21 @@ struct NativeManagerView: View {
             row("检查更新", icon: "arrow.down.circle") {
                 manager.perform {
                     let update = try await ManagerPlatform.checkUpdate()
+                    latestRelease = update
                     manager.notice = update.hasUpdate ? "发现新版本 \(update.latestVersion)" : "当前已是最新版本"
+                }
+            }
+            if let update = latestRelease, update.hasUpdate {
+                if !update.releaseNotes.isEmpty {
+                    Text(update.releaseNotes).font(.subheadline).textSelection(.enabled)
+                }
+                row("打开发布页", icon: "arrow.up.right.square") {
+                    manager.perform { try await ManagerPlatform.openExternal(update.releasePageUrl) }
+                }
+                if let url = update.downloadUrl {
+                    row("打开 IPA 下载链接", icon: "arrow.down.circle") {
+                        manager.perform { try await ManagerPlatform.openExternal(url) }
+                    }
                 }
             }
             row("打开官网", icon: "safari") {
@@ -369,6 +388,8 @@ struct NativeManagerView: View {
             if let account = manager.account(key) { NativeTaskView(manager: manager, account: account).id(key) }
         case .approvals(let key):
             if let account = manager.account(key) { NativeApprovalView(manager: manager, account: account).id(key) }
+        case .harkReplies(let key):
+            if let account = manager.account(key) { NativeHarkReplies(manager: manager, account: account).id(key) }
         case .compose: NativeComposeView(manager: manager)
         }
     }
@@ -379,6 +400,8 @@ struct NativeManagerView: View {
                 row("任务与通知", icon: "bell") { manager.navigate(.tasks(account.key)) }
                 if account.provider == "muse" {
                     row("审批", icon: "checkmark.shield") { manager.navigate(.approvals(account.key)) }
+                } else {
+                    row("回复补同步", icon: "arrow.trianglehead.clockwise.rotate.90") { manager.navigate(.harkReplies(account.key)) }
                 }
                 row("账号额度", icon: "chart.bar") { manager.navigate(.quota(account.key)) }
             }
@@ -433,9 +456,32 @@ struct NativeManagerView: View {
 
     @ViewBuilder private func threadRows(_ threads: [NativeManager.Thread]) -> some View {
         ForEach(threads) { thread in
-            row(thread.title, icon: "bubble.left") {
-                manager.perform {
-                    try await manager.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
+            VStack(alignment: .leading, spacing: 8) {
+                row(thread.title, icon: "bubble.left") {
+                    manager.perform {
+                        try await manager.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
+                    }
+                }
+                if thread.account.provider == "hark" {
+                    Button(artifactThread == thread.id ? "收起产物" : "产物") {
+                        if artifactThread == thread.id {
+                            artifactThread = nil
+                            artifactNames = []
+                            return
+                        }
+                        manager.perform {
+                            artifactThread = nil
+                            let report = try await manager.sessions.harkArtifacts(uuid: thread.account.id, thread: thread.threadID)
+                            artifactNames = report["names"] as? [String] ?? []
+                            artifactUnscoped = report["unscoped"] as? Int ?? 0
+                            artifactThread = thread.id
+                        }
+                    }.buttonStyle(.bordered)
+                    if artifactThread == thread.id {
+                        if artifactNames.isEmpty { Text("当前会话没有可核验的产物。").foregroundStyle(.secondary) }
+                        ForEach(artifactNames, id: \.self) { Text($0).font(.subheadline) }
+                        if artifactUnscoped > 0 { Text("\(artifactUnscoped) 项缺少可核对的会话归属。").font(.subheadline) }
+                    }
                 }
             }
         }
@@ -453,6 +499,57 @@ struct NativeManagerView: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+    }
+}
+
+@MainActor
+private struct NativeHarkReplies: View {
+    @ObservedObject var manager: NativeManager
+    let account: NativeManager.Account
+    @State private var replies: [HarkReplyTracker.Reply] = []
+    @State private var pollStatus: Int?
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if loaded { Text("已读取 \(replies.count) 条回复") }
+            if let pollStatus { Text("轮询补查 HTTP \(pollStatus)").font(.subheadline).foregroundStyle(.secondary) }
+            ForEach(replies) { reply in
+                let headline = reply.card?.title ?? (reply.text.isEmpty ? "文件" : String(reply.text.prefix(84)))
+                let status = reply.completed ? "已完成" : "未确认完成"
+                DisclosureGroup(headline + " · " + status + (reply.updatedByPoll ? " · 轮询补回" : "")) {
+                    if !reply.text.isEmpty { Text(reply.text).textSelection(.enabled) }
+                    if let card = reply.card {
+                        DisclosureGroup("展开卡片内容") { Text(card.body).textSelection(.enabled) }
+                    }
+                    ForEach(reply.artifacts, id: \.name) { artifact in
+                        Text(artifact.name + (artifact.mediaType.map { " · " + $0 } ?? ""))
+                    }
+                }
+            }
+            HStack {
+                Button("在 Hark 打开") {
+                    manager.perform { try manager.sessions.open(provider: "hark", id: account.id) }
+                }
+                Button("重新同步", action: refresh).buttonStyle(.borderedProminent)
+            }
+        }
+        .disabled(manager.busy)
+        .onAppear { if !loaded { refresh() } }
+    }
+
+    private func refresh() {
+        manager.perform {
+            let result = try await manager.sessions.harkRecovery(uuid: account.id, timezone: TimeZone.current.identifier)
+            let data = try JSONSerialization.data(withJSONObject: result["replies"] as? [[String: Any]] ?? [])
+            let received = try JSONDecoder().decode([HarkReplyTracker.Reply].self, from: data)
+            if result["error"] as? String == nil || !received.isEmpty || !loaded {
+                replies = received
+                pollStatus = result["pollStatus"] as? Int
+            }
+            loaded = true
+            manager.notice = result["error"] as? String
+        }
     }
 }
 

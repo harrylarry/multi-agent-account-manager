@@ -70,6 +70,60 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertNil(HarkAccountReader.unreadCount(["error": "unavailable", "count": 0]))
     }
 
+    func testHarkRecoveryKeepsNewerReplyAndVerifiesConversation() throws {
+        var tracker = HarkReplyTracker(conversation: "fixture")
+        let snapshot = """
+        {"type":"snapshot","data":{"conversationId":"fixture","messages":{
+          "a":{"role":"assistant","content":"First part"},
+          "b":{"role":"user","content":"Exclude this"}
+        }}}
+        """
+        let update = """
+        {"type":"patches","data":[{"op":"message_update","id":"a","fields":{
+          "content":"First part plus the full reply","jobStatus":"completed",
+          "presentation":{"kind":"summary","summary":{"title":"Summary","body":"Card body"}}
+        }}]}
+        """
+        let poll = """
+        {"type":"snapshot","data":{"messages":[{"id":"a","role":"assistant","content":"First part",
+          "files":[{"path":"private/path/report.pdf?token=hidden","contentType":"application/pdf"}]}]}}
+        """
+        tracker.apply(Data(snapshot.utf8), polling: false)
+        tracker.apply(Data(update.utf8), polling: false)
+        tracker.apply(Data(poll.utf8), polling: true)
+        XCTAssertEqual(tracker.replies.map(\.id), ["a"])
+        let reply = try XCTUnwrap(tracker.replies.first)
+        XCTAssertEqual(reply.text, "First part plus the full reply")
+        XCTAssertEqual(reply.card?.body, "Card body")
+        XCTAssertTrue(reply.completed)
+        XCTAssertTrue(reply.updatedByPoll)
+        XCTAssertEqual(tracker.artifactNames, ["report.pdf"])
+        XCTAssertTrue(tracker.sawSnapshot)
+        XCTAssertFalse(tracker.rejectedFrame)
+        tracker.apply(Data(snapshot.replacingOccurrences(of: "fixture", with: "another-account").utf8), polling: true)
+        XCTAssertTrue(tracker.rejectedFrame)
+    }
+
+    func testOriginalLANBackupProofAndEnvelope() throws {
+        let code = "diehao-lan:v1:192.168.1.7:5555:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+        let pairing = try ManagerLanBackupWire.Pairing(code)
+        XCTAssertEqual(pairing.code, code)
+        let challenge = Data(repeating: 3, count: 32)
+        let proof = hex("5b467229520640853ef0605376340c0fb03ca22a7a177d1573cc779371bea15d")
+        XCTAssertEqual(pairing.proof(challenge), proof)
+        XCTAssertTrue(pairing.authenticates(proof, challenge: challenge))
+        XCTAssertFalse(pairing.authenticates(proof, challenge: Data(repeating: 4, count: 32)))
+        var wrapped = try pairing.seal("test backup")
+        XCTAssertEqual(wrapped, hex("cb50eba8555962dcf80ce24ce9f5781d4c30257e8caa43fe8500d6"))
+        XCTAssertEqual(try pairing.open(wrapped), "test backup")
+        wrapped[0] ^= 1
+        XCTAssertThrowsError(try pairing.open(wrapped))
+        XCTAssertThrowsError(try ManagerLanBackupWire.Pairing(code.replacingOccurrences(of: "192.168.1.7", with: "127.0.0.1")))
+        let local = try XCTUnwrap(ManagerLanBackupWire.Address("192.168.1.8"))
+        let subnet = try XCTUnwrap(ManagerLanBackupWire.Address("255.255.255.0"))
+        XCTAssertTrue(ManagerLanBackupWire.WiFi(address: local, mask: subnet).contains(pairing.address))
+    }
+
     func testProxyPoolInputAndRedactedRouting() throws {
         let input = "http://example.test; https://example.test:8443；socks5h://user:fixture@example.test:1080"
         let proxies = try ManagerProxyPool.parseLines(input)

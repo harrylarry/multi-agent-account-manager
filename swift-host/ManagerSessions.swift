@@ -20,6 +20,7 @@ final class ManagerSessions {
     }
 
     let accountFile: URL
+    let lanBackup = ManagerLanBackup()
     private let coordinator = AccountSessionCoordinator.shared
     private weak var presenter: UIViewController?
     private var nextSequence: Int64 = 0
@@ -363,7 +364,7 @@ final class ManagerSessions {
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         if provider == "hark", let kind = timed["kind"] as? String,
-           ["list", "unreadCount", "verifyHarkThread", "harkArtifacts"].contains(kind) {
+           ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery"].contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
             let spec = try ManagerSnapshot.session(["kind": "open", "providerId": provider, "uuid": uuid], file: accountFile)
@@ -372,7 +373,8 @@ final class ManagerSessions {
             guard let context = request["context"] as? String, initial["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
             }
-            let timeout = Double(kind == "unreadCount" ? 20 : kind == "harkArtifacts" ? 30 : 25) - (ProcessInfo.processInfo.systemUptime - startedAt)
+            let budget = ["unreadCount": 20.0, "harkArtifacts": 30.0, "harkRecovery": 44.0][kind] ?? 25
+            let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
             let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
                 cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
@@ -734,6 +736,12 @@ final class ManagerSessions {
     func harkArtifacts(uuid: String, thread: String) async throws -> [String: Any] {
         var request = try queryRequest(kind: "harkArtifacts", provider: "hark", uuid: uuid)
         request["threadId"] = thread
+        return try await query(request, provider: "hark", uuid: uuid)
+    }
+
+    func harkRecovery(uuid: String, timezone: String) async throws -> [String: Any] {
+        var request = try queryRequest(kind: "harkRecovery", provider: "hark", uuid: uuid)
+        request["timezone"] = timezone
         return try await query(request, provider: "hark", uuid: uuid)
     }
 
