@@ -25,8 +25,11 @@ targets:
       - HarkAccountReader.swift
       - HarkReplyTracker.swift
       - MuseWire.swift
+      - MuseTransport.swift
+      - MuseAccountReader.swift
       - ManagerCredentials.swift
       - ManagerProxyPool.swift
+      - ManagerProxyMeasurement.swift
       - ManagerCookieCodec.swift
       - ManagerCredentialsFixture.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift

@@ -44,10 +44,10 @@ struct HarkAccountReader {
         session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }
 
-    func response(kind: String, thread: String?, cancellation: QueryCancellation) async throws -> [String: Any] {
+    func response(kind: String, thread: String?, tier: String? = nil, cancellation: QueryCancellation) async throws -> [String: Any] {
         defer { session.invalidateAndCancel() }
         return try await withThrowingTaskGroup(of: [String: Any].self) { group in
-            group.addTask { try await read(kind: kind, thread: thread) }
+            group.addTask { try await read(kind: kind, thread: thread, tier: tier) }
             group.addTask {
                 try await Task.sleep(for: .seconds(timeout))
                 throw SessionError(message: "会话读取超时。")
@@ -62,7 +62,7 @@ struct HarkAccountReader {
         }
     }
 
-    private func read(kind: String, thread: String?) async throws -> [String: Any] {
+    private func read(kind: String, thread: String?, tier: String?) async throws -> [String: Any] {
         switch kind {
         case "list":
             let rows = try Self.projects(await read("/conversations"))
@@ -103,7 +103,13 @@ struct HarkAccountReader {
             }
             return ["names": tracker.artifactNames, "unscoped": 0]
         case "harkRecovery":
-            return try await recover()
+            return try await observeReplies(tier: nil)
+        case "observeTasks":
+            let tier = tier ?? "watch"
+            guard ["idle", "watch", "live"].contains(tier) else { throw SessionError(message: "任务监听档位无效") }
+            do { return try await observeReplies(tier: tier) }
+            catch is CancellationError { throw CancellationError() }
+            catch { return ["activity": NSNull(), "completed": [String](), "pending": NSNull(), "tier": tier] }
         default: throw SessionError(message: "会话读取操作无效。")
         }
     }
@@ -133,9 +139,9 @@ struct HarkAccountReader {
         return (frames, status)
     }
 
-    private func recover() async throws -> [String: Any] {
+    private func observeReplies(tier: String?) async throws -> [String: Any] {
         let thread = try await mainID()
-        let captured = ReplyStream(conversation: thread)
+        let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil)
         let streamEnd = await withTaskGroup(of: String.self) { group in
             group.addTask { await streamReplies(thread, collector: captured) }
             group.addTask {
@@ -157,6 +163,11 @@ struct HarkAccountReader {
             output["error"] = error.localizedDescription
         }
         try Task.checkCancellation()
+        if let tier {
+            let activity = tracker.taskActivity(partial: output["error"] != nil)
+            return ["activity": activity as Any? ?? NSNull(), "completed": tracker.completed,
+                    "pending": NSNull(), "tier": tier]
+        }
         output["replies"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.replies))
         return output
     }
@@ -164,7 +175,11 @@ struct HarkAccountReader {
     private actor ReplyStream {
         private(set) var tracker: HarkReplyTracker
 
-        init(conversation: String) { tracker = HarkReplyTracker(conversation: conversation) }
+        init(conversation: String, collectsReplies: Bool) {
+            var observed = HarkReplyTracker(conversation: conversation)
+            observed.collectsReplies = collectsReplies
+            tracker = observed
+        }
         func consume(_ frame: Data) { tracker.apply(frame, polling: false) }
     }
 

@@ -23,13 +23,26 @@ struct HarkReplyTracker {
     private enum State { case observed, running, completed, failed }
 
     let conversation: String
+    var collectsReplies = true
     private(set) var rejectedFrame = false
     private(set) var sawSnapshot = false
+    private(set) var completed: [String] = []
     private var states: [String: State] = [:]
     private var order: [String] = []
     private var storage: [String: Reply] = [:]
 
+    init(conversation: String) {
+        self.conversation = conversation
+    }
+
     var replies: [Reply] { Array(order.reversed().prefix(20).compactMap { storage[$0] }) }
+
+    func taskActivity(partial: Bool) -> String? {
+        let known = states.values.filter { $0 != .observed }
+        guard !rejectedFrame, !known.isEmpty else { return nil }
+        if known.contains(.running) { return "working" }
+        return partial ? nil : "idle"
+    }
 
     var artifactNames: [String] {
         var seen = Set<String>()
@@ -46,13 +59,14 @@ struct HarkReplyTracker {
         switch frame["type"] as? String {
         case "snapshot":
             guard let data = frame["data"] as? [String: Any] else { rejectedFrame = true; return }
+            let baseline = !sawSnapshot
             sawSnapshot = true
             if let rows = data["messages"] as? [String: [String: Any]] {
-                for id in rows.keys.sorted() { observe(id, fields: rows[id] ?? [:], patch: false, polling: polling) }
+                for id in rows.keys.sorted() { observe(id, fields: rows[id] ?? [:], patch: false, polling: polling, baseline: baseline) }
             } else {
                 for row in (data["messages"] ?? data["items"]) as? [[String: Any]] ?? [] {
                     if let id = row["id"] as? String ?? row["messageId"] as? String {
-                        observe(id, fields: row, patch: false, polling: polling)
+                        observe(id, fields: row, patch: false, polling: polling, baseline: baseline)
                     }
                 }
             }
@@ -84,7 +98,7 @@ struct HarkReplyTracker {
         }
     }
 
-    private mutating func observe(_ id: String, fields: [String: Any], patch: Bool, polling: Bool) {
+    private mutating func observe(_ id: String, fields: [String: Any], patch: Bool, polling: Bool, baseline: Bool = false) {
         let author = fields["role"] as? String ?? fields["author"] as? String
         guard !id.isEmpty, id.utf8.count <= 256, belongs(fields),
               author.map({ ["assistant", "bot", "hark"].contains($0) }) ?? (patch && states[id] != nil) else { return }
@@ -98,6 +112,8 @@ struct HarkReplyTracker {
         let previous = states[id] ?? .observed
         let next = previous == .completed || previous == .failed ? previous : state ?? previous
         states[id] = next
+        if !baseline, previous != .completed, next == .completed { completed.append(id) }
+        guard collectsReplies else { return }
         let text = Self.firstText(fields, keys: ["content", "text", "message"]).map { Self.cap($0, at: 24_000) }
         let card = Self.card(fields["presentation"] as? [String: Any] ?? [:])
         let artifacts = Self.artifacts(fields)

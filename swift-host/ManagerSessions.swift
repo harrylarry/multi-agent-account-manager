@@ -3,6 +3,7 @@ import WebKit
 import OSLog
 import UserNotifications
 import Security
+import Network
 
 @MainActor
 final class ManagerSessions {
@@ -142,6 +143,14 @@ final class ManagerSessions {
         }
         taskObservations[uuid]?.task.cancel()
         quotaRequests[uuid]?.cancel()
+    }
+
+    func measureAccountProxy(_ route: ProxyConfiguration, provider: String, uuid: String) async throws -> [String: Any] {
+        let token = UUID()
+        let cancellation = QueryCancellation()
+        accountQueries[uuid, default: [:]][token] = cancellation
+        defer { accountQueries[uuid]?[token] = nil }
+        return try await ManagerProxyMeasurement.run(route: route, provider: provider, inspect: false, cancellation: cancellation)
     }
 
     func proxyPoolChanged(missing: Int) {
@@ -363,22 +372,55 @@ final class ManagerSessions {
         try Task.checkCancellation()
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
-        if provider == "hark", let kind = timed["kind"] as? String,
-           ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery"].contains(kind) {
+        let readKinds = provider == "hark" ?
+            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "observeTasks"] :
+            ["list", "unreadCount", "museArtifacts"]
+        if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
-            let spec = try ManagerAccountFile.load(accountFile).openSession(provider: provider, id: uuid)
+            let file = try ManagerAccountFile.load(accountFile)
+            if kind == "observeTasks", timed["automatic"] as? Bool == true {
+                let index = try file.index(provider: provider, id: uuid)
+                guard file.accounts[index]["taskNotifications"] as? Bool == true else {
+                    throw SessionError(message: "自动任务检测暂缓")
+                }
+            }
+            let spec = try file.openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
             let initial = try queryRequest(kind: kind, provider: provider, uuid: uuid)
             guard let context = request["context"] as? String, initial["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
             }
-            let budget = ["unreadCount": 20.0, "harkArtifacts": 30.0, "harkRecovery": 44.0][kind] ?? 25
+            let budget = ["unreadCount": 20.0, "harkArtifacts": 30.0, "harkRecovery": 44.0, "observeTasks": 32.0][kind] ??
+                (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
-            let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
-                cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
-            let result = try await reader.response(kind: kind, thread: timed["threadId"] as? String, cancellation: cancellation)
+            let result: [String: Any]
+            if provider == "hark" {
+                let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
+                    cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
+                result = try await reader.response(kind: kind, thread: timed["threadId"] as? String,
+                    tier: timed["tier"] as? String, cancellation: cancellation)
+            } else {
+                let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
+                switch kind {
+                case "list":
+                    let data = try await reader.query(path: "/api/session/list", cancellation: cancellation)
+                    result = ["items": try MuseAccountReader.sessions(data)]
+                case "unreadCount":
+                    let data = try await reader.query(path: "/chat/unread-count", cancellation: cancellation)
+                    guard let count = HarkAccountReader.unreadCount(try JSONSerialization.jsonObject(with: data)) else {
+                        throw SessionError(message: "服务未返回可核验的计数")
+                    }
+                    result = ["count": count]
+                default:
+                    guard let thread = (timed["threadId"] as? String).flatMap(UUID.init(uuidString:)) else {
+                        throw SessionError(message: "会话标识无效")
+                    }
+                    let data = try await reader.query(path: "/api/artifacts", cancellation: cancellation)
+                    result = try MuseAccountReader.artifacts(data, thread: thread)
+                }
+            }
             let current = try queryRequest(kind: kind, provider: provider, uuid: uuid)
             guard !cancellation.isCancelled, current["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
@@ -733,10 +775,11 @@ final class ManagerSessions {
         return items
     }
 
-    func harkArtifacts(uuid: String, thread: String) async throws -> [String: Any] {
-        var request = try queryRequest(kind: "harkArtifacts", provider: "hark", uuid: uuid)
+    func threadArtifacts(provider: String, uuid: String, thread: String) async throws -> [String: Any] {
+        let kind = provider == "muse" ? "museArtifacts" : "harkArtifacts"
+        var request = try queryRequest(kind: kind, provider: provider, uuid: uuid)
         request["threadId"] = thread
-        return try await query(request, provider: "hark", uuid: uuid)
+        return try await query(request, provider: provider, uuid: uuid)
     }
 
     func harkRecovery(uuid: String, timezone: String) async throws -> [String: Any] {

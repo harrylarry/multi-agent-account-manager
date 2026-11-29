@@ -172,6 +172,17 @@ enum AccountProxyApplier {
 
   @available(iOS 17.0, *)
   static func buildConfiguration(cfg: AccountProxyConfig, uuid: String) -> (ProxyConfiguration?, AccountProxyApplyResult) {
+    var password: String?
+    if cfg.credentialRef != nil || cfg.username != nil {
+      guard let user = cfg.username, !user.isEmpty,
+            let stored = AccountProxyKeychain.read(account: cfg.credentialRef ?? "proxy-\(uuid)"),
+            !stored.isEmpty else { return (nil, .missingCredential) }
+      password = stored
+    }
+    return buildConfiguration(cfg: cfg, password: password)
+  }
+
+  static func buildConfiguration(cfg: AccountProxyConfig, password: String?) -> (ProxyConfiguration?, AccountProxyApplyResult) {
     guard ["http", "https", "socks5", "socks5h"].contains(cfg.scheme.lowercased()),
           !cfg.host.isEmpty, let port = NWEndpoint.Port(rawValue: cfg.port) else { return (nil, .unsupported) }
     let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(cfg.host), port: port)
@@ -195,12 +206,10 @@ enum AccountProxyApplier {
     // fail-closed：代理不可用时绝不回退直连。
     proxy.allowFailover = false
 
-    if cfg.credentialRef != nil || cfg.username != nil {
+    if cfg.credentialRef != nil || cfg.username != nil || password != nil {
       // 有用户名就必须有口令：拿不到口令时不能以「无认证」方式连代理，
       // 那会被代理以 407 拒绝或（更糟）被当成匿名放行，都不是我们要的语义。
-      guard let user = cfg.username, !user.isEmpty,
-            let pass = AccountProxyKeychain.read(account: cfg.credentialRef ?? "proxy-\(uuid)"),
-            !pass.isEmpty else {
+      guard let user = cfg.username, !user.isEmpty, let pass = password, !pass.isEmpty else {
         return (nil, .missingCredential)
       }
       proxy.applyCredential(username: user, password: pass)

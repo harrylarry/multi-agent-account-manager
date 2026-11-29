@@ -1,9 +1,9 @@
 import UIKit
 import WebKit
+import Network
 
 extension ManagerSessions {
     func credentials(_ command: String, args: [String: Any]) async throws -> Any {
-        var request = args
         switch command {
         case "preview_account_cookies":
             guard let raw = args["raw"] as? String, let provider = args["providerId"] as? String else {
@@ -34,13 +34,34 @@ extension ManagerSessions {
             }
             return ["username": entry.username as Any? ?? NSNull(), "password": entry.password as Any? ?? NSNull()]
         case "measure_proxy_pool_entry":
-            request["kind"] = "measure_entry"
-            return try await runQuery(request, cookies: [])
+            guard let raw = args["entryId"] as? String, let id = UUID(uuidString: raw)?.uuidString.lowercased(),
+                  let provider = args["providerId"] as? String else {
+                throw SessionError(message: "代理或服务标识无效")
+            }
+            let file = try ManagerAccountFile.load(accountFile)
+            let entry = try ManagerProxyPool.load().selected(id, restored: file.storedProxyPool)
+            guard let endpoint = URLComponents(string: entry.address), let scheme = endpoint.scheme,
+                  let host = endpoint.host, let port = endpoint.port.flatMap(UInt16.init(exactly:)) else {
+                throw SessionError(message: "代理格式或认证信息无效")
+            }
+            let proxy = AccountProxyConfig(scheme: scheme, host: host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+                port: port, username: entry.username, enabled: true)
+            guard let route = AccountProxyApplier.buildConfiguration(cfg: proxy, password: entry.password).0 else {
+                throw SessionError(message: "代理格式或认证信息无效")
+            }
+            return try await ManagerProxyMeasurement.run(route: route, provider: provider,
+                inspect: args["inspectExit"] as? Bool == true, cancellation: QueryCancellation())
         case "measure_account_proxy":
-            request["kind"] = "measure_account"
-            guard let uuid = args["uuid"] as? String else { throw SessionError(message: "账号 UUID 无效。") }
-            try requireIdleProfile(uuid.lowercased())
-            return try await runQuery(request, cookies: [], uuid: uuid)
+            let file = try ManagerAccountFile.load(accountFile)
+            let account = try accountKey(args, in: file)
+            try requireIdleProfile(account.uuid)
+            let spec = try file.openSession(provider: account.provider, id: account.uuid)
+            guard let binding = spec["proxy"] as? [String: Any] else { throw SessionError(message: "该账号尚未启用代理") }
+            let proxy = try JSONDecoder().decode(AccountProxyConfig.self, from: JSONSerialization.data(withJSONObject: binding))
+            guard let route = AccountProxyApplier.buildConfiguration(cfg: proxy, uuid: account.uuid).0 else {
+                throw SessionError(message: "账号代理配置或凭据不可用，已阻止直连")
+            }
+            return try await measureAccountProxy(route, provider: account.provider, uuid: account.uuid)
         default:
             throw SessionError(message: "无效的代理或 Cookie 操作。")
         }

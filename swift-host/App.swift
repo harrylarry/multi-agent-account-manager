@@ -501,13 +501,14 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 catch { reply(nil, error.localizedDescription) }
             }
             return
-        case "list_hark_thread_artifacts":
+        case "list_hark_thread_artifacts", "list_muse_thread_artifacts":
             guard let uuid = args["uuid"] as? String, let thread = args["threadId"] as? String else {
                 reply(nil, "账号或会话标识无效。")
                 return
             }
             Task {
-                do { reply(try await sessions.harkArtifacts(uuid: uuid, thread: thread), nil) }
+                do { reply(try await sessions.threadArtifacts(provider: command.contains("_muse_") ? "muse" : "hark",
+                    uuid: uuid, thread: thread), nil) }
                 catch { reply(nil, error.localizedDescription) }
             }
             return

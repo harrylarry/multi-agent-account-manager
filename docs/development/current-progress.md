@@ -282,6 +282,6 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 
 ## #38 / PR #39 全 Swift 改写仍在进行
 
-原 Tauri 应用基线为 `0bd4341`。迁移分支的 9 项模拟器回归基线为 `9deb252`，保留用于同场景复测。账号资料、Cookie 编解码、代理池维护、加密文件与局域网备份、Hark 只读会话与回复补同步已有 Swift 实现。Muse Noise 与消息编解码已有原版向量测试，生产网关仍使用 Rust。SwiftUI 管理页通过调试入口启用，日常构建继续使用原管理页。
+原 Tauri 应用基线为 `0bd4341`。迁移分支的 9 项模拟器回归基线为 `9deb252`，保留用于同场景复测。账号资料、Cookie 编解码、代理池与测速、加密文件与局域网备份、Hark 只读会话与回复补同步已有 Swift 实现。Muse 会话列表、未读总数和产物使用 Swift Noise 网关。SwiftUI 管理页通过调试入口启用，日常构建继续使用原管理页。
 
-仍待迁移原管理页的全部入口、Muse 联网和两服务共用的发送台账等 Rust 服务，并在同一提交验证模拟器、独立打包和原版同签名覆盖升级。真机验收集中安排，PR 保持草稿。提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
+仍待迁移原管理页的全部入口、Muse 历史与联网额度及审批、两服务的发送和对账台账等 Rust 服务，并在同一提交验证模拟器、独立打包和原版同签名覆盖升级。真机验收集中安排，PR 保持草稿。提交与运行结果见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。

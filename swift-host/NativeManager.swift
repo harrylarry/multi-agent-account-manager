@@ -462,7 +462,7 @@ struct NativeManagerView: View {
                         try await manager.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
                     }
                 }
-                if thread.account.provider == "hark" {
+                if thread.account.authenticated {
                     Button(artifactThread == thread.id ? "收起产物" : "产物") {
                         if artifactThread == thread.id {
                             artifactThread = nil
@@ -471,7 +471,8 @@ struct NativeManagerView: View {
                         }
                         manager.perform {
                             artifactThread = nil
-                            let report = try await manager.sessions.harkArtifacts(uuid: thread.account.id, thread: thread.threadID)
+                            let report = try await manager.sessions.threadArtifacts(provider: thread.account.provider,
+                                uuid: thread.account.id, thread: thread.threadID)
                             artifactNames = report["names"] as? [String] ?? []
                             artifactUnscoped = report["unscoped"] as? Int ?? 0
                             artifactThread = thread.id

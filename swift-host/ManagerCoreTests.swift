@@ -82,6 +82,23 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try MuseWire.decode(Data([0x0a, 0x04, 0x0f])))
     }
 
+    func testMuseTransportMatchesOriginalFrameVectors() throws {
+        let send = MuseNoiseCipher(key: SymmetricKey(data: hex("eb2fe0bed643c43335b1354ec654dc80e37916a5b95f315e54435ddd476ef060")))
+        let receive = MuseNoiseCipher(key: SymmetricKey(data: hex("f6363bb26e6e9cb20ac77b14b6ec4ee9c92f3f1d9d1397468bb4ea23bed9d1d8")))
+        var transport = MuseTransport(send: send, receive: receive)
+        let (stream, frames) = try transport.request(path: "/api/ping", verb: "POST", headers: [
+            ("Content-Type", "application/json"), ("x-request-id", "00000000-0000-4000-8000-000000000000"),
+            ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")
+        ], body: Data(#"{"presence":"visible"}"#.utf8), fragmentID: 0x0807060504030201)
+        XCTAssertEqual(stream, 1)
+        XCTAssertEqual(frames, [hex("13190a523823dfbc0a6937205cf1ea5ef4f67af57e05b62b6f1f3325637490c52b1424a6f8cef26b530ecf52a5c984a4c24b549d1a80f5a2731c76de547c1e7f1f43832bc99e6266ebbba906a95f7c2f654c4f0608689fcfdfa609703f5c16aa7212bf3fdf6d089f1171342a4519b0e23cdc713424ee45fb8efffbeeb13c5738b59e15c7d29aa47084bc193218afaac09b21d92d47f2daf75df962db1e1aaf1442a707f15dc5cb1c501b87bdf83297fcaf3bf829488ff40f799b00899c1c83e979f2e62163ce4d5447405f864f4a7b039e524962f1869138ef020d77da")])
+        let reply = try XCTUnwrap(transport.response(hex("7bcaf57c1d8f0be31c2813731c6096f1bcbfa9fbe7d6b52a268a62512485af22abcd8ac9dfd70b")))
+        XCTAssertEqual(reply.status, 200)
+        XCTAssertEqual(reply.stream, stream)
+        XCTAssertTrue(reply.end)
+        XCTAssertEqual(reply.body, Data("{}".utf8))
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
@@ -120,8 +137,12 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(tracker.artifactNames, ["report.pdf"])
         XCTAssertTrue(tracker.sawSnapshot)
         XCTAssertFalse(tracker.rejectedFrame)
+        XCTAssertEqual(tracker.completed, ["a"])
+        XCTAssertEqual(tracker.taskActivity(partial: false), "idle")
+        XCTAssertNil(tracker.taskActivity(partial: true))
         tracker.apply(Data(snapshot.replacingOccurrences(of: "fixture", with: "another-account").utf8), polling: true)
         XCTAssertTrue(tracker.rejectedFrame)
+        XCTAssertNil(tracker.taskActivity(partial: false))
     }
 
     func testOriginalLANBackupProofAndEnvelope() throws {
@@ -156,6 +177,13 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try ManagerProxyPool.parseLines("http://user@example.test:8080"))
         XCTAssertTrue(ManagerPlatform.isNewer("v0.2.1", than: "0.2.0"))
         XCTAssertNil(ManagerPlatform.updateURL("https://github.com.example.test/file.ipa"))
+        XCTAssertNil(ManagerProxyMeasurement.exitReport(["ip": "not-an-ip"]))
+        let exit = try XCTUnwrap(ManagerProxyMeasurement.exitReport(["ip": "192.0.2.1",
+            "location": ["country": "Fixture"], "risk": ["is_proxy": false, "is_datacenter": true, "is_vpn": 1]]))
+        XCTAssertEqual(exit["ip"] as? String, "192.0.2.1")
+        XCTAssertEqual(exit["proxy"] as? Bool, false)
+        XCTAssertEqual(exit["datacenter"] as? Bool, true)
+        XCTAssertTrue(exit["vpn"] is NSNull)
     }
 
     private func hex(_ value: String) -> Data {
