@@ -101,13 +101,24 @@ enum AccountCookieTransfer {
         if entry.secure { properties[.secure] = "TRUE" }
         if entry.httpOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
         if let expiry = entry.expirationDate {
+          properties[.version] = "0"
           properties[.expires] = Date(timeIntervalSince1970: expiry)
-          properties[.discard] = "FALSE"
         } else {
           properties[.discard] = "TRUE"
         }
         if let sameSite = entry.sameSite { properties[HTTPCookiePropertyKey("SameSite")] = sameSite }
-        guard allowed(entry.domain), let cookie = HTTPCookie(properties: properties),
+        var candidate = HTTPCookie(properties: properties)
+        if let expiry = entry.expirationDate, candidate?.isSessionOnly != false {
+          // CFNetwork supports Expires on version 0 and Max-Age on version 1.
+          // Use the relative lifetime if the system discarded the absolute one.
+          properties[.version] = "1"
+          properties[.maximumAge] = String(Int(ceil(expiry - Date().timeIntervalSince1970)))
+          candidate = HTTPCookie(properties: properties)
+        }
+        let expiryPreserved = entry.expirationDate.map { expiry in
+          candidate?.expiresDate.map { abs($0.timeIntervalSince1970 - expiry) <= 2 } ?? false
+        } ?? true
+        guard allowed(entry.domain), let cookie = candidate, expiryPreserved,
               cookie.name == entry.name, cookie.value == entry.value,
               cookie.isSecure == entry.secure, cookie.isHTTPOnly == entry.httpOnly,
               cookie.isSessionOnly == (entry.expirationDate == nil),
