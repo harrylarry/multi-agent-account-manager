@@ -9,6 +9,17 @@ final class ManagerSessionCache {
         let fetchedAt: UInt64
     }
 
+    enum LegacyRead {
+        case text(String)
+        case missing
+        case unavailable
+    }
+
+    private struct AccountState: Equatable {
+        let eligible: Set<String>
+        let known: Set<String>
+    }
+
     private static let limit = 4 * 1024 * 1024
     private let logger = Logger(subsystem: "com.ldjx.accountmanager", category: "session-cache")
     private let url: URL
@@ -16,6 +27,9 @@ final class ManagerSessionCache {
     private var records: [String: Entry] = [:]
     private var migrationComplete = false
     private var migrating = false
+    // A successful scan is sufficient for this process and account state, even
+    // when the old cache is missing or some accounts still need to sign in.
+    private var lastScan: (accounts: AccountState, retryAfter: ContinuousClock.Instant?)?
 
     init(nextTo accountFile: URL) {
         let directory = accountFile.deletingLastPathComponent()
@@ -42,22 +56,54 @@ final class ManagerSessionCache {
     }
 
     func migrateLegacy(eligible: () -> Set<String>, known: () -> Set<String>) async {
-        guard !migrating, !migrationComplete, !eligible().isEmpty else { return }
+        await migrateLegacy(eligible: eligible, known: known) { await LegacyReader().run() }
+    }
+
+    func migrateLegacy(eligible: () -> Set<String>, known: () -> Set<String>, read: () async -> LegacyRead) async {
+        let before = AccountState(eligible: eligible(), known: known())
+        guard !migrating, !migrationComplete, !before.eligible.isEmpty else { return }
+        if let lastScan, lastScan.accounts == before {
+            guard let retry = lastScan.retryAfter, ContinuousClock.now >= retry else { return }
+        }
         migrating = true
         defer { migrating = false }
-        let reader = LegacyReader()
-        guard let text = await reader.run(), text.utf8.count <= Self.limit,
-              let legacy = Self.decode(Data(text.utf8)) else { return }
-        let available = eligible()
-        let waiting = known().subtracting(available)
-        for (key, entry) in legacy where records[key] == nil && available.contains(key) {
+        let result = await read()
+        let accounts = AccountState(eligible: eligible(), known: known())
+        let retry = ContinuousClock.now + .seconds(30)
+        switch result {
+        case .missing:
+            lastScan = (accounts, nil)
+            return
+        case .unavailable:
+            lastScan = (before, retry)
+            return
+        case .text(let text):
+            guard text.utf8.count <= Self.limit, let legacy = Self.decode(Data(text.utf8)) else {
+                lastScan = (before, retry)
+                return
+            }
+            importLegacy(legacy, accounts: accounts, retry: retry)
+        }
+    }
+
+    private func importLegacy(_ legacy: [String: Entry], accounts: AccountState, retry: ContinuousClock.Instant) {
+        let waiting = accounts.known.subtracting(accounts.eligible)
+        for (key, entry) in legacy where records[key] == nil && accounts.eligible.contains(key) {
             records[key] = entry
         }
-        guard write(), waiting.isDisjoint(with: legacy.keys) else { return }
+        guard write() else {
+            lastScan = (accounts, retry)
+            return
+        }
+        guard waiting.isDisjoint(with: legacy.keys) else {
+            lastScan = (accounts, nil)
+            return
+        }
         do {
             try Data().write(to: migrationMarker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             migrationComplete = true
         } catch {
+            lastScan = (accounts, retry)
             logger.error("Failed to save legacy cache migration marker")
         }
     }
@@ -111,15 +157,15 @@ final class ManagerSessionCache {
     private final class LegacyReader: NSObject, WKURLSchemeHandler, WKNavigationDelegate {
         private let origin: URL?
         private let script: String
-        private var response: CheckedContinuation<String?, Never>?
+        private var response: CheckedContinuation<LegacyRead, Never>?
 
-        init(path: String = "/.diehao-cache-migration", script: String = "localStorage.getItem('maam.iphone.sessions.v2')") {
+        init(path: String = "/.diehao-cache-migration", script: String = "localStorage.getItem('maam.iphone.sessions.v2') ?? false") {
             origin = URL(string: "tauri://localhost" + path)
             self.script = script
         }
 
-        func run() async -> String? {
-            guard let origin else { return nil }
+        func run() async -> LegacyRead {
+            guard let origin else { return .unavailable }
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .default()
             config.setURLSchemeHandler(self, forURLScheme: "tauri")
@@ -127,7 +173,7 @@ final class ManagerSessionCache {
             view.navigationDelegate = self
             let timer = Task {
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                finish(nil)
+                finish(.unavailable)
             }
             defer {
                 timer.cancel()
@@ -135,7 +181,7 @@ final class ManagerSessionCache {
             }
             return await withCheckedContinuation { callback in
                 response = callback
-                if view.load(URLRequest(url: origin)) == nil { finish(nil) }
+                if view.load(URLRequest(url: origin)) == nil { finish(.unavailable) }
             }
         }
 
@@ -153,19 +199,22 @@ final class ManagerSessionCache {
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            webView.evaluateJavaScript(script) { result, _ in
-                self.finish(result as? String)
+            webView.evaluateJavaScript(script) { result, error in
+                if error != nil { self.finish(.unavailable) }
+                else if let text = result as? String { self.finish(.text(text)) }
+                else if result as? Bool == false { self.finish(.missing) }
+                else { self.finish(.unavailable) }
             }
         }
 
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(nil) }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(nil) }
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(nil) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(.unavailable) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(.unavailable) }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.unavailable) }
 
-        private func finish(_ text: String?) {
+        private func finish(_ result: LegacyRead) {
             let callback = response
             response = nil
-            callback?.resume(returning: text)
+            callback?.resume(returning: result)
         }
     }
 
@@ -173,7 +222,10 @@ final class ManagerSessionCache {
     static func legacyFixture(_ payload: String?) async -> Bool {
         let script = payload.map { "localStorage.setItem('maam.iphone.sessions.v2', JSON.stringify(\($0)));" }
             ?? "localStorage.removeItem('maam.iphone.sessions.v2');"
-        return await LegacyReader(path: "/index.html", script: script + " 'saved'").run() == "saved"
+        if case .text("saved") = await LegacyReader(path: "/index.html", script: script + " 'saved'").run() {
+            return true
+        }
+        return false
     }
     #endif
 }

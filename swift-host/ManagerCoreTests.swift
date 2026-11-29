@@ -223,6 +223,74 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(ManagerSessionCache(nextTo: accountFile).entries(key: key).isEmpty)
     }
 
+    @MainActor
+    func testMissingLegacyCacheScansOncePerProcessAndRemainsRetryableOnRestart() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let accountFile = directory.appending(path: "accounts.json")
+        let keys: Set<String> = ["hark:8915f479-4e7e-42b3-b313-83430010883d"]
+        let cache = ManagerSessionCache(nextTo: accountFile)
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { keys }, known: { keys }) { reads += 1; return .missing }
+        }
+        XCTAssertEqual(reads, 1)
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        await restarted.migrateLegacy(eligible: { keys }, known: { keys }) { reads += 1; return .text("[]") }
+        XCTAssertEqual(reads, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appending(path: "sessions-cache-v2-tauri-imported").path))
+    }
+
+    @MainActor
+    func testPartialLegacyCacheRescansWhenWaitingAccountSignsIn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let accountFile = directory.appending(path: "accounts.json")
+        let first = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let second = "hark:9473b732-2493-40c2-b2de-6e45a1813116"
+        let keys: Set<String> = [first, second]
+        var eligible: Set<String> = [first]
+        let raw = """
+        [["\(first)",{"items":[{"id":"a","title":"First"}],"fetchedAt":1700000000000}],
+         ["\(second)",{"items":[{"id":"b","title":"Second"}],"fetchedAt":1700000000000}]]
+        """
+        let cache = ManagerSessionCache(nextTo: accountFile)
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .text(raw) }
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(cache.entries(key: first).first?["title"] as? String, "First")
+        XCTAssertTrue(cache.entries(key: second).isEmpty)
+        eligible.insert(second)
+        await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .text(raw) }
+        XCTAssertEqual(reads, 2)
+        let restarted = ManagerSessionCache(nextTo: accountFile)
+        XCTAssertEqual(restarted.entries(key: second).first?["title"] as? String, "Second")
+        await restarted.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .unavailable }
+        XCTAssertEqual(reads, 2)
+    }
+
+    @MainActor
+    func testUnavailableLegacyCacheBacksOffAndAllowsAnotherAccountState() async {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = "hark:8915f479-4e7e-42b3-b313-83430010883d"
+        let second = "hark:9473b732-2493-40c2-b2de-6e45a1813116"
+        let keys: Set<String> = [first, second]
+        var eligible: Set<String> = [first]
+        let cache = ManagerSessionCache(nextTo: directory.appending(path: "accounts.json"))
+        var reads = 0
+        for _ in 0..<2 {
+            await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .unavailable }
+        }
+        XCTAssertEqual(reads, 1)
+        eligible.insert(second)
+        await cache.migrateLegacy(eligible: { eligible }, known: { keys }) { reads += 1; return .missing }
+        XCTAssertEqual(reads, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: "sessions-cache-v2-tauri-imported").path))
+    }
+
     func testMuseNoiseMatchesOriginalWireTranscript() throws {
         let payload = try MuseWire.encode([.init(number: 1, value: .bytes(Data(repeating: 0xaa, count: 32)))])
         let ephemeral = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x11, count: 32))
