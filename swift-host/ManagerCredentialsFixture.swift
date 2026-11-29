@@ -34,10 +34,26 @@ enum ManagerCredentialsFixture {
             throw SessionError(message: "预期失败但已放行 · " + name)
         }
 
+        func onDiskCookieBytes() -> Int {
+            guard let uuid = muse["uuid"] as? String else { return 0 }
+            let root = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                .appending(path: "Library/WebKit/WebsiteDataStore", directoryHint: .isDirectory)
+            let directories = (try? FileManager.default.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: nil)) ?? []
+            guard let directory = directories.first(where: { $0.lastPathComponent.lowercased() == uuid }) else { return 0 }
+            let file = directory.appending(path: "Cookies/Cookies.binarycookies", directoryHint: .notDirectory)
+            return (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        }
+
         if mode == "read" {
-            let saved = try await count(muse)
+            var saved = try await count(muse)
+            let timeout = ContinuousClock.now.advanced(by: .seconds(8))
+            while saved == 0 && ContinuousClock.now < timeout {
+                try await Task.sleep(for: .milliseconds(300))
+                saved = try await count(muse)
+            }
             let untouched = try await count(other)
-            try verify(saved == 2 && untouched == 0, "重启后 Cookie 隔离（\(saved)/\(untouched)）")
+            try verify(saved == 2 && untouched == 0, "重启后 Cookie 隔离（\(saved)/\(untouched)，落盘 \(onDiskCookieBytes()) 字节）")
             let setting = try await command("muse_native_get_account_proxy", muse)
             try verify(setting["credentialAvailable"] as? Bool == true, "重启后 Keychain 凭据")
             try await reject("measure_account_proxy", muse, "代理 HTTPS")
@@ -106,6 +122,11 @@ enum ManagerCredentialsFixture {
         try verify(saved["credentialAvailable"] as? Bool == true && saved["password"] == nil, "Keychain 与脱敏回执")
         let persisted = try String(contentsOf: sessions.accountFile, encoding: .utf8)
         try verify(!persisted.contains("fixture-test-value"), "账号资料含明文口令")
+        let timeout = ContinuousClock.now.advanced(by: .seconds(55))
+        while onDiskCookieBytes() <= 64 && ContinuousClock.now < timeout {
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        try verify(onDiskCookieBytes() > 64, "WebKit Cookie 文件未写入（\(onDiskCookieBytes()) 字节）")
         return "代理与双域 Cookie 验证通过"
     }
 }

@@ -379,7 +379,7 @@ final class ManagerTests: XCTestCase {
         let status = app.webViews.staticTexts.matching(NSPredicate(
             format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "代理与双域 Cookie", "模拟器代理和 Cookie 自检失败"
         )).firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 75), app.debugDescription)
+        XCTAssertTrue(status.waitForExistence(timeout: 95), app.debugDescription)
         XCTAssertEqual(status.label, "代理与双域 Cookie 验证通过")
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)

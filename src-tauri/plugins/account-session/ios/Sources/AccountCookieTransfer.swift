@@ -102,6 +102,7 @@ enum AccountCookieTransfer {
         if entry.httpOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
         if let expiry = entry.expirationDate {
           properties[.expires] = Date(timeIntervalSince1970: expiry)
+          properties[.discard] = "FALSE"
         } else {
           properties[.discard] = "TRUE"
         }
@@ -109,6 +110,7 @@ enum AccountCookieTransfer {
         guard allowed(entry.domain), let cookie = HTTPCookie(properties: properties),
               cookie.name == entry.name, cookie.value == entry.value,
               cookie.isSecure == entry.secure, cookie.isHTTPOnly == entry.httpOnly,
+              cookie.isSessionOnly == (entry.expirationDate == nil),
               cookie.path == entry.path, keys.insert(key(cookie)).inserted else {
           throw SessionErrorForCookies(message: "系统无法保留 Cookie 属性，未写入")
         }
