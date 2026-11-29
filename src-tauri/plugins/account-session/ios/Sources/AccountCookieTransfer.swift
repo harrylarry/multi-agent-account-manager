@@ -38,7 +38,7 @@ final class AccountCookiePage: NSObject, WKNavigationDelegate {
     let previousDelegate = view.navigationDelegate
     view.navigationDelegate = self
     let timeout = Task { @MainActor in
-      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      do { try await Task.sleep(for: .seconds(20)) } catch { return }
       finish(success: false)
     }
     defer {

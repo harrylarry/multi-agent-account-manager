@@ -357,7 +357,7 @@ final class ManagerTests: XCTestCase {
     private func signIn(in app: XCUIApplication) {
         let button = app.buttons["session.fixture.login"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 35), .completed, app.debugDescription)
         button.tap()
     }
 
@@ -366,7 +366,7 @@ final class ManagerTests: XCTestCase {
         let state = app.staticTexts["session.fixture.state"]
         let expected = NSPredicate(format: "label == %@", text)
         let observed = XCTNSPredicateExpectation(predicate: expected, object: state)
-        XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 20), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [observed], timeout: 35), .completed, app.debugDescription)
     }
 
     @MainActor

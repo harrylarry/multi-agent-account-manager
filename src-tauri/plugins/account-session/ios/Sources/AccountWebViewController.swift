@@ -334,6 +334,11 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    let startFixture = startVisibleFixture
+    startVisibleFixture = nil
+    startFixture?()
+    #endif
     if mainInputEnabled, let spec = currentSpec {
       startIdentityProbeLoop(spec: spec)
     }
@@ -457,6 +462,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
   var useSessionFixture = false
   private var fixtureControls: UIView?
+  private var startVisibleFixture: (() -> Void)?
 
   private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL) {
     guard let entryHost = entry.host else { return }
@@ -509,17 +515,24 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
         refresh(await AccountCookieTransfer.allCookies(in: store))
       }
     }, for: .touchUpInside)
-    Task { @MainActor [weak self] in
-      do {
-        let page = AccountCookiePage()
-        try await page.load(in: webView)
-        guard let self, self.ownsMainView(webView, spec: spec) else { return }
-        AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
-        refresh(await AccountCookieTransfer.allCookies(in: store))
-      } catch {
-        label.text = "测试账号存储未就绪"
+    let start = { [weak self] in
+      // The local document is blank and has no interactive content. Let the
+      // simulator load it in the visible view after presentation completes.
+      webView.isHidden = false
+      Task { @MainActor [weak self] in
+        do {
+          let page = AccountCookiePage()
+          try await page.load(in: webView)
+          guard let self, self.ownsMainView(webView, spec: spec) else { return }
+          AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+          refresh(await AccountCookieTransfer.allCookies(in: store))
+        } catch {
+          label.text = "测试账号存储未就绪"
+        }
       }
     }
+    if view.window != nil { start() }
+    else { startVisibleFixture = start }
   }
   #endif
 
@@ -1218,6 +1231,9 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   // MARK: - Identity probe loop
 
   private func startIdentityProbeLoop(spec: IosAccountSessionSpec) {
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    if useSessionFixture { return }
+    #endif
     stopIdentityProbeLoop()
     consecutiveLoggedOut = 0
     loggedOutReported = false
@@ -1388,6 +1404,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
 
   private func releaseSessionViews(keepPage: Bool = false) {
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    startVisibleFixture = nil
     fixtureControls?.removeFromSuperview()
     fixtureControls = nil
     #endif
