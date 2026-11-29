@@ -526,10 +526,15 @@ final class ManagerTests: XCTestCase {
         refresh.tap()
         XCTAssertTrue(app.staticTexts["额度已更新。"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["已用 27%"].exists)
+        let syncStatus = app.descendants(matching: .any).matching(identifier: "account.quota.syncStatus").firstMatch
+        XCTAssertTrue(syncStatus.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(syncStatus.value as? String, "已同步")
         refresh.tap()
         XCTAssertTrue(app.staticTexts["额度查询超时。"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["已用 27%"].exists)
-        XCTAssertTrue(app.staticTexts["上次记录，待刷新"].exists)
+        let stale = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "上次记录，待刷新"),
+            object: syncStatus)
+        XCTAssertEqual(XCTWaiter.wait(for: [stale], timeout: 10), .completed, syncStatus.debugDescription)
 
         app.buttons["返回"].tap()
         app.buttons["返回"].tap()

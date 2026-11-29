@@ -798,7 +798,12 @@ struct NativeManagerView: View {
                     let now = Date.now.timeIntervalSince1970 * 1_000
                     let stale = quota["stale"] as? Bool == true || last.map { now - $0 > 600_000 } == true ||
                         reset.map { $0 <= now } == true
-                    LabeledContent("同步状态", value: stale ? "上次记录，待刷新" : "已同步")
+                    let syncStatus = stale ? "上次记录，待刷新" : "已同步"
+                    LabeledContent("同步状态", value: syncStatus)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("同步状态")
+                        .accessibilityValue(syncStatus)
+                        .accessibilityIdentifier("account.quota.syncStatus")
                     LabeledContent("来源", value: quota["source"] as? String == "native" ? "原生接口" : "网页")
                     if let last { LabeledContent("最近更新", value: Date(timeIntervalSince1970: last / 1_000).formatted()) }
                     LabeledContent("窗口", value: quota["window"] as? String ?? "未观测")
