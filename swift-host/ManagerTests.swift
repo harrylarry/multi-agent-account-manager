@@ -192,7 +192,7 @@ final class ManagerTests: XCTestCase {
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let send = compose("Fixture Hark", account: "Hark A", in: app)
-        send.doubleTap()
+        send.tap()
         let check = app.webViews.buttons["检查发送结果"]
         XCTAssertTrue(check.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(send.isEnabled)
@@ -228,7 +228,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["额度未更新，请保留上次记录。"].waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertTrue(web.staticTexts["上次记录，待刷新"].exists)
         XCTAssertTrue(web.staticTexts["27%"].exists)
-        web.buttons["关闭"].tap()
+        app.buttons["manager-back"].tap()
         web.buttons["审批"].tap()
         let approval = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "测试审批")).firstMatch
         XCTAssertTrue(approval.waitForExistence(timeout: 12), app.debugDescription)
@@ -241,7 +241,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(unknown.waitForExistence(timeout: 12), app.debugDescription)
         web.buttons["刷新待审批"].tap()
         XCTAssertTrue(web.staticTexts["审批响应格式无法识别，请打开账号核对。"].waitForExistence(timeout: 12), app.debugDescription)
-        web.buttons["关闭"].tap()
+        app.buttons["manager-back"].tap()
         app.buttons["返回"].tap()
 
         select("Hark", whileShowing: "Muse", in: app)
@@ -277,6 +277,9 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 12), app.debugDescription)
         input.tap()
         input.typeText(text)
+        // With the software keyboard open the fixed WebKit composer can report an
+        // accessible frame under the keyboard. Close it before testing the send tap.
+        app.webViews.staticTexts["今天想聊些什么？"].tap()
         let send = app.webViews.buttons["发送并打开"]
         XCTAssertTrue(send.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(send.isEnabled, app.debugDescription)
