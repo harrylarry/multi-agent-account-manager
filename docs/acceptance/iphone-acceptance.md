@@ -1,6 +1,8 @@
 # iPhone 真机验收
 
-当前 Spike 验收包是 **0.1.26**，Bundle ID 为 `com.ldjx.accountmanager.spike`，最低 iOS 26.0。开发状态与待验收范围见[当前进度](../development/current-progress.md)。
+当前同容器 Swift 覆盖复测以 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 的候选与 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md) 为准。使用原签名身份和非主力账号，核对现有数据续用及刷新、额度、未读。公开安装包见[发布列表](https://github.com/harrylarry/multi-agent-account-manager/releases)。
+
+以下是 Tauri 日常版、独立 Spike 与更早候选的历史验收步骤及回执。每项所列版本、SHA 和 Bundle ID 只适用于原候选，Actions 下载可能过期。[当前进度](../development/current-progress.md)
 
 
 ## iPhone 原生玻璃导航
@@ -35,7 +37,7 @@ Spike 0.1.26 的源码提交为 `22d0fc0123ad33adf460f41946207f11961b8e5c`。包
 
 ## 下载和安装
 
-当前产品已移除协作房间。以下较早的房间候选包和步骤属于历史记录。最新版真机工作从 iPhone 界面与切号开始。
+本节记录当时的 Tauri／Spike 验收入口。协作房间已移除，较早候选及步骤保留作历史对照。
 
 ### iPhone 界面与切号
 
@@ -419,6 +421,8 @@ Spike 0.1.26（iOS 17.0+），代码提交 `c2850880d04a73ff76cd366b786ddad2f2b0
 回传异常编号、机型和 iOS 版本。头像闪烁或玻璃动画异常可附短录屏，遮挡账号和对话内容。
 
 ## PR #16 收尾复测（当前 App）
+
+本节标题沿用当时记录，以下「当前 App」指 #16 合入后的 Tauri 0.1.26。
 
 PR #16 已于 2026-11-27 合入 main（合并提交 `d0a19ec`）。以下复测改在 main 日常版（0.1.26，`com.ldjx.accountmanager`）上进行；7eeeb9b7 的底栏与头像两项在合入前未回报，仍待验。
 

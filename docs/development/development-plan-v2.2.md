@@ -1,5 +1,7 @@
 # 叠号开发执行计划 v2.2（2026-11-25）
 
+> **历史执行计划（2026-11-25）。** 下文的「当前基线」「最新」及房间批次均保留当时语境。#16 已合入，协作房间已按[后续裁决](../开发决策记录.md)移除。当前交付与真机验证见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) / [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。
+
 本计划调整实现顺序、验收批次和上游吸收范围。产品能力与验收标准继续以 [v4 产品设计](<../叠号 iOS 借鉴 BotArk 优化设计规划 v4.md>)、[v2.1 开发与验收基线](../叠号开发计划-严谨执行版-v2.1-2026-11-23.md)和[已确认裁决](../开发决策记录.md)为准。Phase 版本号仍表示发布门禁。独立切片可提前开发及进入 Spike。开发进度以 [PR #16](https://github.com/harrylarry/multi-agent-account-manager/pull/16)、[Issue #13](https://github.com/harrylarry/multi-agent-account-manager/issues/13)、[Issue #14](https://github.com/harrylarry/multi-agent-account-manager/issues/14)和[真机回执](../acceptance/iphone-acceptance.md)为准。
 
 ## 当前基线
