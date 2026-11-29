@@ -159,7 +159,8 @@ enum ManagerPlatform {
 
     static func protectAccountFiles(_ file: URL) throws -> [String: Any] {
         let targets = [("目录", file.deletingLastPathComponent()), ("accounts.json", file),
-            ("send-ledger.json", file.deletingLastPathComponent().appending(path: "send-ledger.json"))]
+            ("send-ledger.json", file.deletingLastPathComponent().appending(path: "send-ledger.json")),
+            ("sessions-cache-v2.json", file.deletingLastPathComponent().appending(path: "sessions-cache-v2.json"))]
         let manager = FileManager.default
         let protection = FileProtectionType.completeUntilFirstUserAuthentication
         let directory = file.deletingLastPathComponent()

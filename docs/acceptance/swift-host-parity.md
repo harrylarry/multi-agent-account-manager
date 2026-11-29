@@ -4,11 +4,11 @@
 
 ## 本轮范围
 
-Swift 管理应用生命周期、管理页 WebView、本地资源和消息桥。界面沿用同一份原版 HTML、TypeScript、CSS 及图标，UIKit Liquid Glass 控件由原 Swift 文件同时供两个宿主编译。账号列表和会话入口复用原 Rust 的 provider 定义、账号文件解析、UUID 冲突检测、身份元数据处理和原子写入。Tauri 构建继续走原有消息通道。
+当前候选用 SwiftUI 管理账号、会话和功能入口，沿用原 UIKit Liquid Glass 导航。业务服务由 Swift 实现，账号 UUID、格式和存储位置兼容原 Tauri 版。Muse/Hark 官方页仍在每账号独立的 WKWebView 和数据槽运行。旧管理页资源与消息桥只在对照任务中按编译开关启用。
 
-本轮是宿主与管理页的预览。完整会话和原版后端服务接线仍在迁移。预览使用独立安装标识。它读取自己容器里的原格式文件，因此留待使用原签名身份的覆盖升级验证账号续用。
+预览包使用独立标识。同标识升级包使用 `com.ldjx.accountmanager`，由原 App 的签名身份签名并覆盖安装后，可验证真实数据续用。
 
-- 管理页使用原 Tauri 的本地来源和 WebKit 默认持久数据槽。Muse/Hark 账号仍使用原 UUID 专属数据槽。模拟器直接读写管理页的 localStorage 并重启验证，原安装的既有缓存续用留待同签名覆盖升级验证。
+- 迁移从原管理页 `tauri://localhost` 的持久 WebKit localStorage 读取会话列表，同账号已有的原生缓存优先。原安装的登录态、缓存和钥匙串凭据续用留待同签名覆盖升级验证。
 - 停驻页面的任务完成事件更新原格式未读记录与徽章。更新进度事件已接到原前端监听。前台恢复后共用原版停驻页检查。Muse 继续按停驻会话历史检查任务完成，历史不可用时沿用原版未读计数回退。原版前台历史补同步适用于 Muse。两种服务的手动未读刷新共用原版未读查询。Swift 重读账号文件时保留已认证账号的未读标记，避免更新其他账号或重启时丢失红点。代理池变更与指纹进度的前端监听已经存在，对应服务和事件生产端待迁移。
 - 返回管理页会结束全屏控制器，重新打开时创建新的控制器。符合原版停驻条件的 WebView 仍由共用的 RecentAccountPages 复用。切换测试的登录状态来自模拟器专用 Cookie 和合成身份事件。
 
@@ -16,8 +16,8 @@ Swift 管理应用生命周期、管理页 WebView、本地资源和消息桥。
 
 | 范围 | 对照场景 | 验收证据 |
 |---|---|---|
-| 管理页外观 | 账号、会话、总览、管理、全局搜索、搜索取消、返回；浅色、深色、键盘和安全区。 | 共用源码，模拟器核对启动与导航；真机视觉对照待验。 |
-| 账号清单 | 两个服务，备注、分组、排序、头像、额度与同步状态；旧格式资料、异常文件与 UUID 冲突。 | 此轮用原 Rust 解析只读快照；真实账号升级待验。 |
+| 管理页外观 | 账号、会话、总览、管理、全局搜索、搜索取消、返回、浅色和深色、键盘与安全区。 | SwiftUI 与原版对照用例核对启动与导航。真机视觉对照待验。 |
+| 账号清单 | 两个服务，备注、分组、排序、头像、额度与同步状态、旧格式资料、异常文件与 UUID 冲突。 | Swift 读取原格式资料并显示已保存头像与会话状态。真实账号升级待验。 |
 | 登录与切换 | Muse 和 Hark，原账号资料保存、恢复与切回；弹窗、视频，离开和返回会话。 | Swift 已接入原版会话控制器、同 UUID WebKit 槽和原登录探针。模拟器使用合成 Cookie，官网登录和同签名升级仍需真机。新增时导入 Cookie 或绑定代理池仍待接入。 |
 | 会话与发送 | 原会话列表和全局搜索，进入指定会话，发送、回执、超时对账、断线恢复与未读。 | 已接列表、会话跳转、缓存、未读和两种服务的新建对话。首次发送复用原版服务的单发锁、回执关联、原格式台账和只读对账。模拟器用合成回执和超时覆盖界面流程，真实服务待真机对照。 |
 | 额度和审批 | 更新入口、降级与来源、待审批和处理，通知及后台切换。 | 接入 Muse 原生额度、Muse/Hark 网页额度和 Muse 审批列表与决定。复用任务监听、原生通知与 Muse 通知快捷处理，系统投递及真实结果待真机验收。 |
@@ -29,14 +29,9 @@ Swift 管理应用生命周期、管理页 WebView、本地资源和消息桥。
 
 每个相关 PR 都运行主 crate 的库测试、原版 Tauri iOS 构建、Swift 宿主模拟器和未签名 Swift 预览 IPA 构建。下载 CI 的 `diehao-swift-preview-unsigned`，校验随附 SHA-256 后按原方式签名侧载。它使用 `com.ldjx.accountmanager.migration-preview`，适用于不同容器的并排对照。
 
-本地用 Apple Silicon Mac、Xcode 26 和 XcodeGen。生成资源和静态库后，可以用 Xcode 打开生成的工程，模拟器与真机各自自动链接对应的库。
+本地用 Apple Silicon Mac、Xcode 26 和 XcodeGen 生成原生工程。
 
 ```sh
-npm ci
-npm run build:swift-manager
-rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios-sim
-cargo build --locked --release --manifest-path swift-host/core/Cargo.toml --target aarch64-apple-ios
 xcodegen generate --spec swift-host/project.yml
 open swift-host/DiehaoManager.xcodeproj
 ```

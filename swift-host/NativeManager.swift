@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import ImageIO
 
 private enum NativeManagerPalette {
     static let ink = color(0x182639, 0xeaf0f8)
@@ -28,6 +29,8 @@ final class NativeManager: ObservableObject {
         let id: String
         let provider: String
         let alias: String
+        let avatarURL: String?
+        let autoAlias: Bool
         let group: String
         let timezone: String
         let language: String
@@ -47,6 +50,8 @@ final class NativeManager: ObservableObject {
             self.id = id
             self.provider = provider
             self.alias = alias
+            avatarURL = row["avatarUrl"] as? String
+            autoAlias = row["autoAlias"] as? Bool == true
             group = row["group"] as? String ?? ""
             timezone = row["timezone"] as? String ?? ""
             language = row["language"] as? String ?? ""
@@ -102,6 +107,8 @@ final class NativeManager: ObservableObject {
     @Published private(set) var groups: [String] = []
     @Published private(set) var conflicts: [Conflict] = []
     @Published private(set) var threads: [Thread] = []
+    @Published private(set) var activeKey: String?
+    @Published private(set) var switchingKey: String?
     @Published private(set) var taskActivity: [String: String] = [:]
     @Published private(set) var accountRefresh: String?
     @Published var proxyFaults: [String: String] = [:]
@@ -122,15 +129,23 @@ final class NativeManager: ObservableObject {
     private var taskFailures: [String: Int] = [:]
     private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
     private var accountRefreshRunning = false
+    private var avatarImages: [String: UIImage] = [:]
 
     init(sessions: ManagerSessions) {
         self.sessions = sessions
         cache = ManagerSessionCache(nextTo: sessions.accountFile)
     }
 
-    func apply(_ payload: [String: Any], selectProvider: Bool = false) {
+    func apply(_ payload: [String: Any], selectProvider: Bool = false, updateSession: Bool = true) {
         if selectProvider, let selected = payload["selectedProviderId"] as? String { provider = selected }
+        if updateSession, payload["activeAccount"] != nil, payload["switchingAccount"] != nil {
+            activeKey = Self.sessionKey(payload["activeAccount"])
+            switchingKey = Self.sessionKey(payload["switchingAccount"])
+        }
+        let previousEligible = eligibleKeys
         accounts = (payload["accounts"] as? [[String: Any]] ?? []).compactMap(Account.init)
+        let urls = Set(accounts.compactMap(\.avatarURL))
+        avatarImages = avatarImages.filter { urls.contains($0.key) }
         groups = (payload["accountGroups"] as? [String: [String]])?[provider] ?? []
         conflicts = (payload["conflicts"] as? [[String: Any]] ?? []).compactMap { row in
             guard let id = row["uuid"] as? String, let providers = row["providers"] as? [String] else { return nil }
@@ -149,10 +164,32 @@ final class NativeManager: ObservableObject {
         taskSamples = taskSamples.filter { eligible.contains($0.key) }
         loadThreads()
         updateNavigation?()
+        if !eligible.subtracting(previousEligible).isEmpty { Task { await migrateSessionsCache() } }
+    }
+
+    private static func sessionKey(_ value: Any?) -> String? {
+        guard let row = value as? [String: String], let provider = row["providerId"], let id = row["uuid"] else { return nil }
+        return provider + ":" + id.lowercased()
+    }
+
+    func avatar(for account: Account) -> UIImage? {
+        guard let url = account.avatarURL else { return nil }
+        if let existing = avatarImages[url] { return existing }
+        guard url.utf8.count < 80_000, url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
+              url[..<comma].hasSuffix(";base64"), let bytes = Data(base64Encoded: String(url[url.index(after: comma)...])),
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+                kCGImageSourceCreateThumbnailWithTransform as String: true,
+                kCGImageSourceThumbnailMaxPixelSize as String: 105
+              ] as CFDictionary) else { return nil }
+        let thumbnail = UIImage(cgImage: image)
+        avatarImages[url] = thumbnail
+        return thumbnail
     }
 
     func reload() throws {
-        apply(try ManagerSnapshot.load(from: sessions.accountFile).payload)
+        apply(try ManagerSnapshot.load(from: sessions.accountFile).payload, updateSession: false)
     }
 
     var visibleAccounts: [Account] { accounts.filter { $0.provider == provider } }
@@ -223,7 +260,10 @@ final class NativeManager: ObservableObject {
     }
 
     func perform(_ operation: @escaping @MainActor () async throws -> Void) {
-        guard !busy else { return }
+        guard !busy else {
+            notice = "正在处理上一项操作，请稍候。"
+            return
+        }
         busy = true
         updateNavigation?()
         Task {
@@ -257,7 +297,10 @@ final class NativeManager: ObservableObject {
     private var eligibleKeys: Set<String> { Set(accounts.filter(\.authenticated).map(\.key)) }
 
     func migrateSessionsCache() async {
-        await cache.migrateLegacy { self.eligibleKeys }
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if let stage = ProcessInfo.processInfo.environment["DIEHAO_LEGACY_CACHE_FIXTURE"], stage != "read" { return }
+        #endif
+        await cache.migrateLegacy(eligible: { self.eligibleKeys }, known: { Set(self.accounts.map(\.key)) })
         loadThreads()
     }
 
@@ -283,6 +326,7 @@ final class NativeManager: ObservableObject {
     func foreground() {
         sessions.triggerQuotaSync(force: false)
         processApprovalActions()
+        Task { await migrateSessionsCache() }
         guard foregroundLoop == nil else { return }
         foregroundLoop = Task { [weak self] in
             var lastQuota = Date.now
@@ -712,24 +756,41 @@ struct NativeManagerView: View {
     }
 
     private func accountRow(_ account: NativeManager.Account) -> some View {
-        HStack(spacing: 12) {
+        let switching = manager.switchingKey == account.key
+        let active = manager.activeKey == account.key
+        return HStack(spacing: 12) {
             Button {
                 manager.perform { try manager.sessions.open(provider: account.provider, id: account.id) }
             } label: {
                 HStack(spacing: 9) {
                     let hark = account.provider == "hark"
-                    Text(String(account.alias.prefix(1)).uppercased())
-                        .font(.headline).frame(width: 35, height: 35)
-                        .foregroundStyle(hark ? NativeManagerPalette.hark : NativeManagerPalette.blue)
-                        .background(hark ? NativeManagerPalette.harkBackground : NativeManagerPalette.mist,
-                            in: RoundedRectangle(cornerRadius: 11))
-                        .overlay(alignment: .topTrailing) {
-                            if account.unread {
-                                Circle().fill(NativeManagerPalette.blue)
-                                    .overlay { Circle().strokeBorder(NativeManagerPalette.page, lineWidth: 1) }
-                                    .frame(width: 8, height: 8)
-                            }
+                    Group {
+                        if let photo = manager.avatar(for: account) {
+                            Image(uiImage: photo).resizable().scaledToFill()
+                        } else {
+                            Text(String(account.alias.prefix(1)).uppercased()).font(.headline)
+                                .foregroundStyle(account.autoAlias ? NativeManagerPalette.secondary :
+                                    (hark ? NativeManagerPalette.hark : NativeManagerPalette.blue))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
+                    }
+                    .frame(width: 35, height: 35)
+                    .background(hark ? NativeManagerPalette.harkBackground : NativeManagerPalette.mist)
+                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                    .overlay {
+                        if switching {
+                            ProgressView().controlSize(.small)
+                                .frame(width: 35, height: 35)
+                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 11))
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if account.unread { accountDot(NativeManagerPalette.blue) }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if active { accountDot(account.authState == "logged_out" ? .gray : .green) }
+                    }
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.alias).font(.subheadline.weight(.semibold)).foregroundStyle(NativeManagerPalette.ink)
                         Text(accountStatus(account))
@@ -747,17 +808,26 @@ struct NativeManagerView: View {
             .accessibilityLabel(account.alias + "详情")
         }
         .padding(.leading, 2).frame(minHeight: 59)
+        .background(active || switching ? NativeManagerPalette.mist : .clear, in: RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             Button("账号排序", systemImage: "arrow.up.arrow.down") { reordering = true }
         }
     }
 
+    private func accountDot(_ color: Color) -> some View {
+        Circle().fill(color)
+            .overlay { Circle().strokeBorder(NativeManagerPalette.page, lineWidth: 1) }
+            .frame(width: 8, height: 8)
+    }
+
     private func accountStatus(_ account: NativeManager.Account) -> String {
+        if manager.switchingKey == account.key { return "正在打开" }
         if let fault = manager.proxyFaults[account.key] { return fault }
         if account.authState == "logged_out" { return "需要重新登录" }
         if account.unread { return "回复未读" }
         if account.pendingApprovals > 0 { return "待审批" }
         if manager.taskActivity[account.key] == "working" { return "正在生成" }
+        if manager.activeKey == account.key { return "当前会话" }
         return account.authenticated ? "已登录" : "登录状态待确认"
     }
 

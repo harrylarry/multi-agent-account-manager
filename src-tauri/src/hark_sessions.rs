@@ -81,7 +81,6 @@ pub(crate) async fn project_is_main(transport: &Transport<'_>, id: &str) -> Resu
   else { Err("该会话不在所选账号的项目列表中".into()) }
 }
 
-#[cfg(any(target_os = "ios", test))]
 #[cfg(target_os = "ios")]
 pub(crate) async fn fetch_unread_total(transport: &Transport<'_>) -> Result<Option<u64>, String> {
   let response = transport.request(Method::GET, "/conversations/unread-count", &[])?.send().await

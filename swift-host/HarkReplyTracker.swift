@@ -90,6 +90,7 @@ struct HarkReplyTracker {
                     states[id] = nil
                     storage[id] = nil
                     order.removeAll { $0 == id }
+                    completed.removeAll { $0 == id }
                 default: break
                 }
             }

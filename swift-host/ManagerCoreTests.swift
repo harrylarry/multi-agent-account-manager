@@ -29,9 +29,13 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertNil(restarted.pending(account: account, kind: .hark, text: "fixture message"))
         try restarted.transition(pending.sendID, to: .confirmed)
         XCTAssertNil(restarted.pending(account: account, kind: .muse, text: "fixture message"))
+        let failed = try restarted.begin(account: account, kind: .muse, text: "fixture failed message", conversation: "new")
+        try restarted.transition(failed.sendID, to: .failed, failure: .routingChanged)
         let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
         XCTAssertTrue(journal.contains("send_id"))
+        XCTAssertTrue(journal.contains("account_routing_changed"))
         XCTAssertFalse(journal.contains("fixture message"))
+        XCTAssertFalse(journal.contains("fixture failed message"))
     }
 
     func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
@@ -350,6 +354,9 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(tracker.completed, ["a"])
         XCTAssertEqual(tracker.taskActivity(partial: false), "idle")
         XCTAssertNil(tracker.taskActivity(partial: true))
+        tracker.apply(Data(#"{"type":"patches","conversationId":"fixture","data":[{"op":"message_delete","id":"a"}]}"#.utf8), polling: false)
+        XCTAssertTrue(tracker.completed.isEmpty)
+        XCTAssertTrue(tracker.replies.isEmpty)
         tracker.apply(Data(snapshot.replacingOccurrences(of: "fixture", with: "another-account").utf8), polling: true)
         XCTAssertTrue(tracker.rejectedFrame)
         XCTAssertNil(tracker.taskActivity(partial: false))

@@ -542,9 +542,9 @@ final class ManagerSessions {
         if verify != (pending != nil) { return receipt(.unknown) }
         func verifyRoute() throws {
             try Task.checkCancellation()
-            guard !cancellation.isCancelled,
-                  try ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id) == routing else {
-                throw SessionError(message: "账号设置有变化，操作已停止。")
+            guard !cancellation.isCancelled else { throw CancellationError() }
+            guard let current = try? ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id), current == routing else {
+                throw ManagerSendLedger.Failure.routingChanged
             }
         }
         if let pending {
@@ -631,7 +631,14 @@ final class ManagerSessions {
             return result
         } catch {
             let status: ManagerSendLedger.Status = writing || sendLedger.unavailable ? .unknown : .failed
-            if let entry, !sendLedger.unavailable { try? sendLedger.transition(entry.sendID, to: status) }
+            if let entry, !sendLedger.unavailable {
+                let failure: ManagerSendLedger.Failure
+                if let classified = error as? ManagerSendLedger.Failure { failure = classified }
+                else if error is CancellationError || cancellation.isCancelled { failure = .cancelled }
+                else if (error as? URLError)?.code == .timedOut { failure = .timedOut }
+                else { failure = .sessionPreparation }
+                try? sendLedger.transition(entry.sendID, to: status, failure: failure)
+            }
             return receipt(sendLedger.unavailable ? .unknown : status)
         }
     }

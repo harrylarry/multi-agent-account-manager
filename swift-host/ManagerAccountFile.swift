@@ -547,7 +547,6 @@ struct ManagerAccountFile {
         guard !alias.isEmpty else { throw SessionError(message: "账号别名不能为空") }
         try requireConsistentAccounts()
         let index = try index(provider: provider, id: id)
-        let originalGroups = groups
         if accounts[index]["alias"] as? String != alias {
             accounts[index]["alias"] = alias
             accounts[index]["autoAlias"] = false
@@ -555,7 +554,6 @@ struct ManagerAccountFile {
         if let group { accounts[index]["group"] = try Self.cleanGroup(group) }
         if let timezone { accounts[index]["timezone"] = try Self.cleanTimezone(timezone) }
         if let language { accounts[index]["language"] = try Self.cleanLanguage(language) }
-        document["accountGroups"] = originalGroups
         document["accountGroups"] = groups
     }
 

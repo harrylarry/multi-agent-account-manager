@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import WebKit
 
 @MainActor
@@ -9,15 +10,20 @@ final class ManagerSessionCache {
     }
 
     private static let limit = 4 * 1024 * 1024
+    private let logger = Logger(subsystem: "com.ldjx.accountmanager", category: "session-cache")
     private let url: URL
+    private let migrationMarker: URL
     private var records: [String: Entry] = [:]
-    private var hasNativeFile = false
+    private var migrationComplete = false
+    private var migrating = false
 
     init(nextTo accountFile: URL) {
-        url = accountFile.deletingLastPathComponent().appending(path: "sessions-cache-v2.json")
+        let directory = accountFile.deletingLastPathComponent()
+        url = directory.appending(path: "sessions-cache-v2.json")
+        migrationMarker = directory.appending(path: "sessions-cache-v2-tauri-imported")
         if let data = try? Data(contentsOf: url), data.count <= Self.limit, let entries = Self.decode(data) {
             records = entries
-            hasNativeFile = true
+            migrationComplete = FileManager.default.fileExists(atPath: migrationMarker.path)
         }
     }
 
@@ -35,28 +41,44 @@ final class ManagerSessionCache {
         write()
     }
 
-    func migrateLegacy(eligible: () -> Set<String>) async {
-        guard !hasNativeFile else { return }
+    func migrateLegacy(eligible: () -> Set<String>, known: () -> Set<String>) async {
+        guard !migrating, !migrationComplete, !eligible().isEmpty else { return }
+        migrating = true
+        defer { migrating = false }
         let reader = LegacyReader()
-        guard let text = await reader.read(), text.utf8.count <= Self.limit,
+        guard let text = await reader.run(), text.utf8.count <= Self.limit,
               let legacy = Self.decode(Data(text.utf8)) else { return }
         let available = eligible()
+        let waiting = known().subtracting(available)
         for (key, entry) in legacy where records[key] == nil && available.contains(key) {
             records[key] = entry
         }
-        write()
+        guard write(), waiting.isDisjoint(with: legacy.keys) else { return }
+        do {
+            try Data().write(to: migrationMarker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            migrationComplete = true
+        } catch {
+            logger.error("Failed to save legacy cache migration marker")
+        }
     }
 
-    private func write() {
+    @discardableResult
+    private func write() -> Bool {
         let rows: [[Any]] = records.keys.sorted().compactMap { key in
             records[key].map { [key, ["items": $0.items, "fetchedAt": $0.fetchedAt]] }
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: rows), data.count <= Self.limit else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows), data.count <= Self.limit else {
+            logger.error("Session cache could not be encoded within its size limit")
+            return false
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            hasNativeFile = true
-        } catch { /* In-memory rows remain available. */ }
+            return true
+        } catch {
+            logger.error("Failed to persist session cache")
+            return false
+        }
     }
 
     private static func decode(_ data: Data) -> [String: Entry]? {
@@ -87,10 +109,16 @@ final class ManagerSessionCache {
 
     @MainActor
     private final class LegacyReader: NSObject, WKURLSchemeHandler, WKNavigationDelegate {
-        private let origin = URL(string: "tauri://localhost/.diehao-cache-migration")
+        private let origin: URL?
+        private let script: String
         private var response: CheckedContinuation<String?, Never>?
 
-        func read() async -> String? {
+        init(path: String = "/.diehao-cache-migration", script: String = "localStorage.getItem('maam.iphone.sessions.v2')") {
+            origin = URL(string: "tauri://localhost" + path)
+            self.script = script
+        }
+
+        func run() async -> String? {
             guard let origin else { return nil }
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .default()
@@ -125,7 +153,7 @@ final class ManagerSessionCache {
         func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            webView.evaluateJavaScript("localStorage.getItem('maam.iphone.sessions.v2') || '[]'") { result, _ in
+            webView.evaluateJavaScript(script) { result, _ in
                 self.finish(result as? String)
             }
         }
@@ -140,4 +168,12 @@ final class ManagerSessionCache {
             callback?.resume(returning: text)
         }
     }
+
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    static func legacyFixture(_ payload: String?) async -> Bool {
+        let script = payload.map { "localStorage.setItem('maam.iphone.sessions.v2', JSON.stringify(\($0)));" }
+            ?? "localStorage.removeItem('maam.iphone.sessions.v2');"
+        return await LegacyReader(path: "/index.html", script: script + " 'saved'").run() == "saved"
+    }
+    #endif
 }

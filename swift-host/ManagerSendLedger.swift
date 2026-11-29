@@ -19,7 +19,14 @@ final class ManagerSendLedger {
         case hark = "HARK_MESSAGE"
         case harkVerified = "HARK_VERIFIED_PROBE"
         case harkFingerprint = "HARK_FINGERPRINT_PROBE"
-        case room = "ROOM_MESSAGE"
+        case room = "ROOM_MESSAGE" // Decode existing journals that still contain retired room entries.
+    }
+
+    enum Failure: String, Error {
+        case sessionPreparation = "session_preparation_failed"
+        case routingChanged = "account_routing_changed"
+        case cancelled = "cancelled_before_write"
+        case timedOut = "timed_out_before_write"
     }
 
     struct Entry: Codable {
@@ -105,7 +112,7 @@ final class ManagerSendLedger {
         return entry
     }
 
-    func transition(_ sendID: String, to status: Status, conversation: String? = nil) throws {
+    func transition(_ sendID: String, to status: Status, conversation: String? = nil, failure: Failure? = nil) throws {
         var next = journal
         guard let index = next.attempts.lastIndex(where: { $0.sendID == sendID }) else {
             throw SessionError(message: "发送台账缺少当前记录")
@@ -119,7 +126,11 @@ final class ManagerSendLedger {
         guard valid else { throw SessionError(message: "发送台账状态无效") }
         next.attempts[index].status = status
         if let conversation { next.attempts[index].conversationID = conversation }
-        next.attempts[index].error = status == .unknown ? "发送结果待核对，禁止自动重发" : nil
+        next.attempts[index].error = switch status {
+        case .unknown: "发送结果待核对，禁止自动重发"
+        case .failed: (failure ?? .sessionPreparation).rawValue
+        default: nil
+        }
         try save(next)
     }
 

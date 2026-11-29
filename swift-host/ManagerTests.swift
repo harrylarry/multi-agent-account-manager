@@ -422,6 +422,40 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "offline"
+        app.launchEnvironment["DIEHAO_LEGACY_CACHE_FIXTURE"] = "write"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["旧会话测试缓存已写入"].waitForExistence(timeout: 40), app.debugDescription)
+
+        func checkSessions() {
+            let tab = app.buttons["会话"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 20), app.debugDescription)
+            tab.tap()
+            func session(_ text: String) -> XCUIElement {
+                app.buttons.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            }
+            XCTAssertTrue(session("旧 Tauri 会话缓存").waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(session("Swift 现有缓存").exists)
+            XCTAssertFalse(session("早期重复缓存").exists)
+        }
+
+        app.terminate()
+        app.launchEnvironment["DIEHAO_LEGACY_CACHE_FIXTURE"] = "read"
+        app.launch()
+        checkSessions()
+
+        app.terminate()
+        app.launchEnvironment["DIEHAO_LEGACY_CACHE_FIXTURE"] = "clear"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["旧会话测试缓存已清除"].waitForExistence(timeout: 40), app.debugDescription)
+        checkSessions()
+    }
+
+    @MainActor
     func testNativeManagerEditsOriginalAccountFile() {
         continueAfterFailure = false
         let app = XCUIApplication()

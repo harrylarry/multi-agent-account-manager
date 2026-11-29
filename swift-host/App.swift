@@ -58,6 +58,10 @@ final class ManagerController: UIViewController {
                     for (provider, alias) in [("muse", "Muse A"), ("muse", "Muse B"), ("hark", "Hark A")] {
                         let id = try file.reserveAccount(provider: provider)
                         try file.addProfile(provider: provider, id: id, options: ["alias": alias], route: nil)
+                        if ProcessInfo.processInfo.environment["DIEHAO_LEGACY_CACHE_FIXTURE"] == "write", provider == "muse" {
+                            let index = try file.index(provider: provider, id: id)
+                            file.accounts[index]["authState"] = "authenticated"
+                        }
                     }
                 }
             }
@@ -149,7 +153,6 @@ final class ManagerController: UIViewController {
         glass.apply(ManagerGlassLayout(page: .accounts, provider: manager.provider, composeEnabled: false,
             backEnabled: true, query: ""), events: { [weak manager] in manager?.handleNavigation($0) })
         manager.apply(snapshot.payload, selectProvider: true)
-        Task { await manager.migrateSessionsCache() }
         sessions.updateUnreadBadge(from: snapshot.payload)
         NotificationCenter.default.addObserver(self, selector: #selector(cancelForegroundHistory),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -159,6 +162,16 @@ final class ManagerController: UIViewController {
         TaskWatcher.shared.start()
         manager.foreground()
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
+           let stage = ProcessInfo.processInfo.environment["DIEHAO_LEGACY_CACHE_FIXTURE"] {
+            Task {
+                if stage == "write" {
+                    manager.fixtureStatus = await writeLegacyCacheFixture(manager) ? "旧会话测试缓存已写入" : "旧会话测试缓存写入失败"
+                } else if stage == "clear" {
+                    manager.fixtureStatus = await ManagerSessionCache.legacyFixture(nil) ? "旧会话测试缓存已清除" : "旧会话测试缓存清除失败"
+                }
+            }
+        }
         if let fixture = ProcessInfo.processInfo.environment["DIEHAO_CREDENTIALS_FIXTURE"],
            ["write", "read"].contains(fixture) {
             Task {
@@ -168,6 +181,23 @@ final class ManagerController: UIViewController {
         }
         #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    private func writeLegacyCacheFixture(_ manager: NativeManager) async -> Bool {
+        guard let a = manager.accounts.first(where: { $0.alias == "Muse A" }),
+              let b = manager.accounts.first(where: { $0.alias == "Muse B" }),
+              await ManagerSessionCache.legacyFixture(nil) else { return false }
+        let cache = ManagerSessionCache(nextTo: accountFile)
+        let id = "9473b732-2493-40c2-b2de-6e45a1813116"
+        cache.replace(key: a.key, items: [["id": id, "title": "Swift 现有缓存"]])
+        let keys: Set<String> = [a.key, b.key]
+        await cache.migrateLegacy(eligible: { keys }, known: { keys })
+        let rows: [[Any]] = [[a.key, ["items": [["id": id, "title": "早期重复缓存"]], "fetchedAt": 1_700_000_000_000]],
+                             [b.key, ["items": [["id": id, "title": "旧 Tauri 会话缓存"]], "fetchedAt": 1_700_000_000_000]]]
+        guard let data = try? JSONSerialization.data(withJSONObject: rows) else { return false }
+        return await ManagerSessionCache.legacyFixture(String(decoding: data, as: UTF8.self))
+    }
+    #endif
 
     @objc private func synchronizeForegroundQuota() {
         if let nativeManager {
