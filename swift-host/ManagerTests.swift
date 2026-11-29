@@ -381,24 +381,25 @@ final class ManagerTests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 75), app.debugDescription)
         XCTAssertEqual(status.label, "代理与双域 Cookie 验证通过")
-        app.buttons["管理"].tap()
-        let pool = app.webViews.buttons["代理池"]
-        XCTAssertTrue(pool.waitForExistence(timeout: 10), app.debugDescription)
-        pool.tap()
-        XCTAssertTrue(app.webViews.buttons["导入代理"].waitForExistence(timeout: 10), app.debugDescription)
-        app.webViews.buttons["关闭"].tap()
-        app.buttons["返回"].tap()
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 12))
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed)
         app.terminate()
 
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
         app.launch()
         XCTAssertTrue(status.waitForExistence(timeout: 45), app.debugDescription)
         XCTAssertEqual(status.label, "代理与双域 Cookie 重启复验通过")
+        app.buttons["管理"].tap()
+        let pool = app.webViews.buttons["代理池"]
+        XCTAssertTrue(pool.waitForExistence(timeout: 10), app.debugDescription)
+        pool.tap()
+        XCTAssertTrue(app.webViews.buttons["导入代理"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     @MainActor
