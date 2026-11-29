@@ -229,8 +229,13 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["上次记录，待刷新"].exists)
         XCTAssertTrue(web.staticTexts["27%"].exists)
         app.buttons["manager-back"].tap()
-        web.buttons["审批"].tap()
+        XCTAssertTrue(web.staticTexts["账号操作"].waitForExistence(timeout: 10), app.debugDescription)
+        let approvalEntry = web.buttons["审批"]
         let approval = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "测试审批")).firstMatch
+        approvalEntry.tap()
+        if !approval.waitForExistence(timeout: 4), approvalEntry.isHittable {
+            approvalEntry.tap()
+        }
         XCTAssertTrue(approval.waitForExistence(timeout: 12), app.debugDescription)
         approval.tap()
         web.buttons["拒绝"].tap()
