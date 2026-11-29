@@ -1,5 +1,7 @@
 # 叠号 iOS 借鉴 BotArk 优化设计规划 v4
 
+> **历史设计基线。** 保留当时的 Tauri、Rust 与协作房间讨论。宿主路线和房间范围以[后续裁决](开发决策记录.md)及 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 为准。
+
 > 制定日期：2026-11-22 · v4 重写：2026-11-23 00:09，启发式讨论全部结束后按完整结论重做
 > 对照基线：叠号 fork `harrylarry/multi-agent-account-manager` main @ `27d353bc`（v0.1.21）· BotArk `qybaihe/botark` v0.12.0（HEAD `0644b8c`）· 上游 ldjx7 v0.1.6（17b7220）
 > 阅读依据：BotArk 完整分析报告（`~/workspace/botark-analysis/REPORT.md`，§3–§8 全读）与叠号 fork 源码实读

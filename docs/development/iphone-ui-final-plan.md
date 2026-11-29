@@ -1,6 +1,8 @@
 # 叠号 iPhone 重构方案
 
-2026-11-27 · 原型与方案已确认 · App 实施中
+2026-11-27 · Tauri iPhone 界面实施历史方案。
+
+本轮方案随 [PR #16](https://github.com/harrylarry/multi-agent-account-manager/pull/16) 合入，底栏拖动与头像仍保留原待验记录。当前 Swift 宿主的实现和验收见 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) / [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
 
 先以新页面和用户路径定义功能，再适配现有接口与协议。沿用已验证的账号隔离、代理阻断、审批复查和发送台账。按新流程补齐缺失能力，并用独立证据标记原型、自动化和真机的验收状态。本轮以此方案为实施基线。
 

@@ -1,5 +1,7 @@
 # 叠号 Swift 重构验收台账
 
+> **历史原型台账。** 下表保留 T1–T10 初始计划及当时的证据快照。T1 骨架已通过 [PR #19](https://github.com/harrylarry/multi-agent-account-manager/pull/19) 合入，T2–T10 后续实现、失败回执及独有提交见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 的阶段档案。当前唯一交付路线为 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 的同容器迁移，真机结果统一收录到 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
+
 Swift 各阶段在这里与 0.1.26 日常版逐项对照。基线是 main `0bd4341537516826ee957cf50bf69710e03572bc`。0.1.26 日常 IPA 的 SHA-256 为 `40fe5b53aefc7322955da067b552a523bcf71225efdddc7e33e2345bcb69e11e`。B1 订阅、B2 审批、B4 发送、指纹与三协议代理是交接中已真机验证的回归锚点。[基线记录](../development/current-progress.md) · [T0 决策](https://github.com/harrylarry/multi-agent-account-manager/issues/17)
 
 每项通过后记录源码 SHA、构建、设备与系统版本、测试步骤和观察结果。有意采用降级路径时同时记录触发条件。模拟器结果提供 E2 证据。真机未验的项目保持 `UNVERIFIED`。本表全过前保留旧 Tauri App。

@@ -1,12 +1,22 @@
-# 叠号 iOS 完整更新日志（0.1.5 → 0.1.26）
+# 叠号 iOS 更新日志
 
-本 fork 基于上游 v0.1.5 + iOS 移植与优化。版本号 0.1.6–0.1.22 是 fork 自有版本，不包含上游 v0.1.6 的功能（每账号无认证 HTTP CONNECT 代理、一键复制 Cookie，仅 macOS/Windows/Android）。
+本仓库从上游 v0.1.5 开始移植 iPhone。以下日期保留各条目原有的发布或开发记录。公开 iOS Release 为 [0.1.5](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.5)、[0.1.13](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.13)、[0.1.16](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.16) 和 [0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21)。最新公开 IPA 为 0.1.21（最低 iOS 17.0，需签名侧载）。后续主线、Spike 与迁移候选按各自状态记录。
 
-未签名 IPA（iOS 26.0+），需自行签名后侧载安装（LC sign / AltStore / Sideloadly 等）。
+## 开发中（Unreleased）
+
+- 同容器原生 Swift 迁移为当前交付路线。[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 仍为草稿，目标是续用既有账号与会话数据。原签名覆盖安装、真实 Muse/Hark 会话及代理凭据仍待设备验收。[Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)
+- 下拉进度、额度和未读修复在独立分支 [`0ee2580`](https://github.com/harrylarry/multi-agent-account-manager/commit/0ee258086ebb9c756ce65e81047e43f9bca752fb)。[CI 46284470586](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 原生 33/33，[未签名同标识候选](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877) 待真机复测。该修复尚未进入 #39 或 `main`。
+- T2–T10 独立 Swift App 作为历史原型收尾，各阶段记录与仍有效的验收要求见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
+
+## 0.2.0（2026-11-28，T1 骨架合入 main）
+
+- [PR #19](https://github.com/harrylarry/multi-agent-account-manager/pull/19) 合入独立 Swift 骨架与隔离自检（`1155ef3`），并更新默认分支的源码版本配置。T1 使用独立 Bundle ID `com.ldjx.accountmanager.swift-t1`。此记录未对应公开 Release。
 
 ---
 
 ## 0.1.26（2026-11-27，PR #16 合入 main）
+
+此版本有 [Tauri 主线 CI 构建](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，未发布对应的 GitHub Release。
 
 - PR #16（181 个提交）合入 main：iPhone 多账号原生能力整批进主线——chat.subscribe 订阅读流与任务收件箱、原生审批、额度探针与后台同步、Muse/Hark 隔离发送（未知结果不重发）、三协议原生代理与代理池、lmfpd 指纹探针、Muse/Hark 会话列表、加密备份与局域网传输。
 - 底栏改回原生 UISegmentedControl：玻璃拇指按住可横向拖动跟手，松开归位；选中同步只在页面变化且未拖动时回推。
