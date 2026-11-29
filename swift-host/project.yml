@@ -12,6 +12,12 @@ targets:
     sources:
       - App.swift
       - Resources.xcassets
+      - FingerprintDetector.swift
+      - FingerprintReference.swift
+      - FingerprintSequence.swift
+      - path: FingerprintResources
+        type: folder
+        buildPhase: resources
       - ManagerSnapshot.swift
       - ManagerAccountFile.swift
       - ManagerPlatform.swift

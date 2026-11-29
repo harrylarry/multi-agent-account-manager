@@ -10,8 +10,11 @@ final class NativeManager: ObservableObject {
         let group: String
         let timezone: String
         let language: String
+        let authState: String
         let authenticated: Bool
         let unread: Bool
+        let pendingApprovals: Int
+        let taskNotifications: Bool
         let quota: String?
         let quotaObservation: [String: Any]?
         let quotaDetail: [String: Any]?
@@ -26,8 +29,12 @@ final class NativeManager: ObservableObject {
             group = row["group"] as? String ?? ""
             timezone = row["timezone"] as? String ?? ""
             language = row["language"] as? String ?? ""
-            authenticated = row["authState"] as? String == "authenticated"
+            let auth = row["authState"] as? String ?? "unknown"
+            authState = auth
+            authenticated = auth == "authenticated"
             unread = row["hasUnreadReply"] as? Bool == true
+            pendingApprovals = row["pendingApprovalCount"] as? Int ?? 0
+            taskNotifications = row["taskNotifications"] as? Bool == true
             quota = row["quotaText"] as? String
             quotaObservation = row["quotaObservation"] as? [String: Any]
             quotaDetail = row["quotaDetail"] as? [String: Any]
@@ -42,6 +49,7 @@ final class NativeManager: ObservableObject {
         let account: Account
         let threadID: String
         let title: String
+        let updatedAt: Double
         var id: String { account.key + ":" + threadID }
     }
 
@@ -67,6 +75,8 @@ final class NativeManager: ObservableObject {
     @Published private(set) var groups: [String] = []
     @Published private(set) var conflicts: [Conflict] = []
     @Published private(set) var threads: [Thread] = []
+    @Published private(set) var taskActivity: [String: String] = [:]
+    @Published private(set) var accountRefresh: String?
     @Published private(set) var busy = false
     @Published var topInset: CGFloat = 112
     @Published var bottomInset: CGFloat = 95
@@ -76,6 +86,13 @@ final class NativeManager: ObservableObject {
     private var searchReturn: Page = .accounts
     private let cache: ManagerSessionCache
     private var sessionReads: [String: UUID] = [:]
+    private var foregroundLoop: Task<Void, Never>?
+    private var notificationActions: Task<Void, Never>?
+    private var taskIndex = 0
+    private var taskRetry: [String: Date] = [:]
+    private var taskFailures: [String: Int] = [:]
+    private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
+    private var accountRefreshRunning = false
 
     init(sessions: ManagerSessions) {
         self.sessions = sessions
@@ -94,6 +111,10 @@ final class NativeManager: ObservableObject {
         let eligible = eligibleKeys
         cache.removeUnavailable(eligible: eligible)
         sessionReads = sessionReads.filter { eligible.contains($0.key) }
+        taskActivity = taskActivity.filter { eligible.contains($0.key) }
+        taskRetry = taskRetry.filter { eligible.contains($0.key) }
+        taskFailures = taskFailures.filter { eligible.contains($0.key) }
+        taskSamples = taskSamples.filter { eligible.contains($0.key) }
         loadThreads()
         updateNavigation?()
     }
@@ -145,6 +166,7 @@ final class NativeManager: ObservableObject {
         case "provider":
             guard let value = event["value"], ["muse", "hark"].contains(value), value != provider else { return }
             provider = value
+            accountRefresh = nil
             perform { try self.reload() }
             if page == .sessions { Task { await refreshThreads() } }
         case "addAccount": navigate(.add)
@@ -158,8 +180,12 @@ final class NativeManager: ObservableObject {
             default: navigate(.accounts)
             }
         case "insets":
-            if let top = event["top"].flatMap(Double.init) { topInset = CGFloat(top) }
-            if let bottom = event["bottom"].flatMap(Double.init) { bottomInset = CGFloat(bottom) }
+            let top = event["top"].flatMap(Double.init).map { CGFloat($0) }
+            let bottom = event["bottom"].flatMap(Double.init).map { CGFloat($0) }
+            DispatchQueue.main.async { [weak self] in
+                if let top, self?.topInset != top { self?.topInset = top }
+                if let bottom, self?.bottomInset != bottom { self?.bottomInset = bottom }
+            }
         default: break
         }
     }
@@ -204,12 +230,13 @@ final class NativeManager: ObservableObject {
     }
 
     private func loadThreads() {
-        threads = visibleAccounts.filter(\.authenticated).flatMap { account in
+        threads = accounts.filter(\.authenticated).flatMap { account in
             cache.entries(key: account.key).compactMap { row in
                 guard let id = row["id"] as? String, let title = row["title"] as? String else { return nil }
-                return Thread(account: account, threadID: id, title: title)
+                let updatedAt = (row["updatedAtMs"] as? NSNumber)?.doubleValue ?? 0
+                return Thread(account: account, threadID: id, title: title, updatedAt: updatedAt)
             }
-        }
+        }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     func edit(_ account: Account, alias: String, group: String, timezone: String, language: String) throws {
@@ -223,16 +250,117 @@ final class NativeManager: ObservableObject {
 
     func foreground() {
         sessions.triggerQuotaSync(force: false)
-        Task {
+        processApprovalActions()
+        guard foregroundLoop == nil else { return }
+        foregroundLoop = Task { [weak self] in
+            var lastQuota = Date.now
+            while !Task.isCancelled {
+                await self?.pollForegroundTask()
+                if Date.now.timeIntervalSince(lastQuota) >= 60 {
+                    self?.sessions.triggerQuotaSync(force: false)
+                    lastQuota = .now
+                }
+                do { try await Task.sleep(for: .seconds(15)) }
+                catch { return }
+            }
+        }
+    }
+
+    func background() {
+        foregroundLoop?.cancel()
+        foregroundLoop = nil
+    }
+
+    func processApprovalActions() {
+        guard notificationActions == nil else { return }
+        notificationActions = Task {
+            defer { notificationActions = nil }
             let result = await sessions.processApprovalNotificationActions()
             if !result.isEmpty { notice = result.joined(separator: " · ") }
+        }
+    }
+
+    private func pollForegroundTask() async {
+        guard !accountRefreshRunning, UIApplication.shared.applicationState == .active,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        if case .tasks = page { return }
+        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? .distantPast) <= .now }
+        guard !candidates.isEmpty else { return }
+        let account = candidates[taskIndex % candidates.count]
+        taskIndex = (taskIndex + 1) % max(1, accounts.count)
+        let prior = taskActivity[account.key]
+        let tier = prior == "working" ? "live" : prior == "idle" && taskSamples[account.key] == nil ? "idle" : "watch"
+        do {
+            let observation = try await sessions.observeTasks(provider: account.provider, uuid: account.id,
+                timezone: TimeZone.current.identifier, tier: tier, automatic: true)
+            try Task.checkCancellation()
+            guard eligibleKeys.contains(account.key) else { return }
+            let status = observation["activity"] as? String ?? "unknown"
+            guard status != "unknown", let time = (observation["observedAtMs"] as? NSNumber)?.doubleValue,
+                  let source = observation["source"] as? String else { throw SessionError(message: "暂无可用任务事件") }
+            if prior == status {
+                taskSamples[account.key] = nil
+            } else if let sample = taskSamples[account.key], sample.activity == status, sample.source == source {
+                if time - sample.date >= 5_000 {
+                    taskActivity[account.key] = status
+                    taskSamples[account.key] = nil
+                }
+            } else {
+                taskActivity[account.key] = "unknown"
+                taskSamples[account.key] = (status, source, time)
+            }
+            taskFailures[account.key] = nil
+            let seconds: Double = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
+            taskRetry[account.key] = .now.addingTimeInterval(seconds)
+        } catch {
+            guard !Task.isCancelled, eligibleKeys.contains(account.key) else { return }
+            taskActivity[account.key] = "unknown"
+            taskSamples[account.key] = nil
+            let failures = min(5, (taskFailures[account.key] ?? 0) + 1)
+            taskFailures[account.key] = failures
+            taskRetry[account.key] = .now.addingTimeInterval(Double(min(180, 15 * (1 << failures))))
+        }
+    }
+
+    func refreshAccounts() async {
+        guard page == .accounts, !accountRefreshRunning, !busy else { return }
+        let selected = provider
+        let targets = visibleAccounts.filter { account in
+            account.authenticated && !conflicts.contains { $0.id == account.id }
+        }
+        guard !targets.isEmpty else { return }
+        accountRefreshRunning = true
+        defer { accountRefreshRunning = false }
+        accountRefresh = "正在刷新 \(selectedName)"
+        async let harkQuota: [[String: Any]]? = selected == "hark" ?
+            (try? sessions.refreshPageQuotas(provider: selected, fresh: true)) : nil
+        var quota = 0, unread = 0, tasks = 0
+        for account in targets where eligibleKeys.contains(account.key) && !Task.isCancelled {
+            if selected == "muse", let reply = try? await sessions.nativeQuota(uuid: account.id), reply["ok"] as? Bool == true { quota += 1 }
+            if (try? await sessions.refreshUnread(provider: selected, uuid: account.id, timezone: TimeZone.current.identifier)) != nil { unread += 1 }
+            if let result = try? await sessions.observeTasks(provider: selected, uuid: account.id,
+                timezone: TimeZone.current.identifier, tier: "idle", automatic: false),
+               let status = result["activity"] as? String, status != "unknown", eligibleKeys.contains(account.key) {
+                taskActivity[account.key] = status
+                taskSamples[account.key] = nil
+                tasks += 1
+            }
+        }
+        if let rows = await harkQuota { quota = rows.filter { ["updated", "unchanged"].contains($0["quota"] as? String ?? "") }.count }
+        if provider == selected {
+            accountRefresh = "额度 \(quota)/\(targets.count) · 未读检查 \(unread)/\(targets.count) · 任务 \(tasks)/\(targets.count)"
         }
     }
 }
 
 @MainActor
 struct NativeManagerView: View {
+    private enum SearchScope: String, CaseIterable {
+        case all = "全部", sessions = "会话", accounts = "账号"
+    }
+
     @ObservedObject var manager: NativeManager
+    @State private var searchScope: SearchScope = .all
     @State private var removing: NativeManager.Account?
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
@@ -271,6 +399,8 @@ struct NativeManagerView: View {
             .padding(.bottom, manager.bottomInset)
         }
         .scrollDismissesKeyboard(.interactively)
+        .refreshable { await manager.refreshAccounts() }
+        .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
         .background(Color(uiColor: .systemGroupedBackground))
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("移除", role: .destructive) {
@@ -332,6 +462,7 @@ struct NativeManagerView: View {
     @ViewBuilder private var content: some View {
         switch manager.page {
         case .accounts:
+            if let refresh = manager.accountRefresh { Text(refresh).font(.footnote).foregroundStyle(.secondary) }
             if manager.visibleAccounts.isEmpty {
                 Text("暂无 \(manager.selectedName) 账号").foregroundStyle(.secondary)
                 row("新增账号", icon: "person.badge.plus") { manager.navigate(.add) }
@@ -345,7 +476,7 @@ struct NativeManagerView: View {
                 }
             }
         case .sessions:
-            threadRows(manager.threads)
+            threadRows(manager.threads.filter { $0.account.provider == manager.provider })
             row("刷新", icon: "arrow.clockwise") { manager.perform { await manager.refreshThreads() } }
         case .manage:
             row("备份与迁移", icon: "externaldrive") { manager.navigate(.backup) }
@@ -391,18 +522,43 @@ struct NativeManagerView: View {
             }
         case .overview:
             let unread = manager.visibleAccounts.filter(\.unread)
-            if unread.isEmpty { Text("当前没有需要跟进的事项").foregroundStyle(.secondary) }
-            else {
+            let working = manager.visibleAccounts.filter { manager.taskActivity[$0.key] == "working" }
+            let attention = manager.visibleAccounts.filter { $0.authState == "logged_out" || ($0.provider == "muse" && $0.pendingApprovals > 0) }
+            if !attention.isEmpty {
+                Text("需要处理").font(.headline)
+                ForEach(attention, id: \.key) { account in
+                    if account.authState == "logged_out" {
+                        row(account.alias + " · 需要重新登录", icon: "person.badge.key") { manager.navigate(.cookies(account.key)) }
+                    } else {
+                        row(account.alias + " · \(account.pendingApprovals) 项待审批", icon: "checkmark.shield") { manager.navigate(.approvals(account.key)) }
+                    }
+                }
+            }
+            if !unread.isEmpty {
                 Text("未读回复").font(.headline)
                 ForEach(unread, id: \.key) { accountRow($0) }
             }
+            if !working.isEmpty {
+                Text("进行中的任务").font(.headline)
+                ForEach(working, id: \.key) { account in
+                    row(account.alias, icon: "bell") { manager.navigate(.tasks(account.key)) }
+                }
+            }
+            if unread.isEmpty && working.isEmpty && attention.isEmpty { Text("当前没有需要跟进的事项").foregroundStyle(.secondary) }
         case .search:
             let query = manager.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            Picker("结果类型", selection: $searchScope) {
+                ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
             if !query.isEmpty {
-                ForEach(manager.accounts.filter { "\($0.alias) \($0.group)".localizedCaseInsensitiveContains(query) }, id: \.key) {
-                    accountRow($0)
+                if searchScope != .sessions {
+                    ForEach(manager.accounts.filter { "\($0.alias) \($0.group)".localizedCaseInsensitiveContains(query) }, id: \.key) {
+                        accountRow($0)
+                    }
                 }
-                threadRows(manager.threads.filter { $0.title.localizedCaseInsensitiveContains(query) })
+                if searchScope != .accounts {
+                    threadRows(manager.threads.filter { "\($0.title) \($0.account.alias) \($0.account.provider)".localizedCaseInsensitiveContains(query) })
+                }
             }
         case .detail(let key):
             if let account = manager.account(key) { detail(account) }
@@ -452,7 +608,7 @@ struct NativeManagerView: View {
         case .diagnostics(let key):
             if let account = manager.account(key) { NativeAccountDiagnostics(manager: manager, account: account).id(key) }
         case .models(let key):
-            if let account = manager.account(key) { NativeFingerprintHistory(account: account).id(key) }
+            if let account = manager.account(key) { NativeFingerprintHistory(manager: manager, account: account).id(key) }
         case .compose: NativeComposeView(manager: manager)
         }
     }
@@ -611,6 +767,7 @@ private struct NativeAccountDiagnostics: View {
     @State private var result: [String: Any] = [:]
     @State private var protocolResult: [String: Any] = [:]
     @State private var confirmHark = false
+    @State private var confirmIsolation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -628,6 +785,9 @@ private struct NativeAccountDiagnostics: View {
             Button(account.provider == "hark" ? "Hark 原生检测" : "Muse 网关检测") {
                 if account.provider == "hark" { confirmHark = true } else { probe() }
             }.buttonStyle(.bordered)
+            if account.provider == "hark", ManagerPlatform.isSpike {
+                Button("验证 Hark 隔离发送") { confirmIsolation = true }.buttonStyle(.bordered)
+            }
             if let status = protocolResult["status"] as? Int {
                 LabeledContent("Noise 网关", value: "HTTP \(status) · \(protocolResult["milliseconds"] as? Int ?? 0) ms")
             }
@@ -647,6 +807,16 @@ private struct NativeAccountDiagnostics: View {
             } message: {
                 Text("对非主力测试账号进行只读检测，查看同步通道和状态。")
             }
+            .confirmationDialog("验证 Hark 隔离发送", isPresented: $confirmIsolation, titleVisibility: .visible) {
+                Button("用测试账号发送") {
+                    manager.perform {
+                        let verified = try await manager.sessions.verifyHarkIsolation(uuid: account.id)
+                        manager.notice = verified ? "已收到与隔离发送关联的完整回复" : "发送或回复待核对，请在同一账号下重新检查。"
+                    }
+                }
+            } message: {
+                Text("仅使用非主力账号。首次检查会在新隔离会话发送一条消息。待核对时只读取回复。")
+            }
     }
 
     private func probe() {
@@ -657,14 +827,29 @@ private struct NativeAccountDiagnostics: View {
     }
 }
 
+@MainActor
 private struct NativeFingerprintHistory: View {
+    @ObservedObject var manager: NativeManager
     let account: NativeManager.Account
+    @State private var run: Task<Void, Never>?
+    @State private var confirm = false
+    @State private var samples = 0
 
     var body: some View {
         let records = account.fingerprintHistory.sorted {
             (($0["recordedAtMs"] as? NSNumber)?.doubleValue ?? 0) > (($1["recordedAtMs"] as? NSNumber)?.doubleValue ?? 0)
         }
         VStack(alignment: .leading, spacing: 14) {
+            Text("检测会在隔离会话发送三条消息并消耗该账号额度，结果与参考库比对。").foregroundStyle(.secondary)
+            if account.provider == "hark" {
+                Text("首次检测须已有同一账号的隔离发送和完整回复验证记录。").foregroundStyle(.secondary)
+            }
+            if run != nil {
+                Text("检测中 · 已取得 \(samples)/3 条样本")
+                Button("停止检测") { run?.cancel() }.buttonStyle(.bordered)
+            } else {
+                Button("检测模型") { confirm = true }.buttonStyle(.borderedProminent)
+            }
             if records.isEmpty { Text("本机暂无检测记录。").foregroundStyle(.secondary) }
             ForEach(records.indices, id: \.self) { index in
                 let row = records[index]
@@ -673,10 +858,34 @@ private struct NativeFingerprintHistory: View {
                         LabeledContent("检测时间", value: Date(timeIntervalSince1970: date / 1_000).formatted())
                     }
                     if let samples = row["validSamples"] as? Int { LabeledContent("有效样本", value: "\(samples)/3") }
+                    if let ppm = row["probabilityPpm"] as? Int {
+                        LabeledContent("校准置信度", value: (Double(ppm) / 1_000_000).formatted(.percent.precision(.fractionLength(1))))
+                    }
                     if let reference = row["referenceBuiltAt"] as? String { LabeledContent("参考库时间", value: reference) }
                     if let sha = row["referenceSha256"] as? String { LabeledContent("参考库 SHA-256", value: String(sha.prefix(12))) }
                 }
             }
+        }
+        .confirmationDialog("开始模型指纹检测", isPresented: $confirm, titleVisibility: .visible) {
+            Button("开始检测") { start() }
+        } message: {
+            Text("将在账号「\(account.alias)」的新隔离会话中发送测试消息。")
+        }
+        .onDisappear { run?.cancel() }
+    }
+
+    private func start() {
+        guard run == nil else { return }
+        samples = 0
+        run = Task {
+            defer { run = nil }
+            do {
+                let result = try await manager.sessions.runFingerprint(provider: account.provider, uuid: account.id) { value in samples = value }
+                manager.apply(result)
+                manager.notice = "检测已完成 · \(samples)/3 条有效样本"
+            } catch is CancellationError {
+                manager.notice = "已停止模型检测"
+            } catch { manager.notice = error.localizedDescription }
         }
     }
 }

@@ -31,6 +31,7 @@ final class ManagerSessions {
     private var committed = false
     private var catchUp: Task<Void, Never>?
     private var sending = Set<UUID>()
+    private var fingerprintRun: QueryCancellation?
     private var approvalDecisions = Set<UUID>()
     private var drainingApprovalActions = false
     private var taskObservations: [String: (id: UUID, automatic: Bool, task: Task<[String: Any], Error>)] = [:]
@@ -528,11 +529,12 @@ final class ManagerSessions {
 
     private func performSend(provider: String, id: String, timezone: String, proxy: AccountProxyConfig?,
                              cookies: [[String]], text raw: String, verify: Bool, routing: Data,
-                             cancellation: QueryCancellation, elapsed: TimeInterval) async -> [String: Any] {
+                             cancellation: QueryCancellation, elapsed: TimeInterval,
+                             kind requestedKind: ManagerSendLedger.Kind? = nil, previousThread: String? = nil) async -> [String: Any] {
         func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
             ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
         }
-        let kind: ManagerSendLedger.Kind = provider == "muse" ? .muse : .hark
+        let kind = requestedKind ?? (provider == "muse" ? .muse : .hark)
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.unicodeScalars.count <= 16_000 else { return receipt(verify ? .unknown : .failed) }
         guard !sendLedger.unavailable else { return receipt(.unknown) }
@@ -556,8 +558,13 @@ final class ManagerSessions {
                 } else {
                     let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 25)
                     defer { reader.close() }
-                    found = try await reader.sendStage(seconds: 25, cancellation: cancellation) {
-                        try await reader.reconcile(conversation: pending.conversationID, sendID: pending.sendID)
+                    if kind == .harkVerified {
+                        found = try await reader.fingerprintReply(conversation: pending.conversationID, sendID: pending.sendID,
+                            cancellation: cancellation, seconds: 25) != nil
+                    } else {
+                        found = try await reader.sendStage(seconds: 25, cancellation: cancellation) {
+                            try await reader.reconcile(conversation: pending.conversationID, sendID: pending.sendID)
+                        }
                     }
                 }
                 guard found else { return receipt(.unknown) }
@@ -572,15 +579,18 @@ final class ManagerSessions {
         do {
             try verifyRoute()
             let confirmed: String?
+            var museMessage: String?
             if provider == "muse" {
                 let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
                 entry = prepared
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
-                confirmed = try await reader.sendConversation(text, cancellation: cancellation) { conversation in
+                let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread) { conversation in
                     try verifyRoute()
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
                 }
+                confirmed = sent?.conversation
+                museMessage = sent?.id
             } else {
                 let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
                 defer { reader.close() }
@@ -594,7 +604,10 @@ final class ManagerSessions {
                     try await reader.sendMessage(text, conversation: target, sendID: prepared.sendID)
                 }
                 let checked: Bool
-                if receipt == true { checked = true } else {
+                if kind == .harkVerified {
+                    checked = (try? await reader.fingerprintReply(conversation: target, sendID: prepared.sendID,
+                        cancellation: cancellation, seconds: 55)) != nil
+                } else if receipt == true { checked = true } else {
                     checked = (try? await reader.sendStage(seconds: 24, cancellation: cancellation) {
                         while !cancellation.isCancelled {
                             try Task.checkCancellation()
@@ -610,7 +623,12 @@ final class ManagerSessions {
             try verifyRoute()
             let status: ManagerSendLedger.Status = confirmed == nil ? .unknown : .confirmed
             try sendLedger.transition(entry.sendID, to: status)
-            return receipt(status, confirmed)
+            var result = receipt(status, confirmed)
+            if kind == .fingerprint || kind == .harkFingerprint {
+                result["sendId"] = entry.sendID
+                result["messageId"] = museMessage
+            }
+            return result
         } catch {
             let status: ManagerSendLedger.Status = writing || sendLedger.unavailable ? .unknown : .failed
             if let entry, !sendLedger.unavailable { try? sendLedger.transition(entry.sendID, to: status) }
@@ -947,6 +965,138 @@ final class ManagerSessions {
         return try await query(request, provider: provider, uuid: uuid)
     }
 
+    func runFingerprint(provider: String, uuid: String, progress: @escaping (Int) -> Void) async throws -> [String: Any] {
+        guard let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
+              UIApplication.shared.applicationState == .active else {
+            throw SessionError(message: "请在前台账号管理页执行模型检测")
+        }
+        guard provider != "hark" || sendLedger.hasHarkIsolationProof(account: uuid) else {
+            throw SessionError(message: "首次检测前须验证同一账号的隔离发送和完整回复")
+        }
+        guard sending.insert(id).inserted else { throw SessionError(message: "该账号已有一条发送在进行中") }
+        let originalIdleLock = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        let cancellation = QueryCancellation()
+        let token = UUID()
+        fingerprintRun = cancellation
+        accountQueries[uuid, default: [:]][token] = cancellation
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = originalIdleLock
+            fingerprintRun = nil
+            accountQueries[uuid]?[token] = nil
+            sending.remove(id)
+        }
+        return try await withTaskCancellationHandler {
+            let initial = try ManagerAccountFile.load(accountFile)
+            let routing = try initial.authenticatedRouting(provider: provider, id: uuid)
+            let spec = try initial.openSession(provider: provider, id: uuid)
+            let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+            let detector = try await FingerprintReference.load()
+            let challenges = try FingerprintReference.challenges()
+            let cookies = await readFingerprintCookies(provider: provider, uuid: uuid)
+            guard !cookies.isEmpty else { throw SessionError(message: "该账号没有可用登录态") }
+            var replies: [(text: String, expected: Int)] = []
+            var museThread: String?
+            for challenge in challenges {
+                try Task.checkCancellation()
+                guard !cancellation.isCancelled, UIApplication.shared.applicationState == .active,
+                      session == nil else { throw CancellationError() }
+                let result = await performSend(provider: provider, id: uuid, timezone: account.timezone ?? "UTC",
+                    proxy: account.proxy, cookies: cookies, text: challenge.prompt, verify: false, routing: routing,
+                    cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint,
+                    previousThread: museThread)
+                guard result["status"] as? String == "CONFIRMED", let thread = result["sessionId"] as? String else { break }
+                let sample: String?
+                if provider == "muse", let message = result["messageId"] as? String {
+                    museThread = thread
+                    let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: 90)
+                    sample = try? await reader.fingerprintReply(.init(conversation: thread, id: message), cancellation: cancellation)
+                } else if provider == "hark", let sendID = result["sendId"] as? String {
+                    let reader = try HarkAccountReader(timezone: account.timezone ?? "UTC", cookies: cookies,
+                        proxy: account.proxy, uuid: uuid, timeout: 90)
+                    defer { reader.close() }
+                    sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
+                } else { sample = nil }
+                guard let sample else { break }
+                if FingerprintSequence.accepted(sample, expected: challenge.expected) != nil {
+                    replies.append((text: sample, expected: challenge.expected))
+                    progress(replies.count)
+                }
+            }
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw CancellationError() }
+            let scoringInput = replies
+            let score = try await Task.detached(priority: .userInitiated) { try detector.score(scoringInput) }.value
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw CancellationError() }
+            let payload = try ManagerSnapshot.editFile(accountFile) { file in
+                guard try file.authenticatedRouting(provider: provider, id: uuid) == routing else {
+                    throw SessionError(message: "账号设置变化，检测结果未保存")
+                }
+                let index = try file.index(provider: provider, id: uuid)
+                var history = file.accounts[index]["fingerprintHistory"] as? [[String: Any]] ?? []
+                var record: [String: Any] = ["taskId": token.uuidString.lowercased(),
+                    "recordedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000), "verdict": score.status,
+                    "validSamples": score.samples, "referenceBuiltAt": detector.bank.built_at,
+                    "referenceSha256": detector.referenceSHA256, "method": score.method]
+                record["model"] = score.model
+                record["family"] = score.family
+                record["probabilityPpm"] = score.probabilityPPM
+                history.insert(record, at: 0)
+                file.accounts[index]["fingerprintHistory"] = Array(history.prefix(30))
+                return file.snapshot()
+            }
+            return payload
+        } onCancel: { cancellation.cancel() }
+    }
+
+    func verifyHarkIsolation(uuid: String) async throws -> Bool {
+        guard ManagerPlatform.isSpike, let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
+              UIApplication.shared.applicationState == .active else {
+            throw SessionError(message: "Hark 隔离验证只在前台 Spike 账号管理页开放")
+        }
+        if sendLedger.hasHarkIsolationProof(account: uuid) { return true }
+        guard sending.insert(id).inserted else { throw SessionError(message: "该账号已有一条发送在进行中") }
+        let cancellation = QueryCancellation()
+        let token = UUID()
+        fingerprintRun = cancellation
+        accountQueries[uuid, default: [:]][token] = cancellation
+        defer {
+            fingerprintRun = nil
+            accountQueries[uuid]?[token] = nil
+            sending.remove(id)
+        }
+        let file = try ManagerAccountFile.load(accountFile)
+        let routing = try file.authenticatedRouting(provider: "hark", id: uuid)
+        let spec = try file.openSession(provider: "hark", id: uuid)
+        let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+        let cookies = await readFingerprintCookies(provider: "hark", uuid: uuid)
+        guard !cookies.isEmpty, UIApplication.shared.applicationState == .active else { return false }
+        let text = "这是叠号的隔离测试。请只回复 OK。"
+        let check = sendLedger.pending(account: uuid, kind: .harkVerified, text: text) != nil
+        return await withTaskCancellationHandler {
+            let result = await performSend(provider: "hark", id: uuid, timezone: account.timezone ?? "UTC",
+                proxy: account.proxy, cookies: cookies, text: text, verify: check, routing: routing,
+                cancellation: cancellation, elapsed: 0, kind: .harkVerified)
+            return result["status"] as? String == "CONFIRMED"
+        } onCancel: { cancellation.cancel() }
+    }
+
+    private func readFingerprintCookies(provider: String, uuid: String) async -> [[String]] {
+        await withCheckedContinuation { continuation in
+            var finished = false
+            let complete: ([[String]]) -> Void = { result in
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: result)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { complete([]) }
+            AccountSessionCoordinator.readSessionCookies(provider: provider, uuid: uuid) { cookies in
+                complete(cookies.map { [$0.name, $0.value] })
+            }
+        }
+    }
+
     func list(provider: String, uuid: String) async throws -> [[String: Any]] {
         let request = try queryRequest(kind: "list", provider: provider, uuid: uuid)
         let result = try await query(request, provider: provider, uuid: uuid)
@@ -996,7 +1146,10 @@ final class ManagerSessions {
         return count
     }
 
-    func cancelCatchUp() { catchUp?.cancel() }
+    func cancelCatchUp() {
+        catchUp?.cancel()
+        fingerprintRun?.cancel()
+    }
 
     func openThread(provider: String, uuid: String, id: String) async throws {
         let sequence = nextSequence

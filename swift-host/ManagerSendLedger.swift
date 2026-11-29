@@ -19,6 +19,7 @@ final class ManagerSendLedger {
         case hark = "HARK_MESSAGE"
         case harkVerified = "HARK_VERIFIED_PROBE"
         case harkFingerprint = "HARK_FINGERPRINT_PROBE"
+        case room = "ROOM_MESSAGE"
     }
 
     struct Entry: Codable {
@@ -55,16 +56,7 @@ final class ManagerSendLedger {
         file = accountFile.deletingLastPathComponent().appending(path: "send-ledger.json")
         do {
             let data = try Data(contentsOf: file)
-            if let decoded = try? JSONDecoder().decode(Journal.self, from: data) {
-                journal = decoded
-            } else {
-                guard var legacy = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      legacy["version"] as? Int == 1, let entries = legacy["attempts"] as? [[String: Any]] else {
-                    throw SessionError(message: "发送台账无法读取")
-                }
-                legacy["attempts"] = entries.filter { $0["kind"] as? String != "ROOM_MESSAGE" }
-                journal = try JSONDecoder().decode(Journal.self, from: JSONSerialization.data(withJSONObject: legacy))
-            }
+            journal = try JSONDecoder().decode(Journal.self, from: data)
             guard journal.version == 1, Set(journal.attempts.map(\.sendID)).count == journal.attempts.count else {
                 throw SessionError(message: "发送台账版本或标识无效")
             }
@@ -90,6 +82,12 @@ final class ManagerSendLedger {
         let digest = Self.digest(text)
         return journal.attempts.last {
             $0.accountID == account && $0.kind == kind && $0.status == .unknown && $0.digest == digest
+        }
+    }
+
+    func hasHarkIsolationProof(account: String) -> Bool {
+        !unavailable && journal.attempts.contains {
+            $0.accountID == account && $0.kind == .harkVerified && $0.status == .confirmed
         }
     }
 

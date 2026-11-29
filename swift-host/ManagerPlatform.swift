@@ -1,6 +1,7 @@
 import UIKit
 
 enum ManagerPlatform {
+    static var isSpike: Bool { Bundle.main.bundleIdentifier == "com.ldjx.accountmanager.spike" }
     private static let releases = "https://github.com/harrylarry/multi-agent-account-manager/releases"
     private static let manifest = releases + "/latest/download/latest.json"
     private static let api = "https://api.github.com/repos/harrylarry/multi-agent-account-manager/releases/latest"

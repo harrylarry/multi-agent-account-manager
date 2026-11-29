@@ -287,3 +287,7 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 `03c347f` 将 Muse/Hark 新会话、回执和只读核对切到 Swift，使用原 `send-ledger.json`，保留进程中断后的 UNKNOWN 与防重发。Swift 目标已去掉 Rust 链接，默认是 SwiftUI 管理页。原管理网页只在对照测试构建中启用。原生流水线独立运行全 Swift 构建并核查包内容，分别打独立标识预览和同标识覆盖升级无签名包。待完成模型指纹采样与评分迁移、完整原版交互对照、最终真机及同签名覆盖安装。最新进度和 CI 证据见 [#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 和 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)。草稿保留。
 
 原 Tauri 日常版基线为 `0bd4341`，原管理页 9 项模拟器回归基线为 `9deb252`。账号资料、Cookie 编解码、代理、加密文件与局域网备份、Hark 会话和回复补同步、Muse Noise 读链路、额度和审批，以及原生会话缓存迁移均已有 Swift 实现。
+
+`56d4d5a` 的原生模拟器通过 23 项，包括审批归属、发送防重和双域 Cookie 重启复验。局域网备份向量测试期间 XCTest 进程意外退出，原生流水线未生成安装包。原 Tauri Windows Rust 测试和 IPA 构建成功。[模拟器证据](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46253186283/job/141316021371)
+
+随后补齐 Swift 前台任务轮询、账号刷新、跨服务缓存搜索和总览待处理事项，模型指纹改为 Swift 采样与评分。Muse 样本通过完全匹配的已完成历史回读。参考库固定到可校验的公开版本，原 Rust CLI 的三样本向量作为 Swift 对照。Hark 首次隔离验证沿用 Spike 门控，仅收到绑定的完整回复后才写入通过记录。局域网备份给 CryptoKit 传入零基 Data，并保留原格式向量和失败诊断。待最终提交 CI、原版界面对照以及非主力账号真机和同签名覆盖升级验收。

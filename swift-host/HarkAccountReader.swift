@@ -300,10 +300,25 @@ struct HarkAccountReader {
 
     func reconcile(conversation: String, sendID: String) async throws -> Bool {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return false }
+        return try await replyTracker(conversation).sawReply(id)
+    }
+
+    func fingerprintReply(conversation: String, sendID: String, cancellation: QueryCancellation, seconds: Int = 90) async throws -> String? {
+        guard Self.validID(conversation), let id = Self.responseID(sendID) else { return nil }
+        return try await sendStage(seconds: seconds, cancellation: cancellation) {
+            while !Task.isCancelled && !cancellation.isCancelled {
+                if let text = try? await self.replyTracker(conversation).completedText(id) { return text }
+                try await Task.sleep(for: .seconds(2))
+            }
+            return nil
+        }
+    }
+
+    private func replyTracker(_ conversation: String) async throws -> HarkReplyTracker {
         let frames = try await poll(conversation).frames
         var tracker = HarkReplyTracker(conversation: conversation)
         for frame in frames { tracker.apply(Data(frame.utf8), polling: true) }
-        return tracker.sawReply(id)
+        return tracker
     }
 
     func close() { session.invalidateAndCancel() }

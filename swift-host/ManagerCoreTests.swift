@@ -3,6 +3,15 @@ import CryptoKit
 @testable import DiehaoManager
 
 final class ManagerCoreTests: XCTestCase {
+    func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
+        XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
+        let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }
+        let features = FingerprintSequence.positional(sequence)
+        XCTAssertEqual(features.map(\.count), [355, 74, 102, 220])
+        XCTAssertTrue(features.flatMap { $0 }.allSatisfy(\.isFinite))
+        XCTAssertTrue(FingerprintSequence.isModelLike([sequence]))
+        XCTAssertFalse(FingerprintSequence.isModelLike([Array(1...304)]))
+    }
     @MainActor
     func testSendLedgerRestoresUnknownAndStopsDuplicateSend() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

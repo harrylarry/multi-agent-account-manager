@@ -37,6 +37,10 @@ struct HarkReplyTracker {
 
     var replies: [Reply] { Array(order.reversed().prefix(20).compactMap { storage[$0] }) }
     func sawReply(_ id: String) -> Bool { states[id] != nil && !rejectedFrame }
+    func completedText(_ id: String) -> String? {
+        guard !rejectedFrame, let reply = storage[id], reply.completed, !reply.text.isEmpty else { return nil }
+        return reply.text
+    }
 
     func taskActivity(partial: Bool) -> String? {
         let known = states.values.filter { $0 != .observed }

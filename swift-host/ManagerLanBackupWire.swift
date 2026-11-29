@@ -106,7 +106,9 @@ enum ManagerLanBackupWire {
                 throw SessionError(message: "局域网备份大小无效")
             }
             let nonce = try AES.GCM.Nonce(data: nonceBytes)
-            let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: wrapped.dropLast(tagSize), tag: wrapped.suffix(tagSize))
+            let ciphertext = Data(wrapped.dropLast(tagSize))
+            let tag = Data(wrapped.suffix(tagSize))
+            let box = try AES.GCM.SealedBox(nonce: nonce, ciphertext: ciphertext, tag: tag)
             guard let plain = try? AES.GCM.open(box, using: key, authenticating: context) else {
                 throw SessionError(message: "局域网备份未通过完整性校验")
             }

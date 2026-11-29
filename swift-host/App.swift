@@ -155,7 +155,7 @@ final class ManagerController: UIViewController {
             name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(synchronizeForegroundQuota),
             name: UIApplication.didBecomeActiveNotification, object: nil)
-        ApprovalNotificationDelegate.onAction = { [weak manager] in manager?.foreground() }
+        ApprovalNotificationDelegate.onAction = { [weak manager] in manager?.processApprovalActions() }
         TaskWatcher.shared.start()
         manager.foreground()
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
@@ -179,6 +179,7 @@ final class ManagerController: UIViewController {
     }
 
     @objc private func cancelForegroundHistory() {
+        nativeManager?.background()
         sessions.cancelCatchUp()
         sessions.stopAutomaticTaskObservations()
         sessions.lanBackup.stop()
@@ -307,7 +308,7 @@ extension ManagerController: WKNavigationDelegate {
             reply(["ready": true], nil)
             return
         case "is_spike_build":
-            reply(false, nil)
+            reply(ManagerPlatform.isSpike, nil)
             return
         case "select_provider":
             guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider) else {
