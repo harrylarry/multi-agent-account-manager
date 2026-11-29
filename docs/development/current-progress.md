@@ -1,10 +1,22 @@
 # 当前开发进度
 
+## 当前交付 · 同容器 Swift 迁移
+
+- **公开发布**：[Tauri iOS 0.1.21](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.1.21) 为最新公开 Release，未签名 IPA 最低 iOS 17.0。
+- **默认分支**：`1155ef3` 合入 T1 独立原型骨架，仍有对应 [Tauri iOS CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46131515918)。0.1.26 的 Tauri 日常版构建来自 #16 合入后的 [CI 46003223632](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46003223632)，该构建未发布为 Release。
+- **迁移实现**：[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39)（`1e2e7fb`）是唯一交付路线，仍为草稿。[基线 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46268510296) 通过，原生模拟器 30/30、原管理页对照 10/10。
+- **当前复测**：刷新、额度和未读补丁在 `fix/swift-host-account-refresh`（`0ee2580`），未进入 #39。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586) 原生模拟器 33/33，产出 [未签名同标识 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46284470586/artifacts/15319154877)，版本 0.1.26 (1)、arm64、iOS 26.0+、包标识 `com.ldjx.accountmanager`。IPA SHA-256 为 `835757300cdeca954fde59dbde470d144fe6475347d9bc5490a7aca232188a4b`。产物可能过期，候选以 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 为准。
+- **待验**：以原签名身份在非主力 Muse/Hark 资料上覆盖，核对 UUID、离线缓存、登录及代理凭据，再复测下拉、额度和未读。以 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md) 执行，将结果记录到 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
+
+## 历史开发与验收快照
+
+以下保留旧批次各自的日期、候选与结果。T2–T10 已按路线接替关闭，原提交和回执保留。[独立原型档案](../acceptance/swift-parity-ledger.md)
+
 ## Swift T1 原生骨架
 
 从 `main` 的 `0bd4341` 建立 0.2.0 并行 Swift 验收包。T0 已在 [#17](https://github.com/harrylarry/multi-agent-account-manager/issues/17) 收口。T1 在 [Issue #18](https://github.com/harrylarry/multi-agent-account-manager/issues/18) 和 [PR #19](https://github.com/harrylarry/multi-agent-account-manager/pull/19) 推进。
 
-验收包标识为 `com.ldjx.accountmanager.swift-t1`，安装时和旧日常版并存。A 组真机回执前保持 PR 未合入。验收记录和下一阶段边界见[台账](../acceptance/swift-parity-ledger.md)及[真机步骤](../acceptance/swift-t1-iphone.md)。
+验收包标识为 `com.ldjx.accountmanager.swift-t1`，安装时和旧日常版并存。PR #19 已于 2026-11-28 合入 `main`。独立 T1 包及 A 组验收保留作历史对照。验收记录和下一阶段边界见[台账](../acceptance/swift-parity-ledger.md)及[真机步骤](../acceptance/swift-t1-iphone.md)。
 
 ## PR #16 已合入 main
 
@@ -284,4 +296,4 @@ P4-C 多账号按 v4 接通代码开发、头脑风暴、评审、群发对比�
 
 进入 v2.2 批次 A。iOS 账号列表加入 Cookie 三格式预览、范围校验、写入核验与失败回滚、本机限时剪贴板导出，以及写入后打开原账号验证登录。审批、回前台补查及分组持久化纳入同一候选包。会话、代理池、任务与加密备份沿 v2.2 继续。
 
-`529564c` 登录恢复首包已通过 [Quick checks](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635918943) 和 [Xcode](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635923405)，已下载校验。WebKit 使用模拟 IPC 验证了预览失效、导出确认及指定账号绑定。`aabd2e5` 新增 Muse 会话列表和经该账号 WebView 打开指定线程，本地 64 项 Rust 测试、前端构建和移动视口模拟交互通过，CI 与联合包待完成。代理池、产品级任务事件与通知、持久会话绑定、Hark 与加密备份仍在 v2.2 开发范围内。[验收步骤](../acceptance/iphone-acceptance.md#ios-账号登录恢复联合验收)
+`529564c` 登录恢复首包已通过 [Quick checks](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635918943) 和 [Xcode](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45635923405)，已下载校验。WebKit 使用模拟 IPC 验证了预览失效、导出确认及指定账号绑定。`aabd2e5` 新增 Muse 会话列表和经该账号 WebView 打开指定线程，本地 64 项 Rust 测试、前端构建和移动视口模拟交互通过，CI 与联合包待完成。代理池、产品级任务事件与通知、持久会话绑定、Hark 与加密备份仍在 v2.2 开发范围内。[验收步骤](../acceptance/iphone-acceptance.md#v22-ac-联合验收)

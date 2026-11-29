@@ -1,5 +1,7 @@
 # 事实意图图谱协议（v1.1）
 
+> 此协议保留早期图谱工作流。当前开发交接和验收以 GitHub [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)、对应 PR 和[仓库开发约定](../AGENTS.md)为准。图谱是辅助历史记录。
+
 双 Muse（以后多 Muse）共享工作记忆的协议。理念借鉴 nvwabase（N1nEmAn，MIT）的事实意图图设计；本协议与一切实现均为自写，未用其代码。
 
 定于 2026-11-22，用户拍板。试点仓库：harrylarry/multi-agent-account-manager（叠号 iOS）。

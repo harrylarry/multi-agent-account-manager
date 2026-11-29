@@ -1,5 +1,7 @@
 # 叠号 Swift T1 真机验收
 
+> **历史原型验收。** [PR #19](https://github.com/harrylarry/multi-agent-account-manager/pull/19) 已合入独立 Swift 骨架。本页用于回溯 T1 并装包及其合成隔离自检。同签名覆盖使用 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38) 的候选与 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md)。
+
 ## 安装
 
 在 [T1 Issue](https://github.com/harrylarry/multi-agent-account-manager/issues/18) 对应的 Actions 运行中下载 `diehao-swift-t1-ipa`。压缩包内有未签名 IPA 和 SHA-256 文件。用日常验包的签名方式安装「叠号 T1」。构建配置为版本 0.2.0、最低 iOS 26.0、独立 Bundle ID `com.ldjx.accountmanager.swift-t1`。签名时让它和旧叠号并存。
