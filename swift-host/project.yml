@@ -12,8 +12,11 @@ targets:
     sources:
       - App.swift
       - ManagerSnapshot.swift
+      - ManagerAccountFile.swift
+      - NativeManager.swift
       - ManagerSessions.swift
       - ManagerCredentials.swift
+      - ManagerCookieCodec.swift
       - ManagerCredentialsFixture.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift
       - ../src-tauri/plugins/account-session/ios/Sources/ManagerGlassNavigation.swift

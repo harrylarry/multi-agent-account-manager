@@ -30,6 +30,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     private let glass = ManagerGlassNavigation()
     private var webView: WKWebView?
     private var snapshot: ManagerSnapshot?
+    private var nativeManager: NativeManager?
     private var startupError: UILabel?
     private var startupCheck: Task<Void, Never>?
     private lazy var bridge = ManagerMessageHandler(controller: self)
@@ -47,10 +48,6 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        guard let bundle = Bundle.main.url(forResource: "Assets", withExtension: nil) else {
-            showError("缺少原版界面资源。")
-            return
-        }
         do {
             #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
             if ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
@@ -63,6 +60,27 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             snapshot = try ManagerSnapshot.load(from: accountFile)
         } catch {
             showError("无法读取原版账号资料。资料未修改。")
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let file = try ManagerAccountFile.load(self.accountFile)
+                guard !file.pendingCleanup.isEmpty else { return }
+                try await self.sessions.resumePendingCleanup()
+                self.sessions.publishAccountChanges()
+            } catch {
+                self.snapshot?.setNotice(error.localizedDescription)
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if ProcessInfo.processInfo.environment["DIEHAO_NATIVE_MANAGER_FIXTURE"] == "1", let snapshot {
+            showNativeManager(snapshot)
+            return
+        }
+        #endif
+        guard let bundle = Bundle.main.url(forResource: "Assets", withExtension: nil) else {
+            showError("缺少原版界面资源。")
             return
         }
         let configuration = WKWebViewConfiguration()
@@ -107,7 +125,38 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
 
+    private func showNativeManager(_ snapshot: ManagerSnapshot) {
+        let manager = NativeManager(sessions: sessions)
+        nativeManager = manager
+        let host = UIHostingController(rootView: NativeManagerView(manager: manager).ignoresSafeArea())
+        addChild(host)
+        pin(host.view)
+        host.didMove(toParent: self)
+        pin(glass)
+        manager.updateNavigation = { [weak self, weak manager] in
+            guard let self, let manager else { return }
+            self.glass.apply(ManagerGlassLayout(page: manager.glassPage, provider: manager.provider,
+                composeEnabled: manager.visibleAccounts.contains(where: \.authenticated),
+                backEnabled: !manager.busy, query: manager.query), events: nil)
+        }
+        glass.apply(ManagerGlassLayout(page: .accounts, provider: manager.provider, composeEnabled: false,
+            backEnabled: true, query: ""), events: { [weak manager] in manager?.handleNavigation($0) })
+        manager.apply(snapshot.payload, selectProvider: true)
+        sessions.updateUnreadBadge(from: snapshot.payload)
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelForegroundHistory),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(synchronizeForegroundQuota),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+        ApprovalNotificationDelegate.onAction = { [weak manager] in manager?.foreground() }
+        TaskWatcher.shared.start()
+        manager.foreground()
+    }
+
     @objc private func synchronizeForegroundQuota() {
+        if let nativeManager {
+            nativeManager.foreground()
+            return
+        }
         sessions.triggerQuotaSync(force: false)
         publish("approval-notification-action", payload: [:])
     }
@@ -148,11 +197,15 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         if let spec { current.selectProvider(spec.providerId) }
         current.setSession(spec, committed: committed, notice: notice)
         snapshot = current
+        nativeManager?.apply(current.payload)
         guard payload != nil || spec == nil else { return }
         publish("manager-state-changed", payload: current.payload)
     }
 
     private func publish(_ name: String, payload: Any) {
+        if name == "proxy-pool-binding-changed", let count = payload as? Int {
+            nativeManager?.notice = "\(count) 个账号的原代理池条目已变化。当前保留原账号代理配置。"
+        }
         webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.(name, payload)",
                                      arguments: ["name": name, "payload": payload], in: nil, in: .page, completionHandler: nil)
     }
@@ -253,6 +306,50 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 return
             }
             reply(RecentAccountPages.networkPreferences(isolate: args["isolate"] as? Bool, quotaMinutes: minutes), nil)
+            return
+        case "dismiss_notice":
+            snapshot.setNotice(nil)
+        case "rename_account", "reorder_accounts", "delete_account_group", "resolve_uuid_conflict":
+            do {
+                try ManagerSnapshot.editFile(accountFile) { file in
+                    let provider = args["providerId"] as? String ?? ""
+                    switch command {
+                    case "rename_account":
+                        try file.edit(provider: provider, id: args["uuid"] as? String ?? "",
+                                      alias: args["alias"] as? String ?? "", group: args["group"] as? String,
+                                      timezone: args["timezone"] as? String, language: args["language"] as? String)
+                    case "reorder_accounts":
+                        guard let ids = args["uuids"] as? [String] else { throw SessionError(message: "排序列表无效。") }
+                        try file.reorder(provider: provider, ids: ids)
+                    case "delete_account_group":
+                        try file.deleteGroup(provider: provider, name: args["group"] as? String ?? "")
+                    default:
+                        try file.resolveConflict(provider: args["keepProviderId"] as? String ?? "",
+                                                 id: args["uuid"] as? String ?? "")
+                    }
+                }
+                var next = try ManagerSnapshot.load(from: accountFile)
+                next.restoreTransientState(from: snapshot)
+                snapshot = next
+            } catch {
+                reply(nil, error.localizedDescription)
+                return
+            }
+        case "remove_account":
+            guard let provider = args["providerId"] as? String, let id = args["uuid"] as? String else {
+                reply(nil, "账号或服务标识无效。")
+                return
+            }
+            Task {
+                do {
+                    try await sessions.removeAccount(provider: provider, id: id)
+                    var next = try ManagerSnapshot.load(from: accountFile)
+                    if let previous = self.snapshot { next.restoreTransientState(from: previous) }
+                    self.snapshot = next
+                    sessions.updateUnreadBadge(from: next.payload)
+                    reply(next.payload, nil)
+                } catch { reply(nil, error.localizedDescription) }
+            }
             return
         case "trigger_quota_sync":
             sessions.triggerQuotaSync(force: args["force"] as? Bool ?? true)

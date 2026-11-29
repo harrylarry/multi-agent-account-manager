@@ -5,6 +5,18 @@ use serde_json::{json, Value};
 use std::{fs, path::Path, sync::Mutex};
 
 static STORE_WRITE: Mutex<()> = Mutex::new(());
+/// Holds the same short write lock as the remaining Rust account operations.
+/// The callback must not call back into Rust storage operations.
+#[no_mangle]
+pub extern "C" fn diehao_with_account_write_lock(
+    context: *mut std::ffi::c_void,
+    callback: extern "C" fn(*mut std::ffi::c_void),
+) -> bool {
+    let Ok(_guard) = STORE_WRITE.lock() else { return false; };
+    callback(context);
+    true
+}
+
 use storage::{AccountKey, AccountRecord, AccountsStoreFile, AuthState};
 use url::Url;
 use uuid::Uuid;

@@ -2,6 +2,7 @@ import UIKit
 import WebKit
 import OSLog
 import UserNotifications
+import Security
 
 @MainActor
 final class ManagerSessions {
@@ -77,12 +78,14 @@ final class ManagerSessions {
             }
             request["kind"] = "add"
             request["reservedUuid"] = uuid
+            try beginProfileWork(uuid)
+            defer { endProfileWork(uuid) }
             do {
                 let written = try await cookieProfile(["uuid": uuid, "provider": provider, "cookies": cookies])
                 guard written["count"] as? Int == cookies.count else {
                     throw SessionError(message: "未能核对 Cookie 写入，账号未创建")
                 }
-                return try finishAdd(request)
+                return try finishAdd(request, reservedUUID: uuid)
             } catch {
                 // Once committed the account and its imported profile are recoverable by reopening.
                 if (try? ManagerSnapshot.session(["kind": "cookie_profile", "providerId": provider, "uuid": uuid],
@@ -102,11 +105,12 @@ final class ManagerSessions {
         return try finishAdd(request)
     }
 
-    private func finishAdd(_ request: [String: Any]) throws -> [String: Any] {
+    private func finishAdd(_ request: [String: Any], reservedUUID: String? = nil) throws -> [String: Any] {
         let reply = try ManagerSnapshot.session(request, file: accountFile)
         guard let row = reply["spec"] as? [String: Any], let snapshot = reply["snapshot"] as? [String: Any] else {
             throw SessionError(message: "账号资料保存结果无效。")
         }
+        if let reservedUUID { endProfileWork(reservedUUID) }
         do { try show(row) }
         catch {
             onUpdate(snapshot, session, committed, error.localizedDescription)
@@ -140,6 +144,49 @@ final class ManagerSessions {
 
     func proxyPoolChanged(missing: Int) {
         onEvent("proxy-pool-binding-changed", missing)
+    }
+
+    func removeAccount(provider: String, id: String) async throws {
+        guard let uuid = UUID(uuidString: id)?.uuidString.lowercased(),
+              !coordinator.isUuidActive(uuid) else {
+            throw SessionError(message: "请关闭该账号会话后重试。")
+        }
+        try requireIdleProfile(uuid)
+        cancelAccountWork(uuid)
+        try ManagerSnapshot.editFile(accountFile) { try $0.stageRemoval(provider: provider, id: uuid) }
+        try await resumePendingCleanup()
+    }
+
+    func resumePendingCleanup() async throws {
+        let file = try ManagerAccountFile.load(accountFile)
+        let ids = Set(file.pendingCleanup.compactMap { $0["uuid"] })
+        for id in ids.sorted() where file.canClean(id) {
+            guard let uuid = UUID(uuidString: id), !coordinator.isUuidActive(id),
+                  !profileWork.contains(id), !quotaProfiles.contains(id) else { continue }
+            profileWork.insert(id)
+            defer { profileWork.remove(id) }
+            RecentAccountPages.discardProfile(id)
+            TaskWatcher.shared.forget(uuid: id)
+            AccountProxyStore.remove(uuid: id)
+            let store = DataStoreRegistry.store(for: uuid)
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+                    continuation.resume()
+                }
+            }
+            DataStoreRegistry.remove(id)
+            for reference in ["proxy-\(id)", "proxy-restore-\(id)"] {
+                let result = SecItemDelete([
+                    kSecClass: kSecClassGenericPassword,
+                    kSecAttrService: AccountProxyKeychain.service,
+                    kSecAttrAccount: reference,
+                ] as CFDictionary)
+                guard result == errSecSuccess || result == errSecItemNotFound else {
+                    throw SessionError(message: "钥匙串清理尚未完成，下次启动会重试。")
+                }
+            }
+            try ManagerSnapshot.editFile(accountFile) { $0.finishRemoval(id: id) }
+        }
     }
 
     func publishAccountChanges() {

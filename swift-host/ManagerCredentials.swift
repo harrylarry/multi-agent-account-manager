@@ -6,8 +6,10 @@ extension ManagerSessions {
         var request = args
         switch command {
         case "preview_account_cookies":
-            request["kind"] = "preview_cookies"
-            return try ManagerSnapshot.session(request, file: accountFile)
+            guard let raw = args["raw"] as? String, let provider = args["providerId"] as? String else {
+                throw SessionError(message: "Cookie 格式或属性无效")
+            }
+            return try ManagerCookieCodec.preview(raw, provider: provider)
         case "inspect_account_cookies", "transfer_account_cookies":
             return try await transferCookies(command, request: args)
         case "muse_native_get_account_proxy":
@@ -92,11 +94,7 @@ extension ManagerSessions {
     }
 
     func parsedCookies(provider: String, raw: String) throws -> [[String: Any]] {
-        let parsed = try ManagerSnapshot.session(["kind": "parse_cookies", "providerId": provider, "raw": raw], file: accountFile)
-        guard let cookies = parsed["cookies"] as? [[String: Any]], !cookies.isEmpty else {
-            throw SessionError(message: "没有可导入的 Cookie。")
-        }
-        return cookies
+        try ManagerCookieCodec.rows(ManagerCookieCodec.parse(raw, provider: provider))
     }
 
     func cookieProfile(_ args: [String: Any]) async throws -> [String: Any] {
@@ -131,14 +129,11 @@ extension ManagerSessions {
         guard let raw = response["cookieExportJson"] as? String else {
             throw SessionError(message: "无法读取 Cookie 导出数据")
         }
-        let prepared = try ManagerSnapshot.session(["kind": "prepare_cookie_export", "providerId": provider, "raw": raw], file: accountFile)
-        guard let text = prepared["clipboardText"] as? String, let count = prepared["count"] as? Int else {
-            throw SessionError(message: "无法读取 Cookie 导出格式")
-        }
+        let (text, count, skipped) = try ManagerCookieCodec.prepareExport(raw, provider: provider)
         _ = try await cookieProfile([
             "uuid": uuid, "provider": provider, "clipboardText": text, "clipboardCount": count,
             "clipboardSeconds": seconds,
         ])
-        return ["count": count, "skipped": prepared["skipped"] ?? 0]
+        return ["count": count, "skipped": skipped]
     }
 }

@@ -422,6 +422,36 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeManagerEditsOriginalAccountFile() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_NATIVE_MANAGER_FIXTURE"] = "1"
+        app.launch()
+
+        let detail = app.buttons["Muse A详情"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertEqual(app.webViews.count, 0)
+        detail.tap()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "备注、分组与时区")).firstMatch.tap()
+        let alias = app.textFields["备注"]
+        XCTAssertTrue(alias.waitForExistence(timeout: 15), app.debugDescription)
+        alias.tap()
+        alias.typeText(" revised")
+        let save = app.buttons["保存"]
+        XCTAssertTrue(save.waitForExistence(timeout: 15), app.debugDescription)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Muse A revised"].waitForExistence(timeout: 15), app.debugDescription)
+
+        app.terminate()
+        app.launch()
+        let revised = app.buttons["Muse A revised详情"]
+        XCTAssertTrue(revised.waitForExistence(timeout: 45), app.debugDescription)
+        XCTAssertTrue(app.buttons["Muse B详情"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+    }
+
+    @MainActor
     func testOriginalManagerAndNativeNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()

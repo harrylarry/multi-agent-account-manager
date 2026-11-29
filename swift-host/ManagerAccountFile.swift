@@ -1,0 +1,244 @@
+import Foundation
+
+/// Original accounts.json format. Preserve fields owned by components that still
+/// write to this file, including credential references and reconciliation records.
+struct ManagerAccountFile {
+    private(set) var document: [String: Any]
+    private(set) var accounts: [[String: Any]]
+
+    static func load(_ url: URL) throws -> Self {
+        let bytes: Data
+        do { bytes = try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return Self(document: ["version": 2], accounts: [])
+        }
+        guard let document = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            throw SessionError(message: "accounts.json 根节点不是对象")
+        }
+        let version = document["version"] as? Int ?? 1
+        guard version <= 2 else { throw SessionError(message: "账号资料需要较新版本的叠号。") }
+        let accounts = try (document["accounts"] as? [Any] ?? []).map { item in
+            guard var row = item as? [String: Any],
+                  let uuid = uuid(row["uuid"] ?? row["id"]) else {
+                throw SessionError(message: "账号 UUID 非法")
+            }
+            let rawProvider = row["providerId"] ?? row["provider_id"] ?? (version < 2 ? "muse" as Any : NSNull())
+            guard let provider = provider(rawProvider) else {
+                throw SessionError(message: "账号所属服务无效")
+            }
+            row["uuid"] = uuid
+            row["providerId"] = provider
+            let alias = text(row["alias"] ?? row["name"])
+            row["alias"] = alias.isEmpty ? "账号 \(uuid.prefix(8))" : alias
+            row["autoAlias"] = (row["autoAlias"] ?? row["auto_alias"]) as? Bool ?? false
+            row["group"] = (try? cleanGroup(text(row["group"]))) ?? nil
+            row["timezone"] = (try? cleanTimezone(text(row["timezone"]))) ?? nil
+            row["language"] = (try? cleanLanguage(text(row["language"]))) ?? nil
+            if row["createdAtMs"] == nil {
+                row["createdAtMs"] = row["created_at_ms"] ?? Int64(Date.now.timeIntervalSince1970 * 1000)
+            }
+            return row
+        }
+        if let groups = document["accountGroups"], !(groups is [String: [String]]) {
+            throw SessionError(message: "账号分组目录损坏")
+        }
+        if let attempts = document["approvalAttempts"], !(attempts is [String: Bool]) {
+            throw SessionError(message: "审批台账损坏")
+        }
+        return Self(document: document, accounts: accounts)
+    }
+
+    private var groups: [String: [String]] {
+        var result = document["accountGroups"] as? [String: [String]] ?? [:]
+        for row in accounts {
+            guard let service = row["providerId"] as? String, let group = row["group"] as? String else { continue }
+            if !result[service, default: []].contains(group) { result[service, default: []].append(group) }
+        }
+        return result.mapValues { $0.sorted() }
+    }
+
+    mutating func edit(provider: String, id: String, alias: String, group: String?, timezone: String?, language: String?) throws {
+        let alias = Self.text(alias)
+        guard !alias.isEmpty else { throw SessionError(message: "账号别名不能为空") }
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        let originalGroups = groups
+        if accounts[index]["alias"] as? String != alias {
+            accounts[index]["alias"] = alias
+            accounts[index]["autoAlias"] = false
+        }
+        if let group { accounts[index]["group"] = try Self.cleanGroup(group) }
+        if let timezone { accounts[index]["timezone"] = try Self.cleanTimezone(timezone) }
+        if let language { accounts[index]["language"] = try Self.cleanLanguage(language) }
+        document["accountGroups"] = originalGroups
+        document["accountGroups"] = groups
+    }
+
+    mutating func deleteGroup(provider: String, name: String) throws {
+        guard Self.provider(provider) != nil, let name = try Self.cleanGroup(name) else {
+            throw SessionError(message: "无分组不可删除")
+        }
+        try requireConsistentAccounts()
+        let count = accounts.filter { $0["providerId"] as? String == provider && $0["group"] as? String == name }.count
+        guard count == 0 else { throw SessionError(message: "分组还有 \(count) 个账号，请先移出后再删除。") }
+        var updated = groups
+        updated[provider]?.removeAll { $0 == name }
+        document["accountGroups"] = updated
+    }
+
+    mutating func reorder(provider: String, ids: [String]) throws {
+        guard Self.provider(provider) != nil else { throw SessionError(message: "未知服务") }
+        try requireConsistentAccounts()
+        let current = accounts.filter { $0["providerId"] as? String == provider }
+        let rows = Dictionary(uniqueKeysWithValues: current.compactMap { row in
+            (row["uuid"] as? String).map { ($0, row) }
+        })
+        guard ids.count == current.count, Set(ids) == Set(rows.keys) else {
+            throw SessionError(message: "排序列表与账号列表不一致")
+        }
+        let first = accounts.firstIndex { $0["providerId"] as? String == provider } ?? accounts.count
+        accounts.removeAll { $0["providerId"] as? String == provider }
+        accounts.insert(contentsOf: ids.compactMap { rows[$0] }, at: first)
+    }
+
+    var pendingCleanup: [[String: String]] {
+        let pending = (document["pendingCleanup"] ?? document["pending_cleanup"]) as? [Any] ?? []
+        return pending.compactMap { item in
+            if let row = item as? [String: Any],
+               let uuid = Self.uuid(row["uuid"] ?? row["accountUuid"] ?? row["id"]),
+               let provider = Self.provider(row["providerId"] ?? row["provider_id"] ?? "muse") {
+                return ["uuid": uuid, "providerId": provider]
+            }
+            return Self.uuid(item).map { ["uuid": $0, "providerId": "muse"] }
+        }
+    }
+
+    mutating func stageRemoval(provider: String, id: String) throws {
+        try requireConsistentAccounts()
+        let index = try index(provider: provider, id: id)
+        guard let uuid = accounts[index]["uuid"] as? String else { throw SessionError(message: "账号 UUID 无效。") }
+        document["accountGroups"] = groups
+        document["pendingCleanup"] = pendingCleanup + [["providerId": provider, "uuid": uuid]]
+        document.removeValue(forKey: "pending_cleanup")
+        accounts.remove(at: index)
+        let last = document["lastCommitted"] ?? document["last_committed"] ?? document["lastOpened"] ?? document["last_opened"]
+        let lastUUID = (last as? [String: Any]).flatMap { Self.uuid($0["uuid"] ?? $0["accountUuid"] ?? $0["id"]) }
+            ?? Self.uuid(last)
+        if lastUUID == uuid {
+            for key in ["lastCommitted", "last_committed", "lastOpened", "last_opened"] { document.removeValue(forKey: key) }
+        }
+    }
+
+    func canClean(_ id: String) -> Bool {
+        !accounts.contains { $0["uuid"] as? String == id }
+    }
+
+    mutating func finishRemoval(id: String) {
+        document["pendingCleanup"] = pendingCleanup.filter { $0["uuid"] != id }
+        document.removeValue(forKey: "pending_cleanup")
+    }
+
+    mutating func resolveConflict(provider: String, id: String) throws {
+        guard let uuid = Self.uuid(id), Self.provider(provider) != nil,
+              !pendingCleanup.contains(where: { $0["uuid"] == uuid }) else {
+            throw SessionError(message: "账号归属或清理状态无效")
+        }
+        let matching = accounts.indices.filter { accounts[$0]["uuid"] as? String == uuid }
+        guard matching.count > 1, let keep = matching.first(where: { accounts[$0]["providerId"] as? String == provider }) else {
+            throw SessionError(message: "未找到需要保留的账号")
+        }
+        var used = Set(accounts.compactMap { $0["uuid"] as? String } + pendingCleanup.compactMap { $0["uuid"] })
+        for index in matching where index != keep {
+            var id = UUID().uuidString.lowercased()
+            while !used.insert(id).inserted { id = UUID().uuidString.lowercased() }
+            accounts[index]["uuid"] = id
+            accounts[index]["authState"] = "logged_out"
+            accounts[index].removeValue(forKey: "auth_state")
+            for key in ["hasUnreadReply", "lastMuseThread", "museUnreadCounts", "museUnreadStatus", "pendingApprovalCount",
+                        "quotaDetail", "quotaText", "quotaPercent", "quotaObservation", "taskNoticeKeys", "lastTaskReplyAtMs"] {
+                accounts[index].removeValue(forKey: key)
+            }
+            if var proxy = accounts[index]["proxy"] as? [String: Any], proxy["credentialRef"] is String {
+                proxy["credentialRef"] = "proxy-restore-\(id)"
+                accounts[index]["proxy"] = proxy
+            }
+        }
+        for key in ["lastCommitted", "last_committed", "lastOpened", "last_opened"] {
+            let last = document[key]
+            let lastUUID = (last as? [String: Any]).flatMap { Self.uuid($0["uuid"] ?? $0["accountUuid"] ?? $0["id"]) } ?? Self.uuid(last)
+            if lastUUID == uuid { document[key] = ["providerId": provider, "uuid": uuid] }
+        }
+    }
+
+    func save(_ url: URL) throws {
+        var root = document
+        root["version"] = 2
+        root["accounts"] = accounts
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        #if os(iOS)
+        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try bytes.write(to: url, options: .atomic)
+        #endif
+    }
+
+    private func index(provider: String, id: String) throws -> Int {
+        let pending = (document["pendingCleanup"] ?? document["pending_cleanup"]) as? [Any] ?? []
+        guard let uuid = Self.uuid(id),
+              !pending.contains(where: { item in
+                  if let row = item as? [String: Any] { return Self.uuid(row["uuid"] ?? row["accountUuid"] ?? row["id"]) == uuid }
+                  return Self.uuid(item) == uuid
+              }),
+              let index = accounts.firstIndex(where: { $0["uuid"] as? String == uuid && $0["providerId"] as? String == provider }) else {
+            throw SessionError(message: "未找到可修改的账号记录")
+        }
+        return index
+    }
+
+    private func requireConsistentAccounts() throws {
+        guard Set(accounts.compactMap { $0["uuid"] as? String }).count == accounts.count else {
+            throw SessionError(message: "请先处理账号 UUID 归属冲突。")
+        }
+    }
+
+    private static func uuid(_ input: Any?) -> String? {
+        UUID(uuidString: text(input))?.uuidString.lowercased()
+    }
+
+    private static func provider(_ input: Any?) -> String? {
+        let value = text(input).lowercased()
+        return ["muse", "hark"].contains(value) ? value : nil
+    }
+
+    private static func text(_ input: Any?) -> String {
+        (input as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func cleanGroup(_ value: String) throws -> String? {
+        let value = text(value)
+        guard value.unicodeScalars.count <= 32,
+              !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
+            throw SessionError(message: "分组名称不能超过 32 个字符或包含控制字符")
+        }
+        return value.isEmpty ? nil : value
+    }
+
+    private static func cleanTimezone(_ value: String) throws -> String? {
+        let value = text(value)
+        if value.isEmpty { return nil }
+        guard value.utf8.count <= 96, value.range(of: #"^[A-Za-z0-9/_+\-]+$"#, options: .regularExpression) != nil,
+              value == "UTC" || value == "GMT" || (value.contains("/") && value.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty }) else {
+            throw SessionError(message: "请输入有效的 IANA 时区，例如 Asia/Shanghai")
+        }
+        return value
+    }
+
+    private static func cleanLanguage(_ value: String) throws -> String? {
+        if value.isEmpty { return nil }
+        guard ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"].contains(value) else {
+            throw SessionError(message: "不支持此账号语言")
+        }
+        return value
+    }
+}

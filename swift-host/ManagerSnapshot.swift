@@ -14,7 +14,7 @@ struct ManagerSnapshot {
     }
 
     mutating func selectProvider(_ id: String) { payload["selectedProviderId"] = id }
-    mutating func setNotice(_ notice: String) { payload["notice"] = notice }
+    mutating func setNotice(_ notice: String?) { payload["notice"] = notice as Any? ?? NSNull() }
     mutating func setModalActive(_ active: Bool) { payload["modalActive"] = active }
 
     mutating func restoreTransientState(from previous: Self) {
@@ -42,6 +42,30 @@ struct ManagerSnapshot {
             throw CocoaError(.fileReadCorruptFile)
         }
         return Self(payload: payload)
+    }
+
+    static func editFile(_ url: URL, _ mutation: (inout ManagerAccountFile) throws -> Void) throws {
+        try withoutActuallyEscaping(mutation) { mutation in
+            let transaction = FileTransaction {
+                var file = try ManagerAccountFile.load(url)
+                try mutation(&file)
+                try file.save(url)
+            }
+            let context = Unmanaged.passUnretained(transaction).toOpaque()
+            guard diehao_with_account_write_lock(context, { context in
+                guard let context else { return }
+                let transaction = Unmanaged<FileTransaction>.fromOpaque(context).takeUnretainedValue()
+                transaction.result = Result { try transaction.update() }
+            }) else { throw SessionError(message: "账号资料写入不可用。") }
+            try transaction.result?.get()
+        }
+    }
+
+    private final class FileTransaction {
+        let update: () throws -> Void
+        var result: Result<Void, Error>?
+
+        init(update: @escaping () throws -> Void) { self.update = update }
     }
 
     static func session(_ request: [String: Any], file: URL) throws -> [String: Any] {
