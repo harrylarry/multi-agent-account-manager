@@ -85,65 +85,6 @@ private struct TransferProfileCookiesArgs: Decodable {
   let clipboardSeconds: Int?
 }
 
-private struct TaskNotificationArgs: Decodable {
-  let identifier: String
-  let kind: String
-  let approval: ApprovalNotice?
-}
-
-private struct ApprovalNotice: Decodable {
-  let uuid: String
-  let approvalId: String
-  let sessionScopeId: String
-  let expiresAtMs: Int64
-  let allow: Bool
-  let deny: Bool
-}
-
-private final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
-  static let shared = ApprovalNotificationDelegate()
-  static let queueKey = "diehao.local-approval-actions"
-  static let allow = "diehao.approval.allow-once"
-  static let deny = "diehao.approval.deny"
-  static func configure() {
-    let center = UNUserNotificationCenter.current()
-    center.delegate = shared
-    let allow = UNNotificationAction(identifier: Self.allow, title: "允许一次", options: [.foreground, .authenticationRequired])
-    let deny = UNNotificationAction(identifier: Self.deny, title: "拒绝", options: [.foreground, .authenticationRequired, .destructive])
-    center.setNotificationCategories([
-      UNNotificationCategory(identifier: "diehao.approval.both", actions: [allow, deny], intentIdentifiers: []),
-      UNNotificationCategory(identifier: "diehao.approval.allow", actions: [allow], intentIdentifiers: []),
-      UNNotificationCategory(identifier: "diehao.approval.deny", actions: [deny], intentIdentifiers: []),
-    ])
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
-                              withCompletionHandler completionHandler: @escaping () -> Void) {
-    let info = response.notification.request.content.userInfo
-    let decision = response.actionIdentifier == Self.allow ? "allow_once" : response.actionIdentifier == Self.deny ? "deny" : ""
-    guard !decision.isEmpty, let uuid = info["uuid"] as? String, let approvalId = info["approvalId"] as? String,
-          let sessionScopeId = info["sessionScopeId"] as? String, let expiry = info["expiresAtMs"] as? NSNumber else {
-      completionHandler()
-      return
-    }
-    DispatchQueue.main.async {
-      let store = UserDefaults.standard
-      var queue = store.array(forKey: Self.queueKey) as? [[String: Any]] ?? []
-      if !queue.contains(where: { $0["uuid"] as? String == uuid && $0["approvalId"] as? String == approvalId }) {
-        queue.append(["actionId":UUID().uuidString, "uuid":uuid, "approvalId":approvalId, "sessionScopeId":sessionScopeId,
-                      "expiresAtMs":expiry, "decision":decision])
-        store.set(Array(queue.suffix(16)), forKey: Self.queueKey)
-      }
-      completionHandler()
-    }
-  }
-
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                              withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler(notification.request.content.categoryIdentifier.hasPrefix("diehao.approval.") ? [.banner, .list, .sound] : [])
-  }
-}
-
 private struct ShareAccountBackupArgs: Decodable {
   let contents: String
 }
@@ -469,37 +410,13 @@ class AccountSessionPlugin: Plugin {
   @objc public func postTaskNotification(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(TaskNotificationArgs.self)
     DispatchQueue.main.async {
-      guard UIApplication.shared.applicationState != .active || args.approval != nil else {
-        invoke.resolve()
-        return
-      }
-      let content = UNMutableNotificationContent()
-      content.title = "叠号"
-      content.body = args.kind == "approval" ? "有待处理的审批。" : "检测到任务回复。"
-      content.sound = .default
-      if let approval = args.approval {
-        content.categoryIdentifier = approval.allow && approval.deny ? "diehao.approval.both"
-          : approval.allow ? "diehao.approval.allow" : "diehao.approval.deny"
-        content.userInfo = ["uuid":approval.uuid, "approvalId":approval.approvalId,
-                            "sessionScopeId":approval.sessionScopeId, "expiresAtMs":approval.expiresAtMs]
-      }
-      let request = UNNotificationRequest(identifier: args.identifier, content: content, trigger: nil)
-      UNUserNotificationCenter.current().add(request) { _ in invoke.resolve() }
+      ApprovalNotificationDelegate.post(args) { invoke.resolve() }
     }
   }
 
   @objc public func readApprovalNotificationActions(_ invoke: Invoke) {
     DispatchQueue.main.async {
-      guard UIApplication.shared.applicationState == .active else {
-        invoke.resolve(["actions": []])
-        return
-      }
-      let store = UserDefaults.standard
-      var actions = store.array(forKey: ApprovalNotificationDelegate.queueKey) as? [[String: Any]] ?? []
-      let legacy = actions.indices.filter { actions[$0]["actionId"] == nil }
-      for index in legacy { actions[index]["actionId"] = UUID().uuidString }
-      if !legacy.isEmpty { store.set(actions, forKey: ApprovalNotificationDelegate.queueKey) }
-      invoke.resolve(["actions": actions])
+      invoke.resolve(["actions": ApprovalNotificationDelegate.pendingActions()])
     }
   }
 
@@ -507,9 +424,7 @@ class AccountSessionPlugin: Plugin {
     struct Args: Decodable { let actionId: String }
     let args = try invoke.parseArgs(Args.self)
     DispatchQueue.main.async {
-      let store = UserDefaults.standard
-      let queue = store.array(forKey: ApprovalNotificationDelegate.queueKey) as? [[String: Any]] ?? []
-      store.set(queue.filter { $0["actionId"] as? String != args.actionId }, forKey: ApprovalNotificationDelegate.queueKey)
+      ApprovalNotificationDelegate.finishAction(args.actionId)
       invoke.resolve()
     }
   }
@@ -559,21 +474,12 @@ class AccountSessionPlugin: Plugin {
   @objc public func readParkedTaskState(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(GetSessionCookiesArgs.self)
     DispatchQueue.main.async {
-      guard let provider = args.provider, provider == "muse",
-            UIApplication.shared.applicationState == .active else {
+      guard args.provider == "muse" else {
         invoke.resolve(["activity": NSNull()])
         return
       }
-      RecentAccountPages.probeParked(providerId: provider, uuid: args.uuid,
-                                      javascript: TaskWatcher.taskStateScript) { raw in
-        guard let text = raw as? String, let data = text.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              payload["usable"] as? Bool == true,
-              let working = payload["working"] as? Bool else {
-          invoke.resolve(["activity": NSNull()])
-          return
-        }
-        invoke.resolve(["activity": working ? "working" : "idle"])
+      TaskWatcher.readParkedMuseActivity(uuid: args.uuid) {
+        invoke.resolve(["activity": $0 as Any? ?? NSNull()])
       }
     }
   }

@@ -6345,21 +6345,18 @@ async function bootstrap(): Promise<void> {
   snapshot = await invoke<ManagerSnapshot>("get_manager_state");
   render();
   if (isSwiftHost) {
-    void updateIosNetworkPreferences(null, null).catch(() => {});
-    if (navigator.onLine) void invoke("trigger_quota_sync", { force: false }).catch(() => {});
-    const quotaTimer = window.setInterval(() => {
-      if (!document.hidden && navigator.onLine && iosNetworkPrefs?.quotaMinutes) {
-        void invoke("trigger_quota_sync", { force: false }).catch(() => {});
-      }
-    }, 60_000);
-    window.addEventListener("pagehide", () => window.clearInterval(quotaTimer), { once: true });
-    return;
+    await listen("approval-notification-action", () => { void processApprovalNotifications(); });
   }
+  const syncOnReturn = () => {
+    if (isSwiftHost) {
+      if (navigator.onLine) void invoke("trigger_quota_sync", { force: false }).catch(() => {});
+    } else triggerAutoSync();
+  };
   // Batch-1: silent sync on app entry and whenever the app becomes
   // active again (foreground / focus). No periodic background sync.
-  triggerAutoSync();
+  syncOnReturn();
   if (snapshot.platform === "ios") {
-    void invoke("local_data_protection").catch(() => {});
+    if (!isSwiftHost) void invoke("local_data_protection").catch(() => {});
     void updateIosNetworkPreferences(null, null).catch(() => {});
     let lastQuotaTimerTick = 0;
     foregroundTaskTimer = window.setInterval(() => {
@@ -6378,7 +6375,7 @@ async function bootstrap(): Promise<void> {
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
-      triggerAutoSync();
+      syncOnReturn();
       void processApprovalNotifications();
       // 回前台立刻取一次存活探针状态：后台期间定时器不会运行，
       // 界面上的秒数是旧的，必须以真实快照为准。
@@ -6395,9 +6392,10 @@ async function bootstrap(): Promise<void> {
     taskRetryAt.clear();
     taskWatchFailures.clear();
     void refreshForegroundTask();
+    void processApprovalNotifications();
   });
-  window.addEventListener("focus", () => triggerAutoSync());
-  setTimeout(() => {
+  window.addEventListener("focus", syncOnReturn);
+  if (!isSwiftHost) setTimeout(() => {
     void runCheckForUpdates(true);
   }, 3500);
 }

@@ -3,6 +3,9 @@ mod account_backup;
 #[cfg(any(target_os = "ios", test))]
 mod lan_backup;
 mod muse_native;
+mod muse_watch;
+#[cfg(any(target_os = "ios", test))]
+mod task_monitor;
 mod account_services;
 mod muse_send;
 mod product_send;
@@ -302,12 +305,7 @@ async fn observe_account_tasks(
   #[cfg(target_os = "ios")]
   {
     let automatic = automatic.unwrap_or(false);
-    let (mode, watch_seconds) = match tier.as_deref().unwrap_or("watch") {
-      "live" => ("live", 18),
-      "watch" => ("watch", 5),
-      "idle" => ("idle", 2),
-      _ => return Err("任务监听档位无效".into()),
-    };
+    let (mode, watch_seconds) = task_monitor::tier(tier.as_deref())?;
     let provider = providers::ProviderId::parse(&provider_id).ok_or("服务标识无效")?;
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
     let proxy_lock = mgr.proxy_write_lock.lock().await;
@@ -341,11 +339,9 @@ async fn observe_account_tasks(
       let native = Box::pin(async {
         match provider {
           providers::ProviderId::Muse => {
-            let probe = Box::pin(muse_native::watch_probe(&app, "muse", &uuid, watch_seconds, proxy.as_ref())).await
-              .ok().filter(|probe| probe.status.is_some_and(|status| (200..300).contains(&status)));
-            probe.map_or((None, Vec::new()), |probe| {
-              (probe.ok.then_some(probe.summary.activity).flatten(), probe.completed_ids)
-            })
+            task_monitor::muse_result(
+              Box::pin(muse_native::watch_probe(&app, "muse", &uuid, watch_seconds, proxy.as_ref())).await
+            )
           }
           providers::ProviderId::Hark => {
             let probe = Box::pin(hark_tauri::diagnose(&app, &uuid, proxy.as_ref(), &timezone)).await;
@@ -357,10 +353,7 @@ async fn observe_account_tasks(
         if task_notifications && provider == providers::ProviderId::Muse {
           Box::pin(muse_native::approvals_probe(&app, "muse", &uuid, proxy.as_ref())).await
             .ok().filter(|result| result.ok).map(|result| {
-              let now = storage::now_ms() as i64;
-              result.items.into_iter().filter(|item| {
-                item.status == "pending" && (item.expires_at_ms == 0 || item.expires_at_ms > now)
-              }).collect::<Vec<_>>()
+              task_monitor::pending(result.items, storage::now_ms() as i64)
             })
         } else {
           None

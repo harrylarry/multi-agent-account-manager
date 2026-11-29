@@ -1367,34 +1367,7 @@ impl SessionManager {
     else { return Ok(()); };
     let account = &mut locked.store.accounts[index];
     let before = account.clone();
-    let mut notices = Vec::new();
-    for (kind, id) in completed.iter().map(|id| ("complete", id.as_str()))
-      .chain(pending.into_iter().flatten().map(|item| ("approval", item.id.as_str())))
-    {
-      let digest = ring::digest::digest(&ring::digest::SHA256, format!("{uuid}|{kind}|{id}").as_bytes());
-      let key: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-      if account.task_notice_keys.contains(&key) { continue; }
-      if account.task_notice_keys.len() >= 256 {
-        account.task_notice_keys.drain(..account.task_notice_keys.len() - 255);
-      }
-      account.task_notice_keys.push(key.clone());
-      if kind == "complete" && !is_active {
-        account.has_unread_reply = true;
-        account.last_task_reply_at_ms = Some(now_ms());
-      }
-      if account.task_notifications {
-        let action = pending.into_iter().flatten().find(|item| provider == ProviderId::Muse && kind == "approval"
-          && item.id == id && item.status == "pending" && item.expires_at_ms > now_ms() as i64
-          && !item.session_scope_id.is_empty()).and_then(|item| {
-          let allow = item.choices.iter().any(|choice| choice.decision == "allow_once" && choice.scope.is_none());
-          let deny = item.choices.iter().any(|choice| choice.decision == "deny" && choice.scope.is_none());
-          (allow || deny).then(|| serde_json::json!({"uuid":uuid, "approvalId":item.id,
-            "sessionScopeId":item.session_scope_id, "expiresAtMs":item.expires_at_ms, "allow":allow, "deny":deny}))
-        });
-        notices.push((kind, key, action));
-      }
-    }
-    if let Some(items) = pending { account.pending_approval_count = Some(items.len()); }
+    let notices = crate::task_monitor::apply(account, is_active, completed, pending, now_ms());
     if *account == before { return Ok(()); }
     if let Err(error) = save_store_atomic(&locked.store_path, &locked.store) {
       locked.store.accounts[index] = before;

@@ -54,6 +54,12 @@ mod quota;
 #[cfg(target_os = "ios")]
 mod services;
 #[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/muse_watch.rs"]
+mod muse_watch;
+#[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/task_monitor.rs"]
+mod task_monitor;
+#[cfg(target_os = "ios")]
 mod send;
 #[cfg(target_os = "ios")]
 mod query;

@@ -137,6 +137,38 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
             if *account != previous { write_store(path, &store)?; }
             manager_payload(store)
         }
+        Some("setTaskNotifications") => {
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let enabled = request["enabled"].as_bool().ok_or("任务通知设置无效。")?;
+            if account.task_notifications != enabled {
+                account.task_notifications = enabled;
+                write_store(path, &store)?;
+            }
+            manager_payload(store)
+        }
+        #[cfg(target_os = "ios")]
+        Some("applyTaskObservation") => {
+            let account = authenticated_account(&store, &request)?;
+            check_context(account, &request)?;
+            if request["automatic"] == true && !account.task_notifications {
+                return Err("自动任务检测暂缓".into());
+            }
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let previous = account.clone();
+            let native = &request["native"];
+            let completed: Vec<String> = serde_json::from_value(native["completed"].clone())
+                .map_err(|_| "任务完成状态无法核对。")?;
+            let pending: Option<Vec<muse_native_client::approvals::ApprovalItem>> = serde_json::from_value(native["pending"].clone())
+                .map_err(|_| "待审批状态无法核对。")?;
+            let notices = crate::task_monitor::apply(account, request["active"] == true, &completed, pending.as_deref(), storage::now_ms())
+                .into_iter().map(|(kind, identifier, approval)| json!({ "kind": kind, "identifier": identifier, "approval": approval }))
+                .collect::<Vec<_>>();
+            let changed = *account != previous;
+            if changed { write_store(path, &store)?; }
+            Ok(json!({ "snapshot": if changed { manager_payload(store)? } else { Value::Null }, "notices": notices }))
+        }
         Some("queryContext") => {
             let account = authenticated_account(&store, &request)?;
             Ok(json!({ "context": account_context(account) }))

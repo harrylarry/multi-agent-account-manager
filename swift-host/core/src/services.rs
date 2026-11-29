@@ -1,14 +1,14 @@
 use crate::{
     account_services::{self, ApprovalDecisionRequest, ApprovalsProbe, QuotaProbe},
     egress::AccountEgress, probe_cancel::ProbeCancel, providers::ProviderId,
-    quota::ActionCache, secrets::Secrets, session, storage,
+    quota::ActionCache, secrets::Secrets, session, storage, task_monitor,
 };
 use muse_native_client::cookie::SessionCookies;
 use serde_json::{json, Value};
 use std::{path::Path, sync::OnceLock, time::Duration};
 use uuid::Uuid;
 
-pub(crate) const KINDS: &[&str] = &["nativeQuota", "listApprovals", "decideApproval"];
+pub(crate) const KINDS: &[&str] = &["nativeQuota", "listApprovals", "decideApproval", "observeTasks"];
 
 pub(crate) fn request(
     path: &Path, input: &Value, cookies: SessionCookies, is_cancelled: impl Fn() -> bool,
@@ -16,8 +16,12 @@ pub(crate) fn request(
     let store = crate::load_store(path).map_err(|_| "无法读取原版账号资料。")?;
     let account = session::authenticated_account(&store, input)?;
     session::check_context(account, input)?;
-    if account.provider_id != ProviderId::Muse {
+    let tasks = input["kind"] == "observeTasks";
+    if !tasks && account.provider_id != ProviderId::Muse {
         return Err("此操作仅适用于 Muse。".into());
+    }
+    if tasks && input["automatic"] == true && !account.task_notifications {
+        return Err("自动任务检测暂缓".into());
     }
     let folder = path.parent().ok_or("无法定位账号资料目录。")?;
     let secrets = Secrets::new(folder);
@@ -33,6 +37,41 @@ pub(crate) fn request(
     runtime.block_on(async {
         let run = Box::pin(async {
             match input["kind"].as_str() {
+                Some("observeTasks") => {
+                    let (tier, seconds) = task_monitor::tier(input["tier"].as_str())?;
+                    let timezone = account.timezone.as_deref().or_else(|| input["timezone"].as_str()).unwrap_or_default();
+                    if timezone.is_empty() || timezone.len() > 96
+                        || !timezone.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/_+-".contains(&byte)) {
+                        return Err("系统时区格式无效".into());
+                    }
+                    let observe = async {
+                        let Ok(egress) = route() else { return (None, Vec::new()); };
+                        if cookies.is_empty() { return (None, Vec::new()); }
+                        if account.provider_id == ProviderId::Muse {
+                            let mut cookies = cookies.clone();
+                            return task_monitor::muse_result(crate::muse_watch::watch(&egress, &mut cookies, seconds).await);
+                        }
+                        let Ok(client) = egress.http_client_no_retry(Duration::from_secs(18)) else { return (None, Vec::new()); };
+                        let header = zeroize::Zeroizing::new(cookies.cookie_header());
+                        let Ok(mut cookie) = reqwest::header::HeaderValue::from_str(&header) else { return (None, Vec::new()); };
+                        cookie.set_sensitive(true);
+                        let report = crate::hark_native::run_probe(client, cookie, timezone, "https://app.hark.com", false).await;
+                        (report.task_status(), report.completed_ids)
+                    };
+                    let approvals = async {
+                        if account.provider_id != ProviderId::Muse || !account.task_notifications { return None; }
+                        let mut cookies = cookies.clone();
+                        let result = account_services::list_approvals(&route().ok()?, &mut cookies).await.ok()?;
+                        result.ok.then(|| task_monitor::pending(result.items, storage::now_ms() as i64))
+                    };
+                    let ((activity, completed), pending) = tokio::select! {
+                        biased;
+                        _ = token.cancelled() => return Err("账号出站配置已变化，已停止检测".into()),
+                        result = tokio::time::timeout(Duration::from_secs(32).saturating_sub(elapsed),
+                            Box::pin(async { tokio::join!(observe, approvals) })) => result.unwrap_or_default(),
+                    };
+                    Ok(json!({ "activity": activity, "completed": completed, "pending": pending, "tier": tier }))
+                }
                 Some("nativeQuota") => {
                     static CACHE: OnceLock<ActionCache> = OnceLock::new();
                     let quota = async {

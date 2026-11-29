@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import OSLog
+import UserNotifications
 
 @MainActor
 final class ManagerSessions {
@@ -26,6 +27,12 @@ final class ManagerSessions {
     private var catchUp: Task<Void, Never>?
     private var sending = Set<UUID>()
     private var approvalDecisions = Set<UUID>()
+    private var drainingApprovalActions = false
+    private var taskObservations: [String: (id: UUID, automatic: Bool, task: Task<[String: Any], Error>)] = [:]
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    private var fixtureNotificationQueued = false
+    private var fixtureHarkChecks = 0
+    #endif
     private var quotaBatchRunning = false
     private var lastQuotaSync: TimeInterval?
     private var quotaRequests: [String: Task<[String: Any], Error>] = [:]
@@ -77,6 +84,36 @@ final class ManagerSessions {
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
+        if usesTaskFixture {
+            switch request["kind"] as? String {
+            case "observeTasks":
+                if provider == "muse" {
+                    let snapshot = try ManagerSnapshot.load(from: accountFile).payload
+                    let accounts = snapshot["accounts"] as? [[String: Any]] ?? []
+                    guard accounts.contains(where: { $0["uuid"] as? String == uuid && $0["taskNotifications"] as? Bool == true }) else {
+                        return ["activity": "idle", "completed": [], "tier": "watch", "pending": NSNull()]
+                    }
+                    let now = Int64(Date().timeIntervalSince1970 * 1_000)
+                    return ["activity": "approval", "completed": ["fixture-complete"], "tier": "watch", "pending": [[
+                        "id": "fixture-notification", "kind": "tool", "displayName": "任务测试审批", "status": "pending",
+                        "expiresAtMs": now + 600_000, "requestedAtMs": now, "sessionScopeId": "fixture-scope",
+                        "choices": [["decision": "allow_once"], ["decision": "deny"], ["decision": "allow_always", "scope": "entity"]],
+                    ]]]
+                }
+                fixtureHarkChecks += 1
+                return ["activity": fixtureHarkChecks == 1 ? "working" as Any : NSNull(), "completed": [],
+                    "tier": "watch", "pending": NSNull()]
+            case "decideApproval":
+                guard let choice = request["decision"] as? [String: Any], choice["approvalId"] as? String == "fixture-notification",
+                      choice["sessionScopeId"] as? String == "fixture-scope", choice["permanentConfirmed"] as? Bool == false,
+                      choice["decision"] as? String == "deny" else {
+                    throw SessionError(message: "通知选择无效。")
+                }
+                throw SessionError(message: "审批结果未知，请打开会话核对")
+            default:
+                break
+            }
+        }
         if usesServiceFixture {
             switch request["kind"] as? String {
             case "nativeQuota":
@@ -342,6 +379,146 @@ final class ManagerSessions {
         await withCheckedContinuation { continuation in
             QuotaSyncRunner.run(targets: targets, fresh: fresh) { continuation.resume(returning: $0) }
         }
+    }
+
+    private var usesTaskFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        let env = ProcessInfo.processInfo.environment
+        return env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil && env["DIEHAO_TASK_FIXTURE"] == "1"
+        #else
+        return false
+        #endif
+    }
+
+    func setTaskNotifications(provider: String, uuid: String, enabled: Bool) async throws -> [String: Any] {
+        if enabled && !usesTaskFixture {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
+        let payload = try ManagerSnapshot.session(["kind": "setTaskNotifications", "providerId": provider,
+            "uuid": uuid, "enabled": enabled], file: accountFile)
+        if !enabled, let running = taskObservations[uuid.lowercased()], running.automatic {
+            running.task.cancel()
+        }
+        return payload
+    }
+
+    private var automaticTaskPollingAvailable: Bool {
+        UIApplication.shared.applicationState == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    func stopAutomaticTaskObservations() {
+        for running in taskObservations.values where running.automatic {
+            running.task.cancel()
+        }
+    }
+
+    func observeTasks(provider: String, uuid: String, timezone: String, tier: String, automatic: Bool) async throws -> [String: Any] {
+        guard !automatic || (automaticTaskPollingAvailable && !usesTaskFixture) else {
+            throw SessionError(message: "自动任务检测暂缓")
+        }
+        let key = uuid.lowercased()
+        if let running = taskObservations[key] {
+            guard !automatic else { throw SessionError(message: "该账号已有检查正在运行。") }
+            running.task.cancel()
+        }
+        let id = UUID()
+        let task = Task<[String: Any], Error> { @MainActor in
+            var request = try queryRequest(kind: "observeTasks", provider: provider, uuid: key)
+            request["timezone"] = timezone
+            request["tier"] = tier
+            request["automatic"] = automatic
+            let native = try await query(request, provider: provider, uuid: key)
+            try Task.checkCancellation()
+            guard !automatic || automaticTaskPollingAvailable else {
+                throw SessionError(message: "系统已暂停自动任务监听")
+            }
+            request["kind"] = "applyTaskObservation"
+            request["native"] = native
+            request["active"] = session?.uuid == key
+            let updated = try ManagerSnapshot.session(request, file: accountFile)
+            if let payload = updated["snapshot"] as? [String: Any] {
+                updateUnreadBadge(from: payload)
+                onUpdate(payload, session, committed, nil)
+            }
+            if let notices = updated["notices"] as? [[String: Any]] {
+                for notice in notices {
+                    guard let data = try? JSONSerialization.data(withJSONObject: notice),
+                          let args = try? JSONDecoder().decode(TaskNotificationArgs.self, from: data) else { continue }
+                    deliverTaskNotification(args)
+                }
+            }
+            var activity = native["activity"] as? String
+            var source: String? = activity == nil ? nil : "native"
+            if activity == nil && provider == "muse" {
+                activity = await parkedMuseActivity(uuid: key)
+                if activity != nil { source = "page" }
+            }
+            try Task.checkCancellation()
+            return ["activity": activity as Any? ?? "unknown", "source": source as Any? ?? NSNull(),
+                "observedAtMs": activity == nil ? NSNull() as Any : Int64(Date().timeIntervalSince1970 * 1_000),
+                "tier": native["tier"] ?? tier]
+        }
+        taskObservations[key] = (id, automatic, task)
+        defer {
+            if taskObservations[key]?.id == id { taskObservations[key] = nil }
+        }
+        return try await task.value
+    }
+
+    private func parkedMuseActivity(uuid: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            var finished = false
+            let finish: (String?) -> Void = { activity in
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: activity)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(nil) }
+            TaskWatcher.readParkedMuseActivity(uuid: uuid, completion: finish)
+        }
+    }
+
+    private func deliverTaskNotification(_ args: TaskNotificationArgs) {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if usesTaskFixture {
+            guard args.approval != nil, !fixtureNotificationQueued else { return }
+            fixtureNotificationQueued = true
+            let content = ApprovalNotificationDelegate.content(for: args)
+            ApprovalNotificationDelegate.enqueue(action: "allow_always", category: content.categoryIdentifier, info: content.userInfo)
+            for _ in 0..<2 {
+                ApprovalNotificationDelegate.enqueue(action: ApprovalNotificationDelegate.deny, category: content.categoryIdentifier, info: content.userInfo)
+            }
+            return
+        }
+        #endif
+        ApprovalNotificationDelegate.post(args) {}
+    }
+
+    func processApprovalNotificationActions() async -> [String] {
+        guard !drainingApprovalActions else { return [] }
+        drainingApprovalActions = true
+        defer { drainingApprovalActions = false }
+        var notes: [String] = []
+        for action in ApprovalNotificationDelegate.pendingActions() {
+            guard UIApplication.shared.applicationState == .active else { break }
+            guard let id = action["actionId"] as? String else { continue }
+            defer { ApprovalNotificationDelegate.finishAction(id) }
+            guard let uuid = action["uuid"] as? String, let approval = action["approvalId"] as? String,
+                  let scope = action["sessionScopeId"] as? String, let expiry = action["expiresAtMs"] as? NSNumber,
+                  let decision = action["decision"] as? String, ["allow_once", "deny"].contains(decision) else { continue }
+            guard expiry.int64Value > Int64(Date().timeIntervalSince1970 * 1_000) else {
+                notes.append("审批已停止或过期，尚未提交")
+                continue
+            }
+            do {
+                try await decideApproval(uuid: uuid, decision: ["approvalId": approval, "sessionScopeId": scope,
+                    "expiresAtMs": expiry, "decision": decision, "scope": NSNull(), "permanentConfirmed": false])
+                notes.append(decision == "allow_once" ? "通知审批已允许一次" : "通知审批已拒绝")
+            } catch {
+                notes.append(error.localizedDescription)
+            }
+        }
+        return notes
     }
 
     func sendConversation(provider: String, uuid: String, text: String, verify: Bool) async throws -> [String: Any] {

@@ -90,13 +90,20 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                                                name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(synchronizeForegroundQuota),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
+        ApprovalNotificationDelegate.configure()
+        ApprovalNotificationDelegate.onAction = { [weak self] in
+            self?.publish("approval-notification-action", payload: [:])
+        }
         TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
 
     @objc private func synchronizeForegroundQuota() { sessions.triggerQuotaSync(force: false) }
 
-    @objc private func cancelForegroundHistory() { sessions.cancelCatchUp() }
+    @objc private func cancelForegroundHistory() {
+        sessions.cancelCatchUp()
+        sessions.stopAutomaticTaskObservations()
+    }
 
     private func pin(_ child: UIView) {
         child.translatesAutoresizingMaskIntoConstraints = false
@@ -254,6 +261,50 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                         try await sessions.decideApproval(uuid: uuid, decision: request)
                         reply(NSNull(), nil)
                     }
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            return
+        case "stop_foreground_task_watch":
+            sessions.stopAutomaticTaskObservations()
+            reply(NSNull(), nil)
+            return
+        case "process_approval_notification_actions":
+            Task { @MainActor in
+                let messages = await sessions.processApprovalNotificationActions()
+                if !messages.isEmpty { self.snapshot?.setNotice(messages.joined(separator: " · ")) }
+                reply(messages, nil)
+            }
+            return
+        case "observe_account_tasks":
+            guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider),
+                  let uuid = args["uuid"] as? String, let timezone = args["timezone"] as? String else {
+                reply(nil, "账号或时区无效。")
+                return
+            }
+            let tier = args["tier"] as? String ?? "watch"
+            let automatic = args["automatic"] as? Bool ?? false
+            Task { @MainActor in
+                do { reply(try await sessions.observeTasks(provider: provider, uuid: uuid, timezone: timezone, tier: tier, automatic: automatic), nil) }
+                catch { reply(nil, error.localizedDescription) }
+            }
+            return
+        case "set_account_task_notifications":
+            guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider),
+                  let uuid = args["uuid"] as? String, let enabled = args["enabled"] as? Bool else {
+                reply(nil, "任务通知设置无效。")
+                return
+            }
+            Task { @MainActor in
+                do {
+                    let payload = try await sessions.setTaskNotifications(provider: provider, uuid: uuid, enabled: enabled)
+                    if let previous = self.snapshot {
+                        var current = ManagerSnapshot(payload: payload)
+                        current.restoreTransientState(from: previous)
+                        self.snapshot = current
+                    }
+                    reply(self.snapshot?.payload, nil)
                 } catch {
                     reply(nil, error.localizedDescription)
                 }

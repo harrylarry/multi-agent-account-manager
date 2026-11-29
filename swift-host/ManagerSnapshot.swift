@@ -14,6 +14,7 @@ struct ManagerSnapshot {
     }
 
     mutating func selectProvider(_ id: String) { payload["selectedProviderId"] = id }
+    mutating func setNotice(_ notice: String) { payload["notice"] = notice }
     mutating func setModalActive(_ active: Bool) { payload["modalActive"] = active }
 
     mutating func restoreTransientState(from previous: Self) {

@@ -262,6 +262,47 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testTaskMonitoringAndNotificationApprovalUseOriginalManager() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_TASK_FIXTURE"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
+        open("Muse A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        let web = app.webViews.firstMatch
+        web.buttons["Muse A详情"].tap()
+        web.buttons["任务与通知"].tap()
+        let toggle = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "启用任务监测和通知")).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["当前没有生成任务"].waitForExistence(timeout: 12), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(web.staticTexts["等待审批"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["1 项"].exists)
+        app.buttons["manager-back"].tap()
+        app.buttons["manager-back"].tap()
+        let note = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "审批结果未知")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 14), app.debugDescription)
+        XCTAssertFalse(note.label.contains("通知选择无效"))
+        XCTAssertEqual(note.label.components(separatedBy: "审批结果未知").count, 2)
+
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        web.buttons["Hark A详情"].tap()
+        web.buttons["任务与通知"].tap()
+        XCTAssertTrue(web.staticTexts["正在生成回复"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["原生接口"].exists)
+        web.buttons["检查任务"].tap()
+        XCTAssertTrue(web.staticTexts["暂时无法确认任务状态"].waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    @MainActor
     private func compose(_ text: String, account: String, in app: XCUIApplication) -> XCUIElement {
         let compose = app.buttons["新建对话"].firstMatch
         XCTAssertTrue(compose.waitForExistence(timeout: 12), app.debugDescription)
