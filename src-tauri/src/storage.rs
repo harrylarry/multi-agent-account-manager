@@ -260,6 +260,41 @@ pub struct AccountRecord {
 
 impl AccountRecord {
   #[cfg(target_os = "ios")]
+  pub(crate) fn apply_page_quota(&mut self, result: &Value) -> &'static str {
+    if result["loggedOut"] == true {
+      self.auth_state = AuthState::LoggedOut;
+      self.quota_detail = None;
+      self.quota_text = None;
+      self.quota_observation = None;
+      self.quota_percent = None;
+      return "signed_out";
+    }
+    if result["authenticated"] != true { return "not_updated"; }
+    let detail = result["quotaDetailJson"].as_str().and_then(|raw| serde_json::from_str::<QuotaDetail>(raw).ok())
+      .filter(|detail| !detail.plan_label.is_empty());
+    let text = result["quotaText"].as_str().map(str::trim)
+      .filter(|text| !text.is_empty() && text.len() <= 60 && !matches!(*text, "额度充足" | "正在同步额度…"));
+    let has_quota = detail.is_some() || text.is_some();
+    let old = (self.quota_text.clone(), self.quota_percent, self.quota_detail.clone());
+    self.apply_detected_metadata(
+      result["identity"].as_str().filter(|v| !v.is_empty()).map(str::to_owned),
+      result["avatarUrl"].as_str().map(str::to_owned), text.map(str::to_owned),
+      result["quotaPercent"].as_u64().filter(|v| *v <= 100).map(|v| v as u8), detail,
+    );
+    if has_quota && result["observation"] == "loaded" && !self.has_native_quota() {
+      self.quota_observation = Some(QuotaObservation {
+        source: "page".into(), window: None, resets_at_ms: None,
+        percent_used: self.quota_detail.as_ref().and_then(|detail| detail.plan_used_percent),
+        checked_at_ms: now_ms(), stale: false,
+      });
+    }
+    if !has_quota { "not_updated" }
+    else if self.has_native_quota() { "native_retained" }
+    else if old != (self.quota_text.clone(), self.quota_percent, self.quota_detail.clone()) { "updated" }
+    else { "unchanged" }
+  }
+
+  #[cfg(target_os = "ios")]
   pub(crate) fn apply_manual_unread(&mut self, count: u64) {
     self.has_unread_reply = count > 0;
     if self.provider_id == ProviderId::Muse {
@@ -385,6 +420,21 @@ pub struct AccountsStoreFile {
   pub approval_attempts: BTreeMap<String, bool>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub restored_proxy_pool: Vec<ProxyPoolProfile>,
+}
+
+impl AccountsStoreFile {
+  #[cfg(not(target_os = "android"))]
+  pub(crate) fn apply_approval_attempt(&mut self, key: &str, confirm: bool) -> Result<(), String> {
+    let existing = self.approval_attempts.get(key).copied();
+    if (!confirm && existing.is_some()) || (confirm && existing != Some(false)) {
+      return Err("本地已有该审批的提交记录，请打开会话核对".into());
+    }
+    if !confirm && self.approval_attempts.len() >= 8192 {
+      return Err("审批台账已达容量，请在服务页面处理".into());
+    }
+    self.approval_attempts.insert(key.to_string(), confirm);
+    Ok(())
+  }
 }
 
 impl Default for AccountsStoreFile {
@@ -631,7 +681,9 @@ pub(crate) fn parse_account_store(root: Value, restore_unread: bool) -> Result<(
         task_notifications: item_obj.get("taskNotifications").and_then(Value::as_bool).unwrap_or(false),
         task_notice_keys: item_obj.get("taskNoticeKeys")
           .and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
-        pending_approval_count: None,
+        pending_approval_count: if restore_unread && auth_state == AuthState::Authenticated {
+          item_obj.get("pendingApprovalCount").and_then(Value::as_u64).and_then(|count| usize::try_from(count).ok())
+        } else { None },
         proxy,
       });
     }

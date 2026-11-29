@@ -19,6 +19,7 @@ targets:
       - ../src-tauri/plugins/account-session/ios/Sources/AccountProxy.swift
       - ../src-tauri/plugins/account-session/ios/Sources/RecentAccountPages.swift
       - ../src-tauri/plugins/account-session/ios/Sources/TaskWatcher.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/QuotaSyncRunner.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountTimeZone.swift
       - ../src-tauri/plugins/account-session/ios/Sources/MuseAvatarVideo.swift
       - ../src-tauri/plugins/account-session/ios/Sources/Scripts.swift

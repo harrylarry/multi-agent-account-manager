@@ -2,7 +2,9 @@ use crate::{load_store, manager_payload, providers, storage};
 use muse_native_client::proxy::ProxyConfig;
 use providers::{classify_top_level_url, get_provider, NavigationDecision, ProviderId};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Mutex};
+
+static STORE_WRITE: Mutex<()> = Mutex::new(());
 use storage::{AccountKey, AccountRecord, AccountsStoreFile, AuthState};
 use url::Url;
 use uuid::Uuid;
@@ -65,6 +67,7 @@ pub(crate) fn check_context(account: &AccountRecord, request: &Value) -> Result<
 }
 
 pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
+    let _write = STORE_WRITE.lock().map_err(|_| "账号资料写入不可用。")?;
     let mut store = load_store(path).map_err(|_| "无法读取原版账号资料。")?;
     if !storage::detect_conflicts(&store.accounts).is_empty() {
         return Err("请先处理账号 UUID 归属冲突。".into());
@@ -98,6 +101,42 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
             Ok(json!({ "spec": spec, "snapshot": manager_payload(store)? }))
         }
         Some("open") => session_spec(&store.accounts[checked_account(&store, &request)?]),
+        #[cfg(target_os = "ios")]
+        Some("pageQuotaTarget") => {
+            let account = &store.accounts[checked_account(&store, &request)?];
+            let mut spec = session_spec(account)?;
+            spec["context"] = json!(account_context(account));
+            Ok(spec)
+        }
+        #[cfg(target_os = "ios")]
+        Some("applyPageQuota") => {
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            check_context(account, &request)?;
+            let previous = account.clone();
+            let status = account.apply_page_quota(&request["result"]);
+            if *account != previous { write_store(path, &store)?; }
+            Ok(json!({ "quota": status, "snapshot": manager_payload(store)? }))
+        }
+        #[cfg(target_os = "ios")]
+        Some("applyNativeQuota" | "applyApprovalCount") => {
+            let account = authenticated_account(&store, &request)?;
+            check_context(account, &request)?;
+            if account.provider_id != ProviderId::Muse { return Err("此操作仅适用于 Muse。".into()); }
+            let index = checked_account(&store, &request)?;
+            let account = &mut store.accounts[index];
+            let previous = account.clone();
+            if request["kind"] == "applyNativeQuota" {
+                let quota = serde_json::from_value::<Option<crate::quota::QuotaSnapshot>>(request["quota"].clone())
+                    .map_err(|_| "额度响应无法核对。")?;
+                crate::account_services::apply_native_quota(account, quota.as_ref());
+            } else {
+                account.pending_approval_count = Some(request["count"].as_u64()
+                    .and_then(|count| usize::try_from(count).ok()).ok_or("审批数量无法核对。")?);
+            }
+            if *account != previous { write_store(path, &store)?; }
+            manager_payload(store)
+        }
         Some("queryContext") => {
             let account = authenticated_account(&store, &request)?;
             Ok(json!({ "context": account_context(account) }))
@@ -204,4 +243,16 @@ fn write_store(path: &Path, store: &AccountsStoreFile) -> Result<(), String> {
     let directory = path.parent().ok_or("无法定位账号资料目录。")?;
     fs::create_dir_all(directory).map_err(|_| "无法打开账号资料目录。")?;
     storage::save_store_atomic(path, store).map_err(|_| "无法保存账号资料。".into())
+}
+
+
+#[cfg(target_os = "ios")]
+pub(crate) fn record_approval(path: &Path, request: &Value, key: &str, confirm: bool) -> Result<(), String> {
+    let _write = STORE_WRITE.lock().map_err(|_| "账号资料写入不可用。")?;
+    let mut store = load_store(path).map_err(|_| "无法读取审批台账。")?;
+    if !confirm {
+        check_context(authenticated_account(&store, request)?, request)?;
+    }
+    store.apply_approval_attempt(key, confirm)?;
+    write_store(path, &store)
 }

@@ -141,6 +141,7 @@ pub unsafe extern "C" fn diehao_manager_query(
         let path = Path::new(path);
         match input["kind"].as_str() {
             Some("sendConversation" | "verifyConversation") => crate::send::conversation(path, &input, cookies, cancelled),
+            Some(kind) if crate::services::KINDS.contains(&kind) => crate::services::request(path, &input, cookies, cancelled),
             _ => request(path, &input, &cookies, cancelled),
         }
     })())

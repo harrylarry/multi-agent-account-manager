@@ -208,6 +208,7 @@ name = "diehao-manager-core"
 version = "0.1.0"
 dependencies = [
  "muse-native",
+ "regex",
  "reqwest",
  "ring",
  "security-framework",

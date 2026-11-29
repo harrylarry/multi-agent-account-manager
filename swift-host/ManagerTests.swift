@@ -205,6 +205,63 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testQuotaSourcesAndApprovalFailureUseOriginalManager() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_SERVICES_FIXTURE"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)
+        open("Muse A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        let web = app.webViews.firstMatch
+        web.buttons["Muse A详情"].tap()
+        web.buttons["账号额度"].tap()
+        let refresh = web.buttons["刷新额度"]
+        refresh.tap()
+        XCTAssertTrue(web.staticTexts["额度已更新。"].waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["原生接口"].exists)
+        XCTAssertTrue(web.staticTexts["27%"].exists)
+        refresh.tap()
+        XCTAssertTrue(web.staticTexts["额度未更新，请保留上次记录。"].waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["上次记录，待刷新"].exists)
+        XCTAssertTrue(web.staticTexts["27%"].exists)
+        web.buttons["关闭"].tap()
+        web.buttons["审批"].tap()
+        let approval = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "测试审批")).firstMatch
+        XCTAssertTrue(approval.waitForExistence(timeout: 12), app.debugDescription)
+        approval.tap()
+        web.buttons["拒绝"].tap()
+        let confirmation = web.buttons["拒绝"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
+        confirmation.tap()
+        let unknown = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "审批结果未知")).firstMatch
+        XCTAssertTrue(unknown.waitForExistence(timeout: 12), app.debugDescription)
+        web.buttons["刷新待审批"].tap()
+        XCTAssertTrue(web.staticTexts["审批响应格式无法识别，请打开账号核对。"].waitForExistence(timeout: 12), app.debugDescription)
+        web.buttons["关闭"].tap()
+        app.buttons["返回"].tap()
+
+        select("Hark", whileShowing: "Muse", in: app)
+        open("Hark A", in: app)
+        app.buttons["session.fixture.login"].tap()
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
+        let row = web.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Hark A")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription)
+        let top = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 200)))
+        let updated = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "额度 1/1")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 12), app.debugDescription)
+        web.buttons["Hark A详情"].tap()
+        web.buttons["账号额度"].tap()
+        XCTAssertTrue(web.staticTexts["网页"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(web.staticTexts["已同步"].exists)
+    }
+
+    @MainActor
     private func compose(_ text: String, account: String, in app: XCUIApplication) -> XCUIElement {
         let compose = app.buttons["新建对话"].firstMatch
         XCTAssertTrue(compose.waitForExistence(timeout: 12), app.debugDescription)

@@ -6344,7 +6344,17 @@ async function bootstrap(): Promise<void> {
 
   snapshot = await invoke<ManagerSnapshot>("get_manager_state");
   render();
-  if (isSwiftHost) return;
+  if (isSwiftHost) {
+    void updateIosNetworkPreferences(null, null).catch(() => {});
+    if (navigator.onLine) void invoke("trigger_quota_sync", { force: false }).catch(() => {});
+    const quotaTimer = window.setInterval(() => {
+      if (!document.hidden && navigator.onLine && iosNetworkPrefs?.quotaMinutes) {
+        void invoke("trigger_quota_sync", { force: false }).catch(() => {});
+      }
+    }, 60_000);
+    window.addEventListener("pagehide", () => window.clearInterval(quotaTimer), { once: true });
+    return;
+  }
   // Batch-1: silent sync on app entry and whenever the app becomes
   // active again (foreground / focus). No periodic background sync.
   triggerAutoSync();

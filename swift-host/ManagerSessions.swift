@@ -25,6 +25,14 @@ final class ManagerSessions {
     private var committed = false
     private var catchUp: Task<Void, Never>?
     private var sending = Set<UUID>()
+    private var approvalDecisions = Set<UUID>()
+    private var quotaBatchRunning = false
+    private var lastQuotaSync: TimeInterval?
+    private var quotaRequests: [String: Task<[String: Any], Error>] = [:]
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    private var fixtureQuotaReads = 0
+    private var fixtureApprovalReads = 0
+    #endif
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     private var fixtureSendCounts: [String: Int] = [:]
     private var fixtureChecks = 0
@@ -69,6 +77,34 @@ final class ManagerSessions {
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
+        if usesServiceFixture {
+            switch request["kind"] as? String {
+            case "nativeQuota":
+                fixtureQuotaReads += 1
+                if fixtureQuotaReads > 1 {
+                    return ["ok": false, "quota": NSNull(), "diag": [], "error": "额度查询超时。"]
+                }
+                return ["ok": true, "diag": [], "error": NSNull(), "quota": [
+                    "tier": "Muse Fixture", "percentUsed": 27, "usageObserved": true, "window": "week",
+                    "state": "ok", "resetsAtMs": 0, "source": "native", "actionId": NSNull(),
+                ]]
+            case "listApprovals":
+                fixtureApprovalReads += 1
+                if fixtureApprovalReads == 3 {
+                    return ["result": ["ok": false, "phase": "schema", "count": 0, "items": []], "count": NSNull()]
+                }
+                let deadline = Int64(Date().addingTimeInterval(600).timeIntervalSince1970 * 1000)
+                return ["result": ["ok": true, "phase": "ready", "status": 200, "count": 1, "items": [[
+                    "id": "approval-fixture", "kind": "tool", "displayName": "测试审批",
+                    "status": "pending", "expiresAtMs": deadline, "sessionScopeId": "fixture-session",
+                    "requestedAtMs": deadline - 600_000, "choices": [["decision": "deny"]],
+                ]]], "count": 1]
+            case "decideApproval":
+                throw SessionError(message: "审批结果未知，请打开会话核对")
+            default:
+                break
+            }
+        }
         if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil, env["DIEHAO_SEND_FIXTURE"] == "1" {
             let museThread = "9473b732-2493-40c2-b2de-6e45a1813116"
             switch request["kind"] as? String {
@@ -156,6 +192,156 @@ final class ManagerSessions {
         request["kind"] = kind
         request["context"] = context
         return request
+    }
+
+    private var usesServiceFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        let env = ProcessInfo.processInfo.environment
+        return env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil && env["DIEHAO_SERVICES_FIXTURE"] == "1"
+        #else
+        return false
+        #endif
+    }
+
+    func nativeQuota(uuid: String) async throws -> [String: Any] {
+        let id = uuid.lowercased()
+        if let existing = quotaRequests[id] { return try await existing.value }
+        let task = Task { @MainActor in
+            var request = try queryRequest(kind: "nativeQuota", provider: "muse", uuid: id)
+            let response = try await query(request, provider: "muse", uuid: id)
+            request["kind"] = "applyNativeQuota"
+            request["quota"] = response["quota"] ?? NSNull()
+            let payload = try ManagerSnapshot.session(request, file: accountFile)
+            onUpdate(payload, session, committed, nil)
+            return response
+        }
+        quotaRequests[id] = task
+        defer { quotaRequests[id] = nil }
+        return try await task.value
+    }
+
+    func approvals(uuid: String) async throws -> [String: Any] {
+        var request = try queryRequest(kind: "listApprovals", provider: "muse", uuid: uuid)
+        let response = try await query(request, provider: "muse", uuid: uuid)
+        guard let result = response["result"] as? [String: Any] else {
+            throw SessionError(message: "无法读取审批结果。")
+        }
+        if let count = response["count"] as? NSNumber {
+            request["kind"] = "applyApprovalCount"
+            request["count"] = count
+            let payload = try ManagerSnapshot.session(request, file: accountFile)
+            onUpdate(payload, session, committed, nil)
+        }
+        return result
+    }
+
+    func decideApproval(uuid: String, decision: [String: Any]) async throws {
+        guard let id = UUID(uuidString: uuid) else { throw SessionError(message: "账号标识无效。") }
+        guard approvalDecisions.insert(id).inserted else { throw SessionError(message: "审批正在提交，请稍后核对。") }
+        defer { approvalDecisions.remove(id) }
+        var request = try queryRequest(kind: "decideApproval", provider: "muse", uuid: uuid)
+        request["decision"] = decision
+        _ = try await query(request, provider: "muse", uuid: uuid)
+    }
+
+    func triggerQuotaSync(force: Bool) {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if !force, ProcessInfo.processInfo.environment["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil { return }
+        #endif
+        let preferences = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)
+        let minutes = preferences["quotaMinutes"] as? Int ?? 0
+        let interval: TimeInterval = [5, 15, 30].contains(minutes) ? Double(minutes * 60) : 30
+        let now = ProcessInfo.processInfo.systemUptime
+        guard force || (UIApplication.shared.applicationState == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled
+              && lastQuotaSync.map { now - $0 >= interval } != false) else { return }
+        guard !quotaBatchRunning else { return }
+        lastQuotaSync = now
+        Task { @MainActor in
+            _ = try? await refreshPageQuotas(provider: nil, fresh: false)
+        }
+    }
+
+    func refreshPageQuotas(provider: String?, fresh: Bool) async throws -> [[String: Any]] {
+        guard !quotaBatchRunning else { throw SessionError(message: "后台额度同步正在运行，请稍后重试") }
+        quotaBatchRunning = true
+        defer { quotaBatchRunning = false }
+        let snapshot = try ManagerSnapshot.load(from: accountFile).payload
+        let accounts = snapshot["accounts"] as? [[String: Any]] ?? []
+        let sequence = nextSequence
+        var targets: [QuotaSyncRunner.Target] = []
+        var contexts: [String: String] = [:]
+        var diagnostics: [[String: Any]] = []
+        var positions: [String: Int] = [:]
+        for row in accounts {
+            guard let id = row["uuid"] as? String, let service = row["providerId"] as? String,
+                  provider == nil || provider == service, session?.uuid != id else { continue }
+            positions[id] = diagnostics.count
+            let proxyEnabled = (row["proxy"] as? [String: Any])?["enabled"] as? Bool == true
+            var diagnostic: [String: Any] = ["account": String(id.suffix(8)), "provider": service,
+                "proxy": "push_failed", "network": "not_attempted", "quota": "not_updated"]
+            defer { diagnostics.append(diagnostic) }
+            guard let input = try? ManagerSnapshot.session(["kind": "pageQuotaTarget", "providerId": service, "uuid": id], file: accountFile),
+                  let account = try? JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: input)),
+                  let context = input["context"] as? String else { continue }
+            let expected = account.proxy ?? AccountProxyStore.directMarker
+            if coordinator.accountProxyConfig(uuid: id) != expected {
+                guard coordinator.setAccountProxy(uuid: id, config: account.proxy).applied else { continue }
+            }
+            diagnostic["proxy"] = proxyEnabled ? "applied" : "disabled"
+            diagnostic["network"] = "runner_failed"
+            contexts[id] = context
+            targets.append(QuotaSyncRunner.Target(providerId: service, uuid: id, entryUrl: account.entryUrl, timezone: account.timezone))
+        }
+
+        let results: [QuotaSyncRunner.SyncResult]
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if usesServiceFixture {
+            results = targets.filter { $0.providerId == "hark" }.map {
+                QuotaSyncRunner.SyncResult(providerId: $0.providerId, uuid: $0.uuid, identity: "", avatarUrl: nil,
+                    quotaText: "已用 31%", quotaPercent: 69,
+                    quotaDetailJson: #"{"planLabel":"Hark Fixture","planValue":"已用 31%","planUsedPercent":31}"#,
+                    loggedOut: false, authenticated: true, observation: "loaded")
+            }
+        } else {
+            results = await runQuotaPages(targets, fresh: fresh)
+        }
+        #else
+        results = await runQuotaPages(targets, fresh: fresh)
+        #endif
+        var updated: [String: Any]?
+        for result in results {
+            let id = result.uuid
+            guard let index = positions[id], let context = contexts[id] else { continue }
+            if result.observation == "proxy_blocked" {
+                diagnostics[index]["proxy"] = "blocked"
+                diagnostics[index]["network"] = "not_attempted"
+            } else {
+                diagnostics[index]["network"] = result.observation
+            }
+            guard session?.uuid != id, nextSequence == sequence else {
+                diagnostics[index]["quota"] = "account_changed"
+                continue
+            }
+            do {
+                let applied = try ManagerSnapshot.session(["kind": "applyPageQuota", "providerId": result.providerId,
+                    "uuid": id, "context": context, "result": result.json], file: accountFile)
+                diagnostics[index]["quota"] = applied["quota"]
+                updated = applied["snapshot"] as? [String: Any]
+            } catch {
+                diagnostics[index]["quota"] = "save_failed"
+            }
+        }
+        if let updated {
+            updateUnreadBadge(from: updated)
+            onUpdate(updated, session, committed, nil)
+        }
+        return diagnostics
+    }
+
+    private func runQuotaPages(_ targets: [QuotaSyncRunner.Target], fresh: Bool) async -> [QuotaSyncRunner.SyncResult] {
+        await withCheckedContinuation { continuation in
+            QuotaSyncRunner.run(targets: targets, fresh: fresh) { continuation.resume(returning: $0) }
+        }
     }
 
     func sendConversation(provider: String, uuid: String, text: String, verify: Bool) async throws -> [String: Any] {

@@ -3,6 +3,7 @@ mod account_backup;
 #[cfg(any(target_os = "ios", test))]
 mod lan_backup;
 mod muse_native;
+mod account_services;
 mod muse_send;
 mod product_send;
 mod muse_sessions;
@@ -509,25 +510,17 @@ async fn muse_native_approvals_probe(
   };
   let result = result?;
   #[cfg(target_os = "ios")]
-  if result.ok && !token.is_cancelled() {
-    let now = storage::now_ms() as i64;
-    let count = result.items.iter().filter(|item| item.status == "pending"
-      && (item.expires_at_ms == 0 || item.expires_at_ms > now)).count();
+  if let Some(count) = result.pending_count(storage::now_ms() as i64).filter(|_| !token.is_cancelled()) {
     mgr.update_muse_approval_count(&app, &uuid, count).await?;
   }
   Ok(result)
 }
 
+#[cfg(not(target_os = "android"))]
+use account_services::ApprovalDecisionRequest;
+#[cfg(target_os = "android")]
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalDecisionRequest {
-  approval_id: String,
-  session_scope_id: String,
-  expires_at_ms: i64,
-  decision: String,
-  scope: Option<String>,
-  permanent_confirmed: bool,
-}
+struct ApprovalDecisionRequest {}
 
 #[tauri::command]
 #[cfg_attr(target_os = "android", allow(unused_variables))]
@@ -540,18 +533,8 @@ async fn decide_muse_approval(
 ) -> Result<(), String> {
   #[cfg(not(target_os = "android"))]
   {
-    use muse_native_client::{approvals, transport::{HttpRequest, Service}};
     let uuid = storage::normalize_uuid(&uuid).ok_or("账号标识无效")?;
-    if request.approval_id.is_empty() || request.approval_id.len() > 128
-      || !request.approval_id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-      || request.session_scope_id.is_empty() || request.session_scope_id.len() > 128
-      || !matches!(request.decision.as_str(), "allow_once" | "deny" | "allow_always")
-      || (request.decision == "allow_always" && (!request.permanent_confirmed
-        || !matches!(request.scope.as_deref(), Some("destination_domain" | "entity"))))
-      || (request.decision != "allow_always" && request.scope.is_some())
-    {
-      return Err("审批选择或标识无效".into());
-    }
+    request.validate()?;
     let proxy_lock = mgr.proxy_write_lock.lock().await;
     let (mut token, _guard) = cancel.register(&uuid, "approval_decision");
     let snapshot = mgr.get_snapshot().await;
@@ -564,66 +547,16 @@ async fn decide_muse_approval(
       || snapshot.pending_cleanup.iter().any(|key| key.uuid == uuid) {
       return Err("请先处理账号归属或清理状态".into());
     }
-    let check = async {
-      let cookies = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
-      if cookies.is_empty() { return Err("该账号没有登录态".into()); }
-      let cookies = muse_native_client::cookie::SessionCookies::from_header(&cookies);
-      let mut gateway = resolve_account_egress(&app, account.proxy.as_ref())?
-        .connect(&cookies).await.map_err(|_| "无法连接审批服务")?;
-      let path = format!("/approvals/{}", request.approval_id);
-      let (status, body) = gateway.request(HttpRequest {
-        service: Service::Sentinel, verb: "GET".into(), path: path.clone(),
-        headers: vec![("x-app-id".into(), "hatch-web".into())], body: Vec::new(),
-      }).await.map_err(|_| "无法复查审批")?;
-      let detail: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "审批复查响应无法识别")?;
-      if !(200..300).contains(&status) || !approvals::validate_pending_decision(
-        &detail, &request.approval_id, &request.session_scope_id, request.expires_at_ms,
-        storage::now_ms() as i64, &request.decision, request.scope.as_deref(),
-      ) {
-        return Err("审批状态、会话、期限或授权范围已变化，请刷新核对".into());
-      }
-      Ok::<_, String>((gateway, path))
+    let credentials = async {
+      let header = zeroize::Zeroizing::new(muse_native::cookie_header_for(&app, &uuid).await?);
+      let egress = resolve_account_egress(&app, account.proxy.as_ref())?;
+      Ok((egress, muse_native_client::cookie::SessionCookies::from_header(&header)))
     };
-    let (mut gateway, path) = tokio::select! {
-      biased;
-      _ = token.cancelled() => return Err("审批已停止，尚未提交".into()),
-      result = tokio::time::timeout(std::time::Duration::from_secs(40), check) =>
-        result.map_err(|_| "审批复查超时，尚未提交".to_string())??,
-    };
-
-    let key = ring::digest::digest(&ring::digest::SHA256, format!("{}|{}", uuid, request.approval_id).as_bytes());
-    let key: String = key.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-    if storage::now_ms() as i64 >= request.expires_at_ms || token.is_cancelled() {
-      return Err("审批已停止或过期，尚未提交".into());
-    }
-    mgr.record_approval_attempt(&key, false).await?;
-    let mut body = serde_json::json!({
-      "approval_id": request.approval_id, "decision": request.decision,
-      "notification_channel":"ui", "reason": null, "expires_at_ms": null, "expected_message_revision": null,
-    });
-    if let Some(scope) = request.scope {
-      body["always_scope"] = scope.clone().into();
-      body["allow_always_scope"] = scope.into();
-    }
-    let sent = tokio::select! {
-      biased;
-      _ = token.cancelled() => return Err("审批结果未知，请打开会话核对".into()),
-      result = tokio::time::timeout(std::time::Duration::from_secs(20), gateway.request(HttpRequest {
-        service: Service::Sentinel, verb: "POST".into(), path: format!("{path}/decide"),
-        headers: vec![("Content-Type".into(), "application/json".into()), ("x-app-id".into(), "hatch-web".into())],
-        body: serde_json::to_vec(&body).map_err(|_| "无法编码审批选择")?,
-      })) => result,
-    };
-    let Ok(Ok((status, response))) = sent else {
-      return Err("审批结果未知，请打开会话核对".into());
-    };
-    let acknowledged = serde_json::from_slice(&response).ok().is_some_and(|response| approvals::confirms_decision(
-      &response, &request.approval_id, &request.decision,
-    ));
-    if !(200..300).contains(&status) || !acknowledged {
-      return Err("审批结果未知，请打开会话核对".into());
-    }
-    mgr.record_approval_attempt(&key, true).await
+    account_services::decide(&uuid, request, &mut token, credentials, std::time::Duration::from_secs(40),
+      |key, confirm| {
+        let manager = &*mgr;
+        async move { manager.record_approval_attempt(&key, confirm).await }
+      }).await
   }
   #[cfg(target_os = "android")]
   {
@@ -1094,15 +1027,7 @@ async fn inspect_account_cookies(
   }
 }
 
-/// B3：只读拉一次额度（Server Action 冷发现 + 重试），失败时带每步诊断。
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuotaProbe {
-  pub ok: bool,
-  pub quota: Option<quota::QuotaSnapshot>,
-  pub diag: Vec<String>,
-  pub error: Option<String>,
-}
+pub use account_services::QuotaProbe;
 
 #[tauri::command]
 async fn muse_native_quota_probe(
@@ -1167,43 +1092,13 @@ async fn muse_native_quota_probe(
       })
     }
   };
-  let cached = cache.get();
-  let (result, mut diag) = tokio::select! {
+  let output = tokio::select! {
     biased;
     _ = token.cancelled() => return Err("账号出站配置已变化，已停止额度请求".into()),
-    response = quota::fetch_quota_v2(&client, &cookie, cached.as_deref()) => response,
+    output = account_services::fetch_native_quota(&cache, &egress, &client, &cookie) => output,
   };
-  if egress.is_proxy() {
-    diag.insert(0, format!("出站：经代理 {}", egress.display));
-  }
-  if let Some(c) = cached.as_deref() {
-    diag.insert(0, format!("使用缓存 action {}", &c[..8.min(c.len())]));
-  }
-  match result {
-    Ok(q) => {
-      cache.set(q.action_id.clone());
-      mgr.record_native_quota(&app, &uuid, Some(&q)).await?;
-      Ok(QuotaProbe {
-        ok: true,
-        quota: Some(q),
-        diag,
-        error: None,
-      })
-    }
-    Err(e) => {
-      mgr.record_native_quota(&app, &uuid, None).await?;
-      // 会话失效时清缓存，避免继续用过期 id 打上游。
-      if matches!(e, quota::QuotaError::SessionExpired) {
-        cache.set(None);
-      }
-      Ok(QuotaProbe {
-        ok: false,
-        quota: None,
-        diag,
-        error: Some(e.to_string()),
-      })
-    }
-  }
+  mgr.record_native_quota(&app, &uuid, output.quota.as_ref()).await?;
+  Ok(output)
 }
 
 /// #8：VM 租约探针（只读控制面）。

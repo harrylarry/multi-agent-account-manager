@@ -1281,21 +1281,10 @@ impl SessionManager {
 
   pub async fn record_approval_attempt(&self, key: &str, confirm: bool) -> Result<(), String> {
     let mut locked = self.inner.lock().await;
-    let existing = locked.store.approval_attempts.get(key).copied();
-    if (!confirm && existing.is_some()) || (confirm && existing != Some(false)) {
-      return Err("本地已有该审批的提交记录，请打开会话核对".into());
-    }
-    if !confirm && locked.store.approval_attempts.len() >= 8192 {
-      return Err("审批台账已达容量，请在服务页面处理".into());
-    }
-    locked.store.approval_attempts.insert(key.to_string(), confirm);
-    if let Err(error) = save_store_atomic(&locked.store_path, &locked.store) {
-      match existing {
-        Some(value) => { locked.store.approval_attempts.insert(key.to_string(), value); }
-        None => { locked.store.approval_attempts.remove(key); }
-      }
-      return Err(error);
-    }
+    let mut updated = locked.store.clone();
+    updated.apply_approval_attempt(key, confirm)?;
+    save_store_atomic(&locked.store_path, &updated)?;
+    locked.store = updated;
     Ok(())
   }
 
@@ -1311,27 +1300,7 @@ impl SessionManager {
     }) else { return Ok(()); };
     let record = &mut locked.store.accounts[index];
     let previous = record.clone();
-    if let Some(quota) = result {
-      record.quota_observation = Some(crate::storage::QuotaObservation {
-        source: "native".into(),
-        window: quota.window.clone(),
-        percent_used: quota.usage_observed.then_some(quota.percent_used as u8),
-        resets_at_ms: u64::try_from(quota.resets_at_ms).ok().filter(|value| *value > 0),
-        checked_at_ms: now_ms(),
-        stale: false,
-      });
-      if quota.usage_observed {
-        record.quota_text = Some(format!("已用 {}%", quota.percent_used));
-        record.quota_percent = u8::try_from(100 - quota.percent_used.clamp(0, 100)).ok();
-        if let Some(detail) = &mut record.quota_detail {
-          if !quota.tier.is_empty() { detail.plan_label.clone_from(&quota.tier); }
-          detail.plan_value = format!("已用 {}%", quota.percent_used);
-          detail.plan_used_percent = u8::try_from(quota.percent_used).ok();
-        }
-      }
-    } else if let Some(observation) = &mut record.quota_observation {
-      observation.stale = true;
-    }
+    crate::account_services::apply_native_quota(record, result);
     if *record == previous { return Ok(()); }
     if let Err(error) = save_store_atomic(&locked.store_path, &locked.store) {
       locked.store.accounts[index] = previous;
@@ -5049,57 +5018,14 @@ impl SessionManager {
         statuses.push(("account_changed", false));
         continue;
       }
-      if result.logged_out {
-        let target = &mut locked.store.accounts[index];
-        let changed = target.auth_state != AuthState::LoggedOut || target.quota_detail.is_some()
-          || target.quota_text.is_some() || target.quota_percent.is_some() || target.quota_observation.is_some();
-        target.auth_state = AuthState::LoggedOut;
-        target.quota_detail = None;
-        target.quota_text = None;
-        target.quota_observation = None;
-        target.quota_percent = None;
-        any_changed |= changed;
-        statuses.push(("signed_out", changed));
-        continue;
-      }
-      if !result.authenticated {
-        statuses.push(("not_updated", false));
-        continue;
-      }
-      let detail = result.quota_detail_json.as_deref()
-        .and_then(|json| serde_json::from_str::<QuotaDetail>(json).ok())
-        .filter(|detail| !detail.plan_label.is_empty());
-      let quota_text = result.quota_text.as_deref().map(str::trim)
-        .filter(|text| !text.is_empty() && text.len() <= 60 && !matches!(*text, "额度充足" | "正在同步额度…"));
-      let has_quota = detail.is_some() || quota_text.is_some();
-      let (mut changed, _) = Self::update_account_metadata_locked(
-        &mut locked, &key, (!result.identity.is_empty()).then(|| result.identity.clone()),
-        result.avatar_url.clone(), quota_text.map(str::to_string), result.quota_percent, detail,
-      );
-      if has_quota && result.observation == "loaded" && !locked.store.accounts[index].has_native_quota() {
-        let target = &mut locked.store.accounts[index];
-        target.quota_observation = Some(crate::storage::QuotaObservation {
-          source: "page".into(),
-          window: None,
-          percent_used: target.quota_detail.as_ref().and_then(|detail| detail.plan_used_percent),
-          resets_at_ms: None,
-          checked_at_ms: now_ms(),
-          stale: false,
-        });
-        changed = true;
-      }
+      let target = &mut locked.store.accounts[index];
+      let status = target.apply_page_quota(&serde_json::json!({
+        "loggedOut": result.logged_out, "authenticated": result.authenticated, "identity": result.identity,
+        "avatarUrl": result.avatar_url, "quotaText": result.quota_text, "quotaPercent": result.quota_percent,
+        "quotaDetailJson": result.quota_detail_json, "observation": result.observation,
+      }));
+      let changed = target != before;
       any_changed |= changed;
-      let after = &locked.store.accounts[index];
-      let status = if has_quota && after.has_native_quota() {
-        "native_retained"
-      } else if !has_quota {
-        "not_updated"
-      } else if before.quota_text != after.quota_text || before.quota_percent != after.quota_percent
-        || before.quota_detail != after.quota_detail {
-        "updated"
-      } else {
-        "unchanged"
-      };
       statuses.push((status, changed));
     }
     let save_ok = !any_changed || save_store_atomic(&locked.store_path, &locked.store).is_ok();

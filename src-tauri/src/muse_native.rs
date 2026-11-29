@@ -9,7 +9,6 @@
 // 协议实现在 muse-native crate；这里只有平台接线，不含协议逻辑。
 
 use muse_native_client::cookie::SessionCookies;
-use muse_native_client::approvals::{parse_pending, ApprovalItem};
 use muse_native_client::fingerprint::{self, FingerprintError, FingerprintResult, Sample};
 use muse_native_client::gateway::GatewayError;
 use muse_native_client::transport::{HttpRequest, Service};
@@ -1209,16 +1208,7 @@ pub async fn watch_probe(
 
 /// B2：只读拉取一次 `egress.approvals`，返回待审批列表的最小字段。
 /// 不做任何 approve/deny，也不返回审批正文。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApprovalsProbe {
-  pub ok: bool,
-  pub phase: String,
-  pub status: Option<u16>,
-  pub count: usize,
-  pub items: Vec<ApprovalItem>,
-  pub error: Option<String>,
-}
+pub use crate::account_services::ApprovalsProbe;
 
 pub async fn approvals_probe(
   app: &AppHandle,
@@ -1249,75 +1239,8 @@ pub async fn approvals_probe(
         return Err("取 muse.ai 会话 cookie 超时（15 秒）".to_string());
       }
     };
-    if cookies.is_empty() {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "no_cookies".to_string(), status: None, count: 0,
-        items: Vec::new(), error: Some("该账号还没有 muse.ai 登录态".to_string()),
-      });
-    }
     let egress = crate::resolve_account_egress(app, setting)?;
-    let mut connected = match egress.connect(&cookies).await {
-      Ok(c) => c,
-      Err(e) => {
-        cookies.zeroize();
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "connect".to_string(), status: None, count: 0,
-          items: Vec::new(), error: Some(e.to_string()),
-        });
-      }
-    };
-    cookies.zeroize();
-
-    let req = HttpRequest {
-      service: Service::Sentinel,
-      verb: "GET".to_string(),
-      path: "/approvals".to_string(),
-      headers: vec![
-        ("x-request-id".to_string(), uuid::Uuid::new_v4().to_string()),
-        ("x-app-id".to_string(), "hatch-web".to_string()),
-        ("Accept-Language".to_string(), "en-US".to_string()),
-      ],
-      body: Vec::new(),
-    };
-    let (status, body) = match connected.request(req).await {
-      Ok(r) => r,
-      Err(e) => {
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "request".to_string(), status: None, count: 0,
-          items: Vec::new(), error: Some(e.to_string()),
-        });
-      }
-    };
-    let _ = tokio::time::timeout(Duration::from_secs(2), connected.close()).await;
-    if !(200..300).contains(&status) {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "http".to_string(), status: Some(status), count: 0,
-        items: Vec::new(), error: Some(format!("egress.approvals HTTP {status}")),
-      });
-    }
-    let json: serde_json::Value = match serde_json::from_slice(&body) {
-      Ok(v) => v,
-      Err(e) => {
-        return Ok(ApprovalsProbe {
-          ok: false, phase: "parse".to_string(), status: Some(status), count: 0,
-          items: Vec::new(), error: Some(format!("响应不是 JSON: {e}")),
-        });
-      }
-    };
-    let Some(list) = parse_pending(&json) else {
-      return Ok(ApprovalsProbe {
-        ok: false, phase: "schema".to_string(), status: Some(status), count: 0,
-        items: Vec::new(), error: Some("无法确认审批列表格式".to_string()),
-      });
-    };
-    Ok(ApprovalsProbe {
-      ok: true,
-      phase: "ready".to_string(),
-      status: Some(status),
-      count: list.len(),
-      items: list,
-      error: None,
-    })
+    crate::account_services::list_approvals(&egress, &mut cookies).await
   }
 }
 

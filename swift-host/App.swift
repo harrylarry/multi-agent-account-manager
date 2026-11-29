@@ -88,9 +88,13 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         if let snapshot { sessions.updateUnreadBadge(from: snapshot.payload) }
         NotificationCenter.default.addObserver(self, selector: #selector(cancelForegroundHistory),
                                                name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(synchronizeForegroundQuota),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
         TaskWatcher.shared.start()
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
+
+    @objc private func synchronizeForegroundQuota() { sessions.triggerQuotaSync(force: false) }
 
     @objc private func cancelForegroundHistory() { sessions.cancelCatchUp() }
 
@@ -210,6 +214,51 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
             snapshot.setModalActive(active)
         case "get_manager_state":
             break
+        case "ios_network_preferences":
+            let minutes = args["quotaMinutes"] as? Int
+            guard minutes.map({ [0, 5, 15, 30].contains($0) }) != false else {
+                reply(nil, "额度同步间隔无效。")
+                return
+            }
+            reply(RecentAccountPages.networkPreferences(isolate: args["isolate"] as? Bool, quotaMinutes: minutes), nil)
+            return
+        case "trigger_quota_sync":
+            sessions.triggerQuotaSync(force: args["force"] as? Bool ?? true)
+        case "refresh_iphone_quotas":
+            guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider) else {
+                reply(nil, "服务标识无效。")
+                return
+            }
+            Task { @MainActor in
+                do { reply(try await sessions.refreshPageQuotas(provider: provider, fresh: true), nil) }
+                catch { reply(nil, error.localizedDescription) }
+            }
+            return
+        case "muse_native_quota_probe", "muse_native_approvals_probe", "decide_muse_approval":
+            guard let uuid = args["uuid"] as? String,
+                  command == "decide_muse_approval" || args["providerId"] as? String == "muse" else {
+                reply(nil, "需要 Muse 账号。")
+                return
+            }
+            Task { @MainActor in
+                do {
+                    switch command {
+                    case "muse_native_quota_probe":
+                        reply(try await sessions.nativeQuota(uuid: uuid), nil)
+                    case "muse_native_approvals_probe":
+                        reply(try await sessions.approvals(uuid: uuid), nil)
+                    default:
+                        guard let request = args["request"] as? [String: Any] else {
+                            throw SessionError(message: "审批选择无效。")
+                        }
+                        try await sessions.decideApproval(uuid: uuid, decision: request)
+                        reply(NSNull(), nil)
+                    }
+                } catch {
+                    reply(nil, error.localizedDescription)
+                }
+            }
+            return
         case "refresh_account_unread":
             guard let provider = args["providerId"] as? String, snapshot.providers.contains(provider),
                   let uuid = args["uuid"] as? String, let timezone = args["timezone"] as? String else {

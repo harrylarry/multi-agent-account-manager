@@ -46,6 +46,14 @@ mod probe_cancel;
 #[path = "../../../src-tauri/src/product_send.rs"]
 mod product_send;
 #[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/account_services.rs"]
+mod account_services;
+#[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/quota.rs"]
+mod quota;
+#[cfg(target_os = "ios")]
+mod services;
+#[cfg(target_os = "ios")]
 mod send;
 #[cfg(target_os = "ios")]
 mod query;
