@@ -33,6 +33,9 @@ final class ManagerSessions {
     private var fixtureNotificationsQueued = Set<String>()
     private var fixtureHarkChecks = 0
     #endif
+    private var profileWork = Set<String>()
+    private var quotaProfiles = Set<String>()
+    private var accountQueries: [String: [UUID: QueryCancellation]] = [:]
     private var quotaBatchRunning = false
     private var lastQuotaSync: TimeInterval?
     private var quotaRequests: [String: Task<[String: Any], Error>] = [:]
@@ -45,12 +48,12 @@ final class ManagerSessions {
     private var fixtureChecks = 0
     #endif
     private let onUpdate: ([String: Any]?, IosAccountSessionSpec?, Bool, String?) -> Void
-    private let onEvent: (String, [String: Any]) -> Void
+    private let onEvent: (String, Any) -> Void
     private let logger = Logger(subsystem: "com.ldjx.accountmanager", category: "manager-events")
 
     init(presenter: UIViewController, accountFile: URL,
          onUpdate: @escaping ([String: Any]?, IosAccountSessionSpec?, Bool, String?) -> Void,
-         onEvent: @escaping (String, [String: Any]) -> Void) {
+         onEvent: @escaping (String, Any) -> Void) {
         self.presenter = presenter
         self.accountFile = accountFile
         self.onUpdate = onUpdate
@@ -60,18 +63,89 @@ final class ManagerSessions {
         }
     }
 
-    func add(_ args: [String: Any]) throws -> [String: Any] {
-        for key in ["cookieInput", "proxyEntryId"] where args[key] != nil && !(args[key] is NSNull) {
-            throw SessionError(message: "此阶段支持打开原版网页登录。新增时导入 Cookie 或绑定代理池还未接入。")
-        }
+    func add(_ args: [String: Any]) async throws -> [String: Any] {
         var request = args
+        request.removeValue(forKey: "reservedUuid")
+        request.removeValue(forKey: "cookieInput")
         request["kind"] = "add"
+        if let raw = args["cookieInput"] as? String, !raw.isEmpty, let provider = args["providerId"] as? String {
+            let cookies = try parsedCookies(provider: provider, raw: raw)
+            request["kind"] = "reserve_add"
+            let reserve = try ManagerSnapshot.session(request, file: accountFile)
+            guard let uuid = reserve["uuid"] as? String, let id = UUID(uuidString: uuid) else {
+                throw SessionError(message: "账号资料预留失败。")
+            }
+            request["kind"] = "add"
+            request["reservedUuid"] = uuid
+            do {
+                let written = try await cookieProfile(["uuid": uuid, "provider": provider, "cookies": cookies])
+                guard written["count"] as? Int == cookies.count else {
+                    throw SessionError(message: "未能核对 Cookie 写入，账号未创建")
+                }
+                return try finishAdd(request)
+            } catch {
+                // Once committed the account and its imported profile are recoverable by reopening.
+                if (try? ManagerSnapshot.session(["kind": "cookie_profile", "providerId": provider, "uuid": uuid],
+                                                 file: accountFile)) == nil {
+                    let store = WKWebsiteDataStore(forIdentifier: id)
+                    await withCheckedContinuation { continuation in
+                        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+                            continuation.resume()
+                        }
+                    }
+                    DataStoreRegistry.remove(uuid)
+                    _ = try ManagerSnapshot.session(["kind": "clear_add_reservation", "reservedUuid": uuid], file: accountFile)
+                }
+                throw error
+            }
+        }
+        return try finishAdd(request)
+    }
+
+    private func finishAdd(_ request: [String: Any]) throws -> [String: Any] {
         let reply = try ManagerSnapshot.session(request, file: accountFile)
         guard let row = reply["spec"] as? [String: Any], let snapshot = reply["snapshot"] as? [String: Any] else {
             throw SessionError(message: "账号资料保存结果无效。")
         }
-        try show(row)
+        do { try show(row) }
+        catch {
+            onUpdate(snapshot, session, committed, error.localizedDescription)
+            throw error
+        }
         return snapshot
+    }
+
+    func requireIdleProfile(_ uuid: String) throws {
+        if profileWork.contains(uuid) || quotaProfiles.contains(uuid) {
+            throw SessionError(message: "该账号正在同步额度或处理 Cookie，请稍后重试。")
+        }
+    }
+
+    func beginProfileWork(_ uuid: String) throws {
+        try requireIdleProfile(uuid)
+        profileWork.insert(uuid)
+    }
+
+    func endProfileWork(_ uuid: String) {
+        profileWork.remove(uuid)
+    }
+
+    func cancelAccountWork(_ uuid: String) {
+        if let queries = accountQueries[uuid] {
+            for cancellation in queries.values { cancellation.cancel() }
+        }
+        taskObservations[uuid]?.task.cancel()
+        quotaRequests[uuid]?.cancel()
+    }
+
+    func proxyPoolChanged(missing: Int) {
+        onEvent("proxy-pool-binding-changed", missing)
+    }
+
+    func publishAccountChanges() {
+        if let snapshot = try? ManagerSnapshot.load(from: accountFile) {
+            onUpdate(snapshot.payload, session, committed, nil)
+        }
     }
 
     func open(provider: String, id: String) throws {
@@ -195,6 +269,12 @@ final class ManagerSessions {
             }
         }
         #endif
+        let key = uuid.lowercased()
+        guard !profileWork.contains(key) else { throw SessionError(message: "该账号正在处理 Cookie。") }
+        let id = UUID()
+        let cancellation = QueryCancellation()
+        accountQueries[key, default: [:]][id] = cancellation
+        defer { accountQueries[key]?[id] = nil }
         let startedAt = ProcessInfo.processInfo.systemUptime
         let cookies: [[String]] = await withCheckedContinuation { continuation in
             var finished = false
@@ -211,9 +291,17 @@ final class ManagerSessions {
         try Task.checkCancellation()
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
-        let input = timed
+        return try await runQuery(timed, cookies: cookies, cancellation: cancellation)
+    }
+
+    func runQuery(_ input: [String: Any], cookies: [[String]], uuid: String? = nil,
+                  cancellation: QueryCancellation = QueryCancellation()) async throws -> [String: Any] {
+        let key = uuid?.lowercased()
+        let id = UUID()
+        if let key { accountQueries[key, default: [:]][id] = cancellation }
+        defer { if let key { accountQueries[key]?[id] = nil } }
         let file = accountFile
-        let cancellation = QueryCancellation()
+        guard !cancellation.isCancelled else { throw SessionError(message: "账号设置已变更，操作已停止。") }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -306,7 +394,10 @@ final class ManagerSessions {
     func refreshPageQuotas(provider: String?, fresh: Bool) async throws -> [[String: Any]] {
         guard !quotaBatchRunning else { throw SessionError(message: "后台额度同步正在运行，请稍后重试") }
         quotaBatchRunning = true
-        defer { quotaBatchRunning = false }
+        defer {
+            quotaBatchRunning = false
+            quotaProfiles.removeAll()
+        }
         let snapshot = try ManagerSnapshot.load(from: accountFile).payload
         let accounts = snapshot["accounts"] as? [[String: Any]] ?? []
         let sequence = nextSequence
@@ -316,7 +407,7 @@ final class ManagerSessions {
         var positions: [String: Int] = [:]
         for row in accounts {
             guard let id = row["uuid"] as? String, let service = row["providerId"] as? String,
-                  provider == nil || provider == service, session?.uuid != id else { continue }
+                  provider == nil || provider == service, session?.uuid != id, !profileWork.contains(id) else { continue }
             positions[id] = diagnostics.count
             let proxyEnabled = (row["proxy"] as? [String: Any])?["enabled"] as? Bool == true
             var diagnostic: [String: Any] = ["account": String(id.suffix(8)), "provider": service,
@@ -332,6 +423,7 @@ final class ManagerSessions {
             diagnostic["proxy"] = proxyEnabled ? "applied" : "disabled"
             diagnostic["network"] = "runner_failed"
             contexts[id] = context
+            quotaProfiles.insert(id)
             targets.append(QuotaSyncRunner.Target(providerId: service, uuid: id, entryUrl: account.entryUrl, timezone: account.timezone))
         }
 
@@ -631,6 +723,7 @@ final class ManagerSessions {
         guard let identifier = UUID(uuidString: account.uuid) else {
             throw SessionError(message: "账号 UUID 无效。")
         }
+        guard !profileWork.contains(account.uuid) else { throw SessionError(message: "该账号正在处理 Cookie。") }
         let expected = account.proxy ?? AccountProxyStore.directMarker
         if coordinator.accountProxyConfig(uuid: account.uuid) != expected {
             _ = coordinator.setAccountProxy(uuid: account.uuid, config: account.proxy)

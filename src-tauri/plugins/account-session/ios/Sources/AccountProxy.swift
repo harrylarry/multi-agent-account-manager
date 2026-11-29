@@ -27,6 +27,7 @@ struct AccountProxyConfig: Codable, Equatable {
   /// 代理用户名；口令在 Keychain（account = "proxy-<uuid>"）。
   var username: String?
   var enabled: Bool
+  var credentialRef: String? = nil
 
   var isSocks: Bool {
     let s = scheme.lowercased()
@@ -186,10 +187,12 @@ enum AccountProxyApplier {
     // fail-closed：代理不可用时绝不回退直连。
     proxy.allowFailover = false
 
-    if let user = cfg.username, !user.isEmpty {
+    if cfg.credentialRef != nil || cfg.username != nil {
       // 有用户名就必须有口令：拿不到口令时不能以「无认证」方式连代理，
       // 那会被代理以 407 拒绝或（更糟）被当成匿名放行，都不是我们要的语义。
-      guard let pass = AccountProxyKeychain.read(account: "proxy-\(uuid)") else {
+      guard let user = cfg.username, !user.isEmpty,
+            let pass = AccountProxyKeychain.read(account: cfg.credentialRef ?? "proxy-\(uuid)"),
+            !pass.isEmpty else {
         return .missingCredential
       }
       proxy.applyCredential(username: user, password: pass)

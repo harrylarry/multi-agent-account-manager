@@ -365,6 +365,29 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testOriginalProxyAndDualDomainCookieRecovery() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "write"
+        app.launch()
+
+        let status = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "代理与双域 Cookie 验证通过"))
+            .firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 75), app.debugDescription)
+        app.buttons["管理"].tap()
+        let pool = app.webViews.buttons["代理池"]
+        XCTAssertTrue(pool.waitForExistence(timeout: 10), app.debugDescription)
+        pool.tap()
+        XCTAssertTrue(app.webViews.buttons["导入代理"].waitForExistence(timeout: 10), app.debugDescription)
+        app.terminate()
+
+        app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
+        app.launch()
+        XCTAssertTrue(app.webViews.staticTexts["代理与双域 Cookie 重启复验通过"].waitForExistence(timeout: 45), app.debugDescription)
+    }
+
+    @MainActor
     func testOriginalManagerAndNativeNavigation() {
         continueAfterFailure = false
         let app = XCUIApplication()

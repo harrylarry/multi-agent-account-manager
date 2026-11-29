@@ -140,6 +140,8 @@ pub unsafe extern "C" fn diehao_manager_query(
         let cancelled = || is_cancelled.is_some_and(|callback| callback(context));
         let path = Path::new(path);
         match input["kind"].as_str() {
+            Some("manage_pool" | "pool_credentials" | "measure_account" | "measure_entry") =>
+                crate::credentials::query(path, &input, cancelled),
             Some("sendConversation" | "verifyConversation") => crate::send::conversation(path, &input, cookies, cancelled),
             Some(kind) if crate::services::KINDS.contains(&kind) => crate::services::request(path, &input, cookies, cancelled),
             _ => request(path, &input, &cookies, cancelled),

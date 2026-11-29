@@ -1,5 +1,5 @@
 use crate::secrets::Secrets;
-use crate::account_backup::ProxyPoolProfile;
+use crate::storage::ProxyPoolProfile;
 use muse_native_client::proxy::ProxyConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -347,6 +347,31 @@ pub fn restored_entry_id(entry: &ProxyPoolProfile) -> Uuid {
   let mut bytes = [0; 16];
   bytes.copy_from_slice(&digest.as_ref()[..16]);
   Uuid::from_bytes(bytes)
+}
+
+#[cfg(not(target_os = "android"))]
+pub async fn measure(client: &reqwest::Client, entry_url: &str, include_exit: bool) -> Result<serde_json::Value, String> {
+  let measurement = async {
+    let started = std::time::Instant::now();
+    let response = client.head(entry_url).send().await
+      .map_err(|error| crate::egress::safe_http_error("代理 HTTPS", &error))?;
+    Ok::<_, String>((started.elapsed().as_millis(), response.status().as_u16()))
+  };
+  if include_exit {
+    let (reachability, exit) = tokio::join!(measurement, inspect_exit(client));
+    let (time, status, reachability_error) = match reachability {
+      Ok((time, status)) => (Some(time), Some(status), None),
+      Err(error) => (None, None, Some(error)),
+    };
+    let (exit, exit_error) = match exit {
+      Ok(exit) => (Some(exit), None),
+      Err(error) => (None, Some(error)),
+    };
+    return Ok(serde_json::json!({ "milliseconds": time, "status": status,
+      "reachabilityError": reachability_error, "exit": exit, "exitError": exit_error }));
+  }
+  let (milliseconds, status) = measurement.await?;
+  Ok(serde_json::json!({ "milliseconds": milliseconds, "status": status }))
 }
 
 #[cfg(test)]

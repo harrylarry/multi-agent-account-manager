@@ -63,6 +63,14 @@ mod task_monitor;
 mod send;
 #[cfg(target_os = "ios")]
 mod query;
+#[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/account_cookies.rs"]
+mod account_cookies;
+#[cfg(target_os = "ios")]
+#[path = "../../../src-tauri/src/proxy_pool.rs"]
+mod proxy_pool;
+#[cfg(target_os = "ios")]
+mod credentials;
 mod session;
 pub use session::session_command;
 

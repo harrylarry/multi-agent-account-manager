@@ -152,7 +152,7 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         publish("manager-state-changed", payload: current.payload)
     }
 
-    private func publish(_ name: String, payload: [String: Any]) {
+    private func publish(_ name: String, payload: Any) {
         webView?.callAsyncJavaScript("globalThis.diehaoManagerEvent?.(name, payload)",
                                      arguments: ["name": name, "payload": payload], in: nil, in: .page, completionHandler: nil)
     }
@@ -172,6 +172,19 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if let fixture = ProcessInfo.processInfo.environment["DIEHAO_CREDENTIALS_FIXTURE"],
+           ["write", "read"].contains(fixture) {
+            Task {
+                let result: String
+                do { result = try await ManagerCredentialsFixture.run(fixture, sessions: sessions) }
+                catch { result = "模拟器代理和 Cookie 自检失败 · " + error.localizedDescription }
+                webView.callAsyncJavaScript(
+                    "const marker = document.createElement('div'); marker.textContent = result; document.body.prepend(marker);",
+                    arguments: ["result": result], in: nil, in: .page, completionHandler: nil)
+            }
+        }
+        #endif
         startupCheck?.cancel()
         startupCheck = Task { @MainActor [weak self, weak webView] in
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
@@ -371,24 +384,35 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 }
             }
             return
+        case "manage_proxy_pool", "apply_proxy_pool_entry", "proxy_pool_entry_credentials",
+             "measure_proxy_pool_entry", "measure_account_proxy", "muse_native_get_account_proxy",
+             "muse_native_set_account_proxy", "muse_native_clear_account_proxy",
+             "preview_account_cookies", "inspect_account_cookies", "transfer_account_cookies":
+            Task {
+                do { reply(try await sessions.credentials(command, args: args), nil) }
+                catch { reply(nil, error.localizedDescription) }
+            }
+            return
         case "switch_account", "add_account":
-            do {
-                if command == "switch_account" {
-                    guard let provider = args["providerId"] as? String, let id = args["uuid"] as? String else {
-                        throw SessionError(message: "账号或服务标识无效。")
+            Task {
+                do {
+                    if command == "switch_account" {
+                        guard let provider = args["providerId"] as? String, let id = args["uuid"] as? String else {
+                            throw SessionError(message: "账号或服务标识无效。")
+                        }
+                        try sessions.open(provider: provider, id: id)
+                    } else {
+                        let result = try await sessions.add(args)
+                        if let current = self.snapshot {
+                            var added = ManagerSnapshot(payload: result)
+                            added.restoreTransientState(from: current)
+                            self.snapshot = added
+                        }
                     }
-                    try sessions.open(provider: provider, id: id)
-                } else {
-                    let result = try sessions.add(args)
-                    if let current = self.snapshot {
-                        var added = ManagerSnapshot(payload: result)
-                        added.restoreTransientState(from: current)
-                        self.snapshot = added
-                    }
+                    reply(self.snapshot?.payload, nil)
+                } catch {
+                    reply(nil, error.localizedDescription)
                 }
-                reply(self.snapshot?.payload, nil)
-            } catch {
-                reply(nil, error.localizedDescription)
             }
             return
         default:

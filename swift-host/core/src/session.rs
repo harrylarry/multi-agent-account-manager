@@ -19,7 +19,7 @@ pub(crate) fn checked_account(store: &AccountsStoreFile, request: &Value) -> Res
         .ok_or_else(|| "未找到该服务下的账号。".into())
 }
 
-fn session_spec(account: &AccountRecord) -> Result<Value, String> {
+pub(crate) fn session_spec(account: &AccountRecord) -> Result<Value, String> {
     let provider = get_provider(account.provider_id);
     let proxy = match account.proxy.as_ref().filter(|proxy| proxy.enabled) {
         Some(setting) => {
@@ -29,7 +29,7 @@ fn session_spec(account: &AccountRecord) -> Result<Value, String> {
                 .map_err(|_| "账号代理端点无效，已阻止打开会话。")?;
             json!({
                 "scheme": endpoint.scheme.to_string(), "host": endpoint.host, "port": endpoint.port,
-                "username": endpoint.username.or_else(|| setting.effective_username()), "enabled": true
+                "username": setting.effective_username(), "credentialRef": setting.credential_ref, "enabled": true
             })
         }
         None => Value::Null,
@@ -73,17 +73,45 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
         return Err("请先处理账号 UUID 归属冲突。".into());
     }
     match request["kind"].as_str() {
-        Some("add") => {
+        #[cfg(target_os = "ios")]
+        Some("preview_cookies" | "parse_cookies" | "prepare_cookie_export") => crate::credentials::cookie_request(&request),
+        #[cfg(target_os = "ios")]
+        Some("cookie_profile") => crate::credentials::permits_cookie_profile(&store, &request),
+        #[cfg(target_os = "ios")]
+        Some("get_proxy") => crate::credentials::read_proxy(path, &store, &request),
+        #[cfg(target_os = "ios")]
+        Some("set_proxy" | "clear_proxy" | "apply_pool") => crate::credentials::proxy_change(path, &mut store, &request),
+        #[cfg(target_os = "ios")]
+        Some("remove_restored_proxy") => crate::credentials::remove_restored(path, &mut store, &request),
+        #[cfg(target_os = "ios")]
+        Some("clear_add_reservation") => {
+            let uuid = request["reservedUuid"].as_str().and_then(storage::normalize_uuid).ok_or("账号 UUID 无效。")?;
+            store.pending_cleanup.retain(|key| key.uuid != uuid);
+            write_store(path, &store)?;
+            Ok(json!({}))
+        }
+        Some("add" | "reserve_add") => {
             let provider_id = request["providerId"].as_str().and_then(ProviderId::parse).ok_or("服务标识无效。")?;
             let alias = request["alias"].as_str().unwrap_or_default().trim();
             let timezone = storage::normalize_account_timezone(request["timezone"].as_str().unwrap_or_default())?;
             let language = storage::normalize_account_language(request["language"].as_str().unwrap_or_default())?;
-            let uuid = loop {
+            let key = request["reservedUuid"].as_str().map(|uuid| AccountKey { provider_id, uuid: uuid.into() });
+            if key.as_ref().is_some_and(|key| !store.pending_cleanup.contains(key)) {
+                return Err("账号资料预留已失效。".into());
+            }
+            let uuid = if let Some(key) = &key { key.uuid.clone() } else { loop {
                 let candidate = Uuid::new_v4().to_string();
                 if !store.accounts.iter().any(|a| a.uuid == candidate) && !store.pending_cleanup.iter().any(|a| a.uuid == candidate) {
                     break candidate;
                 }
-            };
+            }};
+            #[cfg(target_os = "ios")]
+            let route = crate::credentials::add_proxy(path, &store, &request, &uuid)?;
+            if request["kind"] == "reserve_add" {
+                store.pending_cleanup.push(AccountKey { provider_id, uuid: uuid.clone() });
+                write_store(path, &store)?;
+                return Ok(json!({ "uuid": uuid }));
+            }
             let account = AccountRecord {
                 provider_id, uuid, timezone, language,
                 alias: if alias.is_empty() { "待登录账号".into() } else { alias.into() },
@@ -93,11 +121,22 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
                 avatar_url: None, quota_text: None, quota_percent: None, quota_detail: None, quota_observation: None,
                 has_unread_reply: false, muse_unread_counts: Default::default(), muse_unread_status: None,
                 last_task_reply_at_ms: None, task_notifications: false, task_notice_keys: Vec::new(),
-                pending_approval_count: None, proxy: None,
+                pending_approval_count: None,
+                #[cfg(target_os = "ios")]
+                proxy: route.as_ref().map(|(setting, _)| setting.clone()),
+                #[cfg(not(target_os = "ios"))]
+                proxy: None,
             };
             let spec = session_spec(&account)?;
+            #[cfg(target_os = "ios")]
+            let staged = crate::credentials::stage_add_secret(path, route.as_ref())?;
+            if let Some(key) = key { store.pending_cleanup.retain(|entry| *entry != key); }
             store.accounts.push(account);
-            write_store(path, &store)?;
+            if let Err(error) = write_store(path, &store) {
+                #[cfg(target_os = "ios")]
+                if let Some((keychain, reference)) = staged { keychain.delete(&reference)?; }
+                return Err(error);
+            }
             Ok(json!({ "spec": spec, "snapshot": manager_payload(store)? }))
         }
         Some("open") => session_spec(&store.accounts[checked_account(&store, &request)?]),
@@ -271,7 +310,7 @@ pub fn session_command(path: &Path, request: Value) -> Result<Value, String> {
     }
 }
 
-fn write_store(path: &Path, store: &AccountsStoreFile) -> Result<(), String> {
+pub(crate) fn write_store(path: &Path, store: &AccountsStoreFile) -> Result<(), String> {
     let directory = path.parent().ok_or("无法定位账号资料目录。")?;
     fs::create_dir_all(directory).map_err(|_| "无法打开账号资料目录。")?;
     storage::save_store_atomic(path, store).map_err(|_| "无法保存账号资料。".into())

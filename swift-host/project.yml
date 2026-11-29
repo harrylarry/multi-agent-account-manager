@@ -13,6 +13,9 @@ targets:
       - App.swift
       - ManagerSnapshot.swift
       - ManagerSessions.swift
+      - ManagerCredentials.swift
+      - ManagerCredentialsFixture.swift
+      - ../src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift
       - ../src-tauri/plugins/account-session/ios/Sources/ManagerGlassNavigation.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountSessionCoordinator.swift
       - ../src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift
