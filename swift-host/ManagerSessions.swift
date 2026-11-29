@@ -361,6 +361,27 @@ final class ManagerSessions {
         try Task.checkCancellation()
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
+        if provider == "hark", let kind = timed["kind"] as? String,
+           ["list", "unreadCount", "verifyHarkThread", "harkArtifacts"].contains(kind) {
+            try Task.checkCancellation()
+            guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
+            let spec = try ManagerSnapshot.session(["kind": "open", "providerId": provider, "uuid": uuid], file: accountFile)
+            let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+            let initial = try queryRequest(kind: kind, provider: provider, uuid: uuid)
+            guard let context = request["context"] as? String, initial["context"] as? String == context else {
+                throw SessionError(message: "账号设置有变化，会话读取已停止。")
+            }
+            let timeout = Double(kind == "unreadCount" ? 20 : kind == "harkArtifacts" ? 30 : 25) - (ProcessInfo.processInfo.systemUptime - startedAt)
+            guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
+            let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
+                cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
+            let result = try await reader.response(kind: kind, thread: timed["threadId"] as? String, cancellation: cancellation)
+            let current = try queryRequest(kind: kind, provider: provider, uuid: uuid)
+            guard !cancellation.isCancelled, current["context"] as? String == context else {
+                throw SessionError(message: "账号设置有变化，会话读取已停止。")
+            }
+            return result
+        }
         return try await runQuery(timed, cookies: cookies, cancellation: cancellation)
     }
 
@@ -707,6 +728,12 @@ final class ManagerSessions {
             throw SessionError(message: "会话列表格式无效。")
         }
         return items
+    }
+
+    func harkArtifacts(uuid: String, thread: String) async throws -> [String: Any] {
+        var request = try queryRequest(kind: "harkArtifacts", provider: "hark", uuid: uuid)
+        request["threadId"] = thread
+        return try await query(request, provider: "hark", uuid: uuid)
     }
 
     func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {

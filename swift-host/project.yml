@@ -13,12 +13,15 @@ targets:
       - App.swift
       - ManagerSnapshot.swift
       - ManagerAccountFile.swift
+      - ManagerPlatform.swift
       - ManagerBackupCodec.swift
       - ManagerBackup.swift
       - NativeManager.swift
       - NativeBackupView.swift
       - NativeApprovalView.swift
       - ManagerSessions.swift
+      - HarkAccountReader.swift
+      - MuseWire.swift
       - ManagerCredentials.swift
       - ManagerCookieCodec.swift
       - ManagerCredentialsFixture.swift

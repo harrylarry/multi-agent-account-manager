@@ -351,6 +351,38 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 } catch { reply(nil, error.localizedDescription) }
             }
             return
+        case "local_data_protection":
+            do { reply(try ManagerPlatform.protectAccountFiles(accountFile), nil) }
+            catch { reply(nil, error.localizedDescription) }
+            return
+        case "open_external_url", "open_official_site":
+            let addresses = ["muse": "https://muse.ai/", "hark": "https://hark.com/"]
+            let url = command == "open_official_site" ? addresses[args["providerId"] as? String ?? ""] : args["url"] as? String
+            guard let url else { reply(nil, "无效的链接地址"); return }
+            Task { @MainActor in
+                do {
+                    try await ManagerPlatform.openExternal(url)
+                    if command == "open_official_site" { reply(self.snapshot?.payload, nil) }
+                    else { reply(NSNull(), nil) }
+                } catch { reply(nil, error.localizedDescription) }
+            }
+            return
+        case "check_for_updates":
+            Task {
+                do {
+                    let update = try await ManagerPlatform.checkUpdate()
+                    reply(try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)), nil)
+                } catch { reply(nil, error.localizedDescription) }
+            }
+            return
+        case "download_and_install_update":
+            guard let request = args["request"] as? [String: Any],
+                  let url = request["downloadUrl"] as? String, ManagerPlatform.updateURL(url) != nil else {
+                reply(nil, "无效的更新包下载地址")
+                return
+            }
+            reply(["status": "manual_install", "message": "请从发布页下载新版 IPA 并重新侧载"], nil)
+            return
         case "trigger_quota_sync":
             sessions.triggerQuotaSync(force: args["force"] as? Bool ?? true)
         case "refresh_iphone_quotas":
@@ -459,6 +491,16 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                 } catch {
                     reply(nil, error.localizedDescription)
                 }
+            }
+            return
+        case "list_hark_thread_artifacts":
+            guard let uuid = args["uuid"] as? String, let thread = args["threadId"] as? String else {
+                reply(nil, "账号或会话标识无效。")
+                return
+            }
+            Task {
+                do { reply(try await sessions.harkArtifacts(uuid: uuid, thread: thread), nil) }
+                catch { reply(nil, error.localizedDescription) }
             }
             return
         case "list_muse_sessions", "list_hark_sessions", "open_muse_thread", "open_hark_thread":

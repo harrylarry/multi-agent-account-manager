@@ -118,14 +118,20 @@ struct ManagerBackup: Codable {
     }
 
     static func safeEndpoint(_ uri: String) -> String? {
-        guard let components = URLComponents(string: uri), let scheme = components.scheme?.lowercased(),
-              ["http", "https", "socks5", "socks5h"].contains(scheme),
+        guard let delimiter = uri.range(of: "://") else { return nil }
+        let scheme = uri[..<delimiter.lowerBound].lowercased()
+        let ports = ["http": 80, "https": 443, "socks5": 1080, "socks5h": 1080]
+        guard let defaultPort = ports[scheme],
+              let authority = uri[delimiter.upperBound...].split(separator: "/", maxSplits: 1).first,
+              let components = URLComponents(string: scheme + "://" + String(authority)),
               let rawHost = components.host, !rawHost.isEmpty,
-              let port = components.port, (1...65535).contains(port),
-              components.path.isEmpty, components.query == nil, components.fragment == nil else { return nil }
+              components.query == nil, components.fragment == nil else { return nil }
+        let port = components.port ?? defaultPort
+        guard (1...65535).contains(port) else { return nil }
         let host = rawHost.lowercased()
-        let authority = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        return "\(scheme)://\(authority):\(port)"
+        let canonical = scheme == "socks5h" ? "socks5" : scheme
+        let address = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(canonical)://\(address):\(port)"
     }
 
     private static func checkEndpoint(_ endpoint: String) throws {

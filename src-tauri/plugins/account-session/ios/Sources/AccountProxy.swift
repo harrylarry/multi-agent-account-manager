@@ -165,7 +165,15 @@ enum AccountProxyApplier {
       return .notConfigured
     }
     guard #available(iOS 17.0, *) else { return .unsupported }
-    guard let port = NWEndpoint.Port(rawValue: cfg.port) else { return .unsupported }
+    let (proxy, outcome) = buildConfiguration(cfg: cfg, uuid: uuid)
+    if let proxy { store.proxyConfigurations = [proxy] }
+    return outcome
+  }
+
+  @available(iOS 17.0, *)
+  static func buildConfiguration(cfg: AccountProxyConfig, uuid: String) -> (ProxyConfiguration?, AccountProxyApplyResult) {
+    guard ["http", "https", "socks5", "socks5h"].contains(cfg.scheme.lowercased()),
+          !cfg.host.isEmpty, let port = NWEndpoint.Port(rawValue: cfg.port) else { return (nil, .unsupported) }
     let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(cfg.host), port: port)
 
     // `ProxyConfiguration` 是 struct：设置 `allowFailover`、调用
@@ -193,12 +201,11 @@ enum AccountProxyApplier {
       guard let user = cfg.username, !user.isEmpty,
             let pass = AccountProxyKeychain.read(account: cfg.credentialRef ?? "proxy-\(uuid)"),
             !pass.isEmpty else {
-        return .missingCredential
+        return (nil, .missingCredential)
       }
       proxy.applyCredential(username: user, password: pass)
     }
-    store.proxyConfigurations = [proxy]
-    return .applied
+    return (proxy, .applied)
   }
 
   /// 清除该 DataStore 的代理配置（也用于解除隔离）。

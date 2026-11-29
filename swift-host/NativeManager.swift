@@ -304,6 +304,27 @@ struct NativeManagerView: View {
         case .manage:
             row("备份与迁移", icon: "externaldrive") { manager.navigate(.backup) }
             row("代理池", icon: "network") { manager.navigate(.proxyPool) }
+            row("检查更新", icon: "arrow.down.circle") {
+                manager.perform {
+                    let update = try await ManagerPlatform.checkUpdate()
+                    manager.notice = update.hasUpdate ? "发现新版本 \(update.latestVersion)" : "当前已是最新版本"
+                }
+            }
+            row("打开官网", icon: "safari") {
+                manager.perform {
+                    try await ManagerPlatform.openExternal(manager.provider == "muse" ? "https://muse.ai/" : "https://hark.com/")
+                }
+            }
+            row("本机数据保护", icon: "lock.shield") {
+                manager.perform {
+                    let report = try ManagerPlatform.protectAccountFiles(manager.sessions.accountFile)
+                    let rows = report["files"] as? [[String: String]] ?? []
+                    manager.notice = rows.compactMap { item in
+                        guard let name = item["file"], let status = item["status"] else { return nil }
+                        return name + " · " + status
+                    }.joined(separator: "\n")
+                }
+            }
             ForEach(manager.groups.filter { group in !manager.visibleAccounts.contains(where: { $0.group == group }) }, id: \.self) { group in
                 row("删除空分组「\(group)」", icon: "folder.badge.minus") { groupToDelete = group }
             }

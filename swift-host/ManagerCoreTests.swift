@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import DiehaoManager
 
 final class ManagerCoreTests: XCTestCase {
@@ -40,6 +41,41 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual((row["proxy"] as? [String: Any])?["enabled"] as? Bool, true)
         XCTAssertNil((row["proxy"] as? [String: Any])?["credentialRef"])
         XCTAssertEqual(try Data(contentsOf: file), data)
+    }
+
+    func testMuseNoiseMatchesOriginalWireTranscript() throws {
+        let payload = try MuseWire.encode([.init(number: 1, value: .bytes(Data(repeating: 0xaa, count: 32)))])
+        let ephemeral = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x11, count: 32))
+        let handshake = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x22, count: 32))
+        var initiator = MuseNoiseInitiator()
+        XCTAssertEqual(try initiator.message1(payload, ephemeral: ephemeral), hex("7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f130a20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        XCTAssertEqual(try initiator.readMessage2(hex("7b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b1476c390387466635d58f0323bdcbe69099601a1a274074852c87a5a56adbc2200a3462475954a71468d1b52d5687d02764389e1e5df3cab06fce7d2bd6520dc246325f026035dde1b5f0c6d0b0947679c")), Data("attestation-test".utf8))
+        XCTAssertEqual(try initiator.message3(Data(), handshakeKey: handshake), hex("b9cb19690dfcfb9a42e033388870388167c822982ffe1d4ef4c15a4d3e5d9d41ec6f97cf8bf9372771046e4e7565101391f6247bb3880ce9999f63d88baa3d56"))
+        XCTAssertEqual(initiator.transcriptHash, hex("db5e769dabe91a9a560ffc1fb1e1891442a8aab2c0ea92ce5c356c02c63bfa38"))
+        var pair = try initiator.split()
+        var remoteReceive = MuseNoiseCipher(key: SymmetricKey(data: hex("eb2fe0bed643c43335b1354ec654dc80e37916a5b95f315e54435ddd476ef060")))
+        var remoteSend = MuseNoiseCipher(key: SymmetricKey(data: hex("f6363bb26e6e9cb20ac77b14b6ec4ee9c92f3f1d9d1397468bb4ea23bed9d1d8")))
+        XCTAssertEqual(try remoteReceive.open(pair.send.seal(payload)), payload)
+        XCTAssertEqual(try pair.receive.open(remoteSend.seal(payload)), payload)
+        XCTAssertThrowsError(try pair.receive.open(Data([1])))
+        XCTAssertThrowsError(try pair.receive.open(remoteSend.seal(payload)))
+        XCTAssertThrowsError(try MuseWire.decode(Data([0x0a, 0x04, 0x0f])))
+    }
+
+    func testHarkReadResponseValidation() throws {
+        XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
+        XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
+        XCTAssertEqual(HarkAccountReader.unreadCount(["result": ["unread_count": NSNumber(value: 3)]]), NSNumber(value: 3))
+        XCTAssertNil(HarkAccountReader.unreadCount(["unreadCount": NSNumber(value: true)]))
+        XCTAssertNil(HarkAccountReader.unreadCount(["error": "unavailable", "count": 0]))
+    }
+
+    private func hex(_ value: String) -> Data {
+        let bytes = Array(value.utf8)
+        return Data(stride(from: 0, to: bytes.count, by: 2).map { index in
+            let pair = String(decoding: bytes[index..<(index + 2)], as: UTF8.self)
+            return UInt8(pair, radix: 16) ?? 0
+        })
     }
 
     // Fixed salt and nonce in test vectors only. Production uses SecRandomCopyBytes.
