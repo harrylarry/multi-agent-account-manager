@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// Original accounts.json format. Preserve fields owned by components that still
@@ -118,6 +119,59 @@ struct ManagerAccountFile {
          "entryUrl": "https://app.hark.com/", "homepageUrl": "https://hark.com/",
          "callbackOrigins": ["https://app.hark.com", "https://hark.com"], "verifiedMethods": ["email", "phone", "apple"]],
     ]
+
+    private static let sessionHosts = [
+        "muse": ["muse.ai", "meta.com", "meta.ai", "facebook.com", "instagram.com", "fb.com", "appleid.apple.com", "idmsa.apple.com"],
+        "hark": ["app.hark.com", "hark.com", "appleid.apple.com", "idmsa.apple.com"]
+    ]
+
+    func openSession(provider: String, id: String) throws -> [String: Any] {
+        try requireConsistentAccounts()
+        guard let platform = Self.providers.first(where: { $0["id"] as? String == provider }),
+              let hosts = Self.sessionHosts[provider],
+              let name = platform["shortName"] as? String, let url = platform["entryUrl"] as? String else {
+            throw SessionError(message: "服务标识无效。")
+        }
+        guard let uuid = Self.uuid(id) else { throw SessionError(message: "账号 UUID 无效。") }
+        guard !pendingCleanup.contains(where: { $0["uuid"] == uuid }) else {
+            throw SessionError(message: "此账号资料正在清理。")
+        }
+        guard let record = accounts.first(where: {
+            $0["uuid"] as? String == uuid && $0["providerId"] as? String == provider
+        }) else { throw SessionError(message: "未找到该服务下的账号。") }
+        let output: [String: Any] = [
+            "providerId": provider, "providerName": name, "uuid": uuid, "entryUrl": url, "allowedHosts": hosts,
+            "alias": record["alias"] ?? "", "autoAlias": record["autoAlias"] ?? false,
+            "timezone": record["timezone"] ?? NSNull(), "language": record["language"] ?? NSNull(),
+            "proxy": try Self.sessionRoute(record["proxy"]) as Any? ?? NSNull()
+        ]
+        return output
+    }
+
+    private static func sessionRoute(_ configured: Any?) throws -> [String: Any]? {
+        guard let configured, !(configured is NSNull) else { return nil }
+        let invalid = SessionError(message: "账号代理配置无效，已阻止打开会话。")
+        guard let route = configured as? [String: Any] else { throw invalid }
+        if let enabled = route["enabled"] {
+            guard let number = enabled as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw invalid }
+        }
+        if route["enabled"] as? Bool == false { return nil }
+        guard let uri = route["uri"] as? String,
+              let endpoint = try? ManagerProxyEndpoint(uri, requirePassword: false),
+              endpoint.password == nil, let normalized = URLComponents(string: endpoint.address),
+              let scheme = normalized.scheme, let host = normalized.host, let port = normalized.port else {
+            throw invalid
+        }
+        let name = endpoint.username ?? ((route["username"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        let reference = ((route["credentialRef"] ?? route["credential_ref"]) as? String)
+            .flatMap { $0.isEmpty ? nil : $0 }
+        guard (name != nil) == (reference != nil) else { throw invalid }
+        var result: [String: Any] = ["scheme": scheme, "port": port, "enabled": true,
+                                     "host": host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host]
+        result["username"] = name
+        result["credentialRef"] = reference
+        return result
+    }
 
     mutating func edit(provider: String, id: String, alias: String, group: String?, timezone: String?, language: String?) throws {
         let alias = Self.text(alias)

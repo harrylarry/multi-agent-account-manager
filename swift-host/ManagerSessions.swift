@@ -221,7 +221,7 @@ final class ManagerSessions {
     }
 
     func open(provider: String, id: String) throws {
-        let row = try ManagerSnapshot.session(["kind": "open", "providerId": provider, "uuid": id], file: accountFile)
+        let row = try ManagerAccountFile.load(accountFile).openSession(provider: provider, id: id)
         try show(row)
     }
 
@@ -367,7 +367,7 @@ final class ManagerSessions {
            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery"].contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
-            let spec = try ManagerSnapshot.session(["kind": "open", "providerId": provider, "uuid": uuid], file: accountFile)
+            let spec = try ManagerAccountFile.load(accountFile).openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
             let initial = try queryRequest(kind: kind, provider: provider, uuid: uuid)
             guard let context = request["context"] as? String, initial["context"] as? String == context else {

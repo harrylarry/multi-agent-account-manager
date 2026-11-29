@@ -520,15 +520,21 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       // simulator load it in the visible view after presentation completes.
       webView.isHidden = false
       Task { @MainActor [weak self] in
-        do {
-          let page = AccountCookiePage()
-          try await page.load(in: webView)
+        for _ in 0..<3 {
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
-          AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
-          refresh(await AccountCookieTransfer.allCookies(in: store))
-        } catch {
-          label.text = "测试账号存储未就绪"
+          do {
+            let page = AccountCookiePage()
+            try await page.load(in: webView, timeout: .seconds(7))
+            guard self.ownsMainView(webView, spec: spec) else { return }
+            AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+            refresh(await AccountCookieTransfer.allCookies(in: store))
+            return
+          } catch {
+            webView.stopLoading()
+            try? await Task.sleep(for: .milliseconds(300))
+          }
         }
+        label.text = "测试账号存储未就绪"
       }
     }
     if view.window != nil { start() }

@@ -43,6 +43,26 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), data)
     }
 
+    func testOpeningSessionRejectsUnusableProxyAndWrongAccount() throws {
+        let id = "8915f479-4e7e-42b3-b313-83430010883d"
+        var account: [String: Any] = ["providerId": "muse", "uuid": id, "alias": "Fixture"]
+        var store = ManagerAccountFile(document: [:], accounts: [account])
+        let direct = try store.openSession(provider: "muse", id: id)
+        XCTAssertTrue(direct["proxy"] is NSNull)
+        XCTAssertThrowsError(try store.openSession(provider: "hark", id: id))
+        account["proxy"] = ["enabled": true, "uri": "socks5h://user@[::1]:1080", "credentialRef": "fixture"]
+        store.accounts = [account]
+        let isolated = try XCTUnwrap(try store.openSession(provider: "muse", id: id)["proxy"] as? [String: Any])
+        XCTAssertEqual(isolated["scheme"] as? String, "socks5")
+        XCTAssertEqual(isolated["host"] as? String, "::1")
+        XCTAssertEqual(isolated["username"] as? String, "user")
+        XCTAssertEqual(isolated["credentialRef"] as? String, "fixture")
+        store.accounts[0]["proxy"] = ["enabled": true, "uri": "http://user:secret@proxy.example"]
+        XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
+        store.accounts[0]["proxy"] = ["enabled": 0, "uri": "host missing scheme"]
+        XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
+    }
+
     func testMuseNoiseMatchesOriginalWireTranscript() throws {
         let payload = try MuseWire.encode([.init(number: 1, value: .bytes(Data(repeating: 0xaa, count: 32)))])
         let ephemeral = try MuseNoiseInitiator.Key(rawRepresentation: Data(repeating: 0x11, count: 32))

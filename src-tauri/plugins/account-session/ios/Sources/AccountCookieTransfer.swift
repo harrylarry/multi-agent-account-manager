@@ -34,11 +34,11 @@ private struct SessionErrorForCookies: LocalizedError {
 final class AccountCookiePage: NSObject, WKNavigationDelegate {
   private var ready: CheckedContinuation<Void, Error>?
 
-  func load(in view: WKWebView) async throws {
+  func load(in view: WKWebView, timeout duration: Duration = .seconds(20)) async throws {
     let previousDelegate = view.navigationDelegate
     view.navigationDelegate = self
     let timeout = Task { @MainActor in
-      do { try await Task.sleep(for: .seconds(20)) } catch { return }
+      do { try await Task.sleep(for: duration) } catch { return }
       finish(success: false)
     }
     defer {
