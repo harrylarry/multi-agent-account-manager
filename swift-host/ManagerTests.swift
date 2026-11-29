@@ -281,12 +281,13 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(web.staticTexts["当前没有生成任务"].waitForExistence(timeout: 12), app.debugDescription)
         toggle.tap()
         XCTAssertTrue(web.staticTexts["等待审批"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(web.staticTexts["1 项"].exists)
+        XCTAssertTrue(web.staticTexts["2 项"].exists)
         app.buttons["manager-back"].tap()
         app.buttons["manager-back"].tap()
         let note = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "审批结果未知")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 14), app.debugDescription)
         XCTAssertFalse(note.label.contains("通知选择无效"))
+        XCTAssertTrue(note.label.contains("通知审批已允许一次"))
         XCTAssertEqual(note.label.components(separatedBy: "审批结果未知").count, 2)
 
         select("Hark", whileShowing: "Muse", in: app)

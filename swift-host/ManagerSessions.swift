@@ -30,7 +30,7 @@ final class ManagerSessions {
     private var drainingApprovalActions = false
     private var taskObservations: [String: (id: UUID, automatic: Bool, task: Task<[String: Any], Error>)] = [:]
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
-    private var fixtureNotificationQueued = false
+    private var fixtureNotificationsQueued = Set<String>()
     private var fixtureHarkChecks = 0
     #endif
     private var quotaBatchRunning = false
@@ -94,22 +94,27 @@ final class ManagerSessions {
                         return ["activity": "idle", "completed": [], "tier": "watch", "pending": NSNull()]
                     }
                     let now = Int64(Date().timeIntervalSince1970 * 1_000)
-                    return ["activity": "approval", "completed": ["fixture-complete"], "tier": "watch", "pending": [[
-                        "id": "fixture-notification", "kind": "tool", "displayName": "任务测试审批", "status": "pending",
-                        "expiresAtMs": now + 600_000, "requestedAtMs": now, "sessionScopeId": "fixture-scope",
-                        "choices": [["decision": "allow_once"], ["decision": "deny"], ["decision": "allow_always", "scope": "entity"]],
-                    ]]]
+                    let items: [[String: Any]] = [("fixture-notification", "deny"), ("fixture-once", "allow_once")].map { id, decision in
+                        ["id": id, "kind": "tool", "displayName": "任务测试审批", "status": "pending",
+                         "expiresAtMs": now + 600_000, "requestedAtMs": now, "sessionScopeId": "fixture-scope",
+                         "choices": [["decision": decision], ["decision": "allow_always", "scope": "entity"]]]
+                    }
+                    return ["activity": "approval", "completed": ["fixture-complete"], "tier": "watch", "pending": items]
                 }
                 fixtureHarkChecks += 1
                 return ["activity": fixtureHarkChecks == 1 ? "working" as Any : NSNull(), "completed": [],
                     "tier": "watch", "pending": NSNull()]
             case "decideApproval":
-                guard let choice = request["decision"] as? [String: Any], choice["approvalId"] as? String == "fixture-notification",
-                      choice["sessionScopeId"] as? String == "fixture-scope", choice["permanentConfirmed"] as? Bool == false,
-                      choice["decision"] as? String == "deny" else {
+                guard let choice = request["decision"] as? [String: Any],
+                      choice["sessionScopeId"] as? String == "fixture-scope",
+                      choice["permanentConfirmed"] as? Bool == false else {
                     throw SessionError(message: "通知选择无效。")
                 }
-                throw SessionError(message: "审批结果未知，请打开会话核对")
+                switch (choice["approvalId"] as? String, choice["decision"] as? String) {
+                case ("fixture-once", "allow_once"): return [:]
+                case ("fixture-notification", "deny"): throw SessionError(message: "审批结果未知，请打开会话核对")
+                default: throw SessionError(message: "通知选择无效。")
+                }
             default:
                 break
             }
@@ -481,12 +486,12 @@ final class ManagerSessions {
     private func deliverTaskNotification(_ args: TaskNotificationArgs) {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         if usesTaskFixture {
-            guard args.approval != nil, !fixtureNotificationQueued else { return }
-            fixtureNotificationQueued = true
+            guard let approval = args.approval, fixtureNotificationsQueued.insert(approval.approvalId).inserted else { return }
             let content = ApprovalNotificationDelegate.content(for: args)
             ApprovalNotificationDelegate.enqueue(action: "allow_always", category: content.categoryIdentifier, info: content.userInfo)
+            let action = approval.allow ? ApprovalNotificationDelegate.allow : ApprovalNotificationDelegate.deny
             for _ in 0..<2 {
-                ApprovalNotificationDelegate.enqueue(action: ApprovalNotificationDelegate.deny, category: content.categoryIdentifier, info: content.userInfo)
+                ApprovalNotificationDelegate.enqueue(action: action, category: content.categoryIdentifier, info: content.userInfo)
             }
             return
         }

@@ -3,10 +3,20 @@ import WebKit
 
 @main
 struct DiehaoManagerApp: App {
+    @UIApplicationDelegateAdaptor(ManagerAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             ManagerScreen().ignoresSafeArea()
         }
+    }
+}
+
+@MainActor
+private final class ManagerAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, willFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        ApprovalNotificationDelegate.configure()
+        return true
     }
 }
 
@@ -90,7 +100,6 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
                                                name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(synchronizeForegroundQuota),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
-        ApprovalNotificationDelegate.configure()
         ApprovalNotificationDelegate.onAction = { [weak self] in
             self?.publish("approval-notification-action", payload: [:])
         }
@@ -98,7 +107,10 @@ final class ManagerController: UIViewController, WKNavigationDelegate {
         webView.load(URLRequest(url: ManagerAssets.entry))
     }
 
-    @objc private func synchronizeForegroundQuota() { sessions.triggerQuotaSync(force: false) }
+    @objc private func synchronizeForegroundQuota() {
+        sessions.triggerQuotaSync(force: false)
+        publish("approval-notification-action", payload: [:])
+    }
 
     @objc private func cancelForegroundHistory() {
         sessions.cancelCatchUp()
