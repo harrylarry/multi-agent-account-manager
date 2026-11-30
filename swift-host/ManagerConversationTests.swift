@@ -101,19 +101,63 @@ final class ManagerConversationTests: XCTestCase {
         ]], as: .wrongConversation)
     }
 
-    func testUnknownAndRichContentFailClosedInsteadOfOmittingParts() {
-        let unknownContent: [Any] = [
-            [Any](), [["type": "image", "url": "https://example.invalid/private"]],
-            [["type": "text", "text": "one"], ["type": "unknown"]], ["unknown": "fixture"],
-        ]
-        for content in unknownContent {
-            rejects(body([["id": "u", "role": "user", "content": content]]), as: .unsupportedContent)
-        }
-        rejects(body([["id": "u", "role": "user", "text": "fixture", "files": [["name": "fixture.pdf"]]]]), as: .unsupportedContent)
+    func testUnknownEventsAndRichContentAreOmittedWithAVisibleFlag() throws {
+        // An unknown event name is skipped; the transcript text around it is kept and only flagged.
+        let mixedEvents = try decode(["session_id": thread, "has_more": false, "chat_events": [
+            ["seq": 1, "message_id": "u", "event_name": "message.user",
+             "payload": ["session_id": thread, "text": "用户正文"]],
+            ["seq": 2, "event_name": "message.tool_result", "payload": ["session_id": thread, "text": "tool output"]],
+            ["seq": 3, "message_id": "a", "event_name": "message.assistant", "visibility": "public",
+             "payload": ["session_id": thread, "content": [["type": "text", "text": "助手正文"]]]],
+        ]])
+        XCTAssertEqual(mixedEvents.messages.map(\.id), ["u", "a"])
+        XCTAssertEqual(mixedEvents.messages.map(\.text), ["用户正文", "助手正文"])
+        XCTAssertTrue(mixedEvents.hasOmittedContent)
+
+        // A text part next to an unsupported part keeps its text and reports the omitted part.
+        let mixedParts = try decode(body([
+            ["id": "u", "role": "user", "content": [
+                ["type": "text", "text": "保留文本"],
+                ["type": "image", "url": "https://example.invalid/private"],
+            ]],
+            ["id": "a", "role": "assistant", "content": [
+                ["type": "text", "text": "one"],
+                ["type": "unknown"],
+            ]],
+        ]))
+        XCTAssertEqual(mixedParts.messages.map(\.text), ["保留文本", "one"])
+        XCTAssertTrue(mixedParts.hasOmittedContent)
+
+        // A message made only of attachments or an unsupported part becomes the explicit placeholder.
+        let attachmentOnly = try decode(body([
+            ["id": "u", "role": "user", "content": [["type": "image", "url": "https://example.invalid/private"]]],
+            ["id": "a", "role": "assistant", "files": [["name": "fixture.pdf"]]],
+            ["id": "e", "role": "assistant", "content": ["type": "file"]],
+        ]))
+        XCTAssertEqual(attachmentOnly.messages.map(\.text),
+            Array(repeating: ManagerConversation.omittedContentPlaceholder, count: 3))
+        XCTAssertTrue(attachmentOnly.hasOmittedContent)
+
+        // A text-only transcript claims nothing was omitted.
+        XCTAssertFalse(try decode(body([["id": "u", "role": "user", "text": "fixture"]])).hasOmittedContent)
+    }
+
+    func testWrongConversationAndUnsupportedShapesStillFailClosed() {
+        // Conversation scope mismatches remain a hard failure, in both response shapes.
+        rejects(body([["id": "u", "role": "user", "text": "fixture", "session_id": other]]), as: .wrongConversation)
+        rejects(["session_id": thread, "has_more": false, "chat_events": [
+            ["seq": 1, "message_id": "u", "event_name": "message.user", "session_id": other,
+             "payload": ["session_id": thread, "text": "fixture"]],
+        ]], as: .wrongConversation)
+
+        // Messages that would hide or contradict content still fail instead of being previewed partially.
+        rejects(body([["id": "u", "role": "user", "content": [Any]()]]), as: .unsupportedContent)
         rejects(body([["id": "s", "role": "system", "text": "private"]]), as: .unsupportedContent)
         rejects(body([["id": "u", "role": "user", "text": "one", "content": "different"]]), as: .unsupportedContent)
+        rejects(body([["id": "u", "role": "user", "text": "private", "visibility": "private"]]), as: .unsupportedContent)
         rejects(["session_id": thread, "has_more": false, "chat_events": [
-            ["seq": 1, "message_id": "a", "event_name": "message.assistant", "visibility": "private", "payload": ["text": "private"]],
+            ["seq": 1, "message_id": "a", "event_name": "message.assistant", "visibility": "private",
+             "payload": ["text": "private"]],
         ]], as: .unsupportedContent)
     }
 

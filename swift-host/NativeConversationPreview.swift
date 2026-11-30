@@ -93,6 +93,11 @@ struct NativeConversationPreview: View {
             Text(conversation.completeness.notice)
                 .font(.footnote).foregroundStyle(NativeManagerPalette.secondary)
                 .accessibilityIdentifier("conversation.completeness")
+            if conversation.hasOmittedContent {
+                Text("部分消息含图片/附件或其他事件，已略过，请在网页核对。")
+                    .font(.footnote).foregroundStyle(NativeManagerPalette.secondary)
+                    .accessibilityIdentifier("conversation.omitted")
+            }
             if conversation.messages.isEmpty {
                 Text(conversation.completeness == .complete ? "此对话暂无消息。" : "本次读取未返回可预览消息，请在网页核对。")
                     .accessibilityIdentifier("conversation.empty")

@@ -40,6 +40,9 @@ struct ManagerConversation: Equatable {
 
     let messages: [Message]
     let completeness: Completeness
+    let hasOmittedContent: Bool
+
+    static let omittedContentPlaceholder = "（此消息含图片或附件，请在网页查看）"
 
     // Only the repository's existing history endpoint and parameters are used. No invented cursor.
     static func museHistoryPath(_ thread: String) throws -> String {
@@ -88,15 +91,29 @@ struct ManagerConversation: Equatable {
         var output: [(sequence: UInt64, message: Message)] = []
         var ids = Set<String>()
         var sequences = Set<UInt64>()
+        var hasOmittedContent = false
         for row in rows {
             let rowScope = try scope(row, expected: expected)
+            let payloadCandidate: [String: Any]?
+            let payloadScope: Bool
+            if let candidate = row["payload"] as? [String: Any] {
+                payloadCandidate = candidate
+                payloadScope = try scope(candidate, expected: expected)
+            } else {
+                payloadCandidate = nil
+                payloadScope = false
+            }
+            guard rootScope || bodyScope || rowScope || payloadScope else { throw Failure.wrongConversation }
+
             let payload: [String: Any]
             let role: Message.Role
             if events {
                 guard let kind = row["event_name"] as? String else { throw Failure.invalidResponse }
-                // No schema for the other events' effect on the transcript has been verified.
-                guard ["message.user", "message.assistant"].contains(kind) else { throw Failure.unsupportedContent }
-                guard let fields = row["payload"] as? [String: Any] else { throw Failure.invalidResponse }
+                guard ["message.user", "message.assistant"].contains(kind) else {
+                    hasOmittedContent = true
+                    continue
+                }
+                guard let fields = payloadCandidate else { throw Failure.invalidResponse }
                 payload = fields
                 role = kind == "message.user" ? .user : .assistant
                 if role == .assistant {
@@ -110,8 +127,13 @@ struct ManagerConversation: Equatable {
                 role = known
                 if let visibility = row["visibility"] as? String, visibility != "public" { throw Failure.unsupportedContent }
             }
-            let payloadScope = try scope(payload, expected: expected)
-            guard rootScope || bodyScope || rowScope || payloadScope else { throw Failure.wrongConversation }
+            for fields in [row, payload] {
+                if let visibility = fields["visibility"], visibility as? String != "public" {
+                    throw Failure.unsupportedContent
+                }
+                if hasRichContent(fields) { hasOmittedContent = true }
+            }
+            let text = try messageText(payload, omitted: &hasOmittedContent)
             guard let id = (row["message_id"] ?? row["id"]) as? String, !id.isEmpty, id.utf8.count <= 256,
                   ids.insert(id).inserted else { throw Failure.invalidResponse }
             let sequence: UInt64
@@ -125,16 +147,10 @@ struct ManagerConversation: Equatable {
                 // Array order is retained for the existing `messages` response shape.
                 sequence = UInt64(output.count)
             }
-            for fields in [row, payload] {
-                if let visibility = fields["visibility"], visibility as? String != "public" {
-                    throw Failure.unsupportedContent
-                }
-                try rejectRichContent(fields)
-            }
-            let text = try messageText(payload)
             output.append((sequence, Message(id: id, role: role, text: text)))
         }
-        return Self(messages: output.sorted { $0.sequence < $1.sequence }.map { $0.message }, completeness: completeness)
+        return Self(messages: output.sorted { $0.sequence < $1.sequence }.map { $0.message },
+            completeness: completeness, hasOmittedContent: hasOmittedContent)
     }
 
     private static func scope(_ row: [String: Any], expected: UUID) throws -> Bool {
@@ -143,35 +159,55 @@ struct ManagerConversation: Equatable {
         return true
     }
 
-    private static func rejectRichContent(_ fields: [String: Any]) throws {
-        // Do not silently omit known rich content.
+    private static func hasRichContent(_ fields: [String: Any]) -> Bool {
         for key in ["artifacts", "attachments", "files", "images", "videos", "presentation"] {
-            if let value = fields[key], !(value is NSNull) {
-                if let values = value as? [Any], values.isEmpty { continue }
-                if let values = value as? [String: Any], values.isEmpty { continue }
-                throw Failure.unsupportedContent
-            }
+            guard let value = fields[key], !(value is NSNull) else { continue }
+            if let values = value as? [Any], values.isEmpty { continue }
+            if let values = value as? [String: Any], values.isEmpty { continue }
+            return true
         }
+        return false
     }
 
-    private static func messageText(_ fields: [String: Any]) throws -> String {
+    private static func messageText(_ fields: [String: Any], omitted: inout Bool) throws -> String {
+        var messageOmitted = hasRichContent(fields)
         let text: String
-        if let value = fields["content"] as? String { text = value }
-        else if let parts = fields["content"] as? [[String: Any]], !parts.isEmpty {
+        if let value = fields["content"] as? String {
+            text = value
+        } else if let parts = fields["content"] as? [[String: Any]], !parts.isEmpty {
             var pieces: [String] = []
             for part in parts {
-                guard part["type"] as? String == "text", let value = part["text"] as? String else {
-                    throw Failure.unsupportedContent
+                guard let type = part["type"] as? String else { throw Failure.invalidResponse }
+                if type == "text" {
+                    guard let value = part["text"] as? String else { throw Failure.invalidResponse }
+                    pieces.append(value)
+                } else {
+                    messageOmitted = true
                 }
-                pieces.append(value)
             }
-            text = pieces.joined()
+            text = pieces.isEmpty && messageOmitted ? omittedContentPlaceholder : pieces.joined()
+        } else if let part = fields["content"] as? [String: Any] {
+            guard part["type"] as? String != "text" else { throw Failure.invalidResponse }
+            messageOmitted = true
+            text = omittedContentPlaceholder
         } else if fields["content"] == nil || fields["content"] is NSNull {
-            guard let value = fields["text"] as? String else { throw Failure.unsupportedContent }
-            text = value
-        } else { throw Failure.unsupportedContent }
+            if let value = fields["text"] as? String {
+                text = value
+            } else if messageOmitted {
+                text = omittedContentPlaceholder
+            } else {
+                throw Failure.unsupportedContent
+            }
+        } else {
+            throw Failure.unsupportedContent
+        }
         if let alternate = fields["text"], alternate as? String != text { throw Failure.unsupportedContent }
-        guard !text.isEmpty else { throw Failure.unsupportedContent }
+        if text.isEmpty {
+            guard messageOmitted else { throw Failure.unsupportedContent }
+            omitted = true
+            return omittedContentPlaceholder
+        }
+        if messageOmitted { omitted = true }
         guard text.utf8.count <= 1024 * 1024 else { throw Failure.capacity }
         return text
     }

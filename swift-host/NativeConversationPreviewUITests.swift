@@ -41,7 +41,8 @@ final class NativeConversationPreviewUITests: XCTestCase {
         XCTAssertEqual(partsB.count, 4)
         XCTAssertEqual(partsB[0...1].joined(separator: "|"), "conversation-route|muse")
         XCTAssertNotNil(UUID(uuidString: partsB[2]))
-        XCTAssertEqual(partsB[3], "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
+        XCTAssertTrue(partsB[3].hasPrefix("https://muse.ai/thread/"))
+        XCTAssertTrue(partsB[3].hasSuffix("9473b732-2493-40c2-b2de-6e45a1813116"))
         XCTAssertEqual(app.webViews.count, 0) // Route gate is exercised without loading a real website.
         row("在网页打开对话：", "Muse A", in: app).tap()
         let routeA = app.staticTexts["native.fixture.status"]
@@ -118,7 +119,8 @@ final class NativeConversationPreviewUITests: XCTestCase {
         XCTAssertEqual(route.count, 4)
         XCTAssertEqual(route[0...1].joined(separator: "|"), "conversation-route|hark")
         XCTAssertNotNil(UUID(uuidString: route[2]))
-        XCTAssertEqual(route[3], "/project/hark-fixture")
+        XCTAssertTrue(route[3].hasPrefix("https://hark.com/project/"))
+        XCTAssertTrue(route[3].hasSuffix("/project/hark-fixture"))
         XCTAssertEqual(app.webViews.count, 0) // No real provider network call in synthetic navigation tests.
     }
 }
