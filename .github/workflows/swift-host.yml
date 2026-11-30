@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - 'fix/swift-host-account-refresh'
-      # temporary validate: 触发本分支 macOS Swift 测试，验证通过后移除
-      - 'feat/ios-native-conversation-preview'
   pull_request:
     paths:
       - 'src/**'
