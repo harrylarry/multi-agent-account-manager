@@ -30,6 +30,8 @@ targets:
       - NativeApprovalView.swift
       - ManagerSessions.swift
       - ManagerSessionCache.swift
+      - ManagerConversation.swift
+      - NativeConversationPreview.swift
       - ManagerSendLedger.swift
       - HarkAccountReader.swift
       - HarkReplyTracker.swift
@@ -77,6 +79,7 @@ targets:
     platform: iOS
     sources:
       - ManagerCoreTests.swift
+      - ManagerConversationTests.swift
     dependencies:
       - target: DiehaoManager
     settings:
@@ -87,6 +90,7 @@ targets:
     platform: iOS
     sources:
       - ManagerTests.swift
+      - NativeConversationPreviewUITests.swift
     dependencies:
       - target: DiehaoManager
     settings:

@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
 
-private enum NativeManagerPalette {
+enum NativeManagerPalette {
     static let ink = color(0x182639, 0xeaf0f8)
     static let secondary = color(0x516174, 0xa6b6cb)
     static let blue = color(0x2555b4, 0x9cbdff)
@@ -270,6 +270,22 @@ final class NativeManager: ObservableObject {
         }
     }
 
+    func openThread(_ thread: Thread) {
+        #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+        if ProcessInfo.processInfo.environment["DIEHAO_CONVERSATION_PREVIEW_FIXTURE"] != nil {
+            perform {
+                let destination = try await self.sessions.threadWebDestination(provider: thread.account.provider,
+                    uuid: thread.account.id, id: thread.threadID)
+                self.fixtureStatus = "conversation-route|\(thread.account.provider)|\(thread.account.id)|\(destination)"
+            }
+            return
+        }
+        #endif
+        perform {
+            try await self.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
+        }
+    }
+
     func perform(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else {
             notice = "正在处理上一项操作，请稍候。"
@@ -523,6 +539,7 @@ struct NativeManagerView: View {
     @State private var searchScope: SearchScope = .all
     @State private var groupFilters: [String: String] = [:]
     @State private var reordering = false
+    @State private var previewThread: NativeManager.Thread?
     @State private var removing: NativeManager.Account?
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
@@ -539,7 +556,9 @@ struct NativeManagerView: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
                 #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
-                if let status = manager.fixtureStatus { Text(status) }
+                if let status = manager.fixtureStatus {
+                    Text(status).accessibilityIdentifier("native.fixture.status")
+                }
                 #endif
                 if let message = manager.notice {
                     Text(message).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
@@ -583,6 +602,13 @@ struct NativeManagerView: View {
         .background(LinearGradient(stops: [.init(color: NativeManagerPalette.wash, location: 0),
             .init(color: NativeManagerPalette.page, location: 0.48)], startPoint: .topLeading, endPoint: .bottomTrailing))
         .sheet(isPresented: $reordering) { NativeAccountOrderView(manager: manager) }
+        .sheet(item: $previewThread) { thread in
+            NativeConversationPreview(manager: manager, thread: thread).id(thread.id)
+        }
+        .onChange(of: manager.provider) { _, _ in previewThread = nil }
+        .onChange(of: manager.page) { _, _ in previewThread = nil }
+        .onChange(of: manager.activeKey) { _, key in if key != nil { previewThread = nil } }
+        .onChange(of: manager.switchingKey) { _, key in if key != nil { previewThread = nil } }
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("移除", role: .destructive) {
                 guard let account = removing else { return }
@@ -945,11 +971,35 @@ struct NativeManagerView: View {
                 let alias = manager.page == .search ? service + " · " + thread.account.alias : thread.account.alias
                 let date = thread.updatedAt > 0 ? Date(timeIntervalSince1970: thread.updatedAt / 1_000).formatted(date: .abbreviated, time: .omitted) : nil
                 let subtitle = date.map { alias + " · " + $0 } ?? alias
-                row(thread.title, detail: subtitle, icon: "bubble.left") {
-                    manager.perform {
-                        try await manager.sessions.openThread(provider: thread.account.provider, uuid: thread.account.id, id: thread.threadID)
+                HStack(spacing: 0) {
+                    Button { previewThread = thread } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "bubble.left").foregroundStyle(NativeManagerPalette.blue).frame(width: 30)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: thread.title).foregroundStyle(NativeManagerPalette.ink)
+                                Text(subtitle).font(.caption).foregroundStyle(NativeManagerPalette.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.leading, 11).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(manager.busy)
+                    .accessibilityLabel("预览对话：" + thread.title + "，" + subtitle)
+                    .accessibilityIdentifier("conversation.preview.\(thread.id)")
+                    Button { manager.openThread(thread) } label: {
+                        Image(systemName: "arrow.up.right")
+                            .foregroundStyle(NativeManagerPalette.blue).frame(width: 48, height: 56)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(manager.busy)
+                    .accessibilityLabel("在网页打开对话：" + thread.title + "，" + subtitle)
+                    .accessibilityIdentifier("conversation.web.\(thread.id)")
                 }
+                .background(NativeManagerPalette.surface, in: RoundedRectangle(cornerRadius: 16))
                 if thread.account.authenticated {
                     Button(artifactThread == thread.id ? "收起产物" : "产物") {
                         if artifactThread == thread.id {

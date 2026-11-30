@@ -73,6 +73,7 @@ jobs:
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/NativeConversationPreviewUITests \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \

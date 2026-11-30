@@ -43,6 +43,7 @@ final class ManagerSessions {
     private var profileWork = Set<String>()
     private var quotaProfiles = Set<String>()
     private var accountQueries: [String: [UUID: QueryCancellation]] = [:]
+    private var conversationRevisions: [String: UUID] = [:]
     private var quotaBatchRunning = false
     private var lastQuotaSync: TimeInterval?
     private var quotaRequests: [String: Task<[String: Any], Error>] = [:]
@@ -50,6 +51,7 @@ final class ManagerSessions {
     private var fixtureQuotaReads = 0
     private var fixtureApprovalReads = 0
     private var fixtureUnreadReads = 0
+    private var fixturePreviewReads: [String: Int] = [:]
     #endif
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     private var fixtureSendCounts: [String: Int] = [:]
@@ -155,6 +157,7 @@ final class ManagerSessions {
 
     func beginProfileWork(_ uuid: String) throws {
         try requireIdleProfile(uuid)
+        conversationRevisions[uuid.lowercased()] = UUID()
         profileWork.insert(uuid)
     }
 
@@ -163,6 +166,7 @@ final class ManagerSessions {
     }
 
     func cancelAccountWork(_ uuid: String) {
+        conversationRevisions[uuid.lowercased()] = UUID()
         if let queries = accountQueries[uuid] {
             for cancellation in queries.values { cancellation.cancel() }
         }
@@ -264,6 +268,40 @@ final class ManagerSessions {
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
+        // Explicit simulator-only synthetic data. No account/API traffic is used by preview UI tests.
+        if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
+           let fixture = env["DIEHAO_CONVERSATION_PREVIEW_FIXTURE"] {
+            switch request["kind"] as? String {
+            case "conversation":
+                fixturePreviewReads[uuid, default: 0] += 1
+                try await Task.sleep(for: .milliseconds(fixture == "slow" ? 1_500 : 350))
+                if fixture == "retry", fixturePreviewReads[uuid] == 1 {
+                    throw SessionError(message: "synthetic private server detail must not render")
+                }
+                let file = try ManagerAccountFile.load(accountFile)
+                let index = try file.index(provider: provider, id: uuid)
+                let alias = file.accounts[index]["alias"] as? String ?? "fixture"
+                let rows: [[String: Any]] = fixture == "empty" ? [] : [
+                    ["id": "fixture-user", "role": "user", "text": "合成用户正文 · " + alias],
+                    ["id": "fixture-assistant", "role": "assistant", "text": "合成助手正文 · " + alias],
+                ]
+                guard let thread = request["threadId"] as? String else { throw ManagerConversation.Failure.invalidID }
+                var body: [String: Any] = ["session_id": thread,
+                    "has_more": fixture == "partial", "messages": rows]
+                if fixture == "unknown" { body.removeValue(forKey: "has_more") }
+                return ["history": try JSONSerialization.data(withJSONObject: ["result": body])]
+            case "list":
+                return ["items": [["id": provider == "muse" ? "9473b732-2493-40c2-b2de-6e45a1813116" : "hark-fixture",
+                    "title": "合成预览会话", "updatedAtMs": 1_700_000_000_000]]]
+            case "nativeQuota": return ["ok": false, "quota": NSNull(), "error": "合成测试不查询额度"]
+            case "unreadCount": return ["count": 0]
+            case "observeTasks": return ["activity": "idle", "completed": [], "pending": NSNull()]
+            case "verifyHarkThread":
+                guard request["threadId"] as? String == "hark-fixture" else { throw ManagerConversation.Failure.invalidID }
+                return ["main": false]
+            default: break
+            }
+        }
         if env["DIEHAO_SESSION_FIXTURE"].flatMap(UUID.init(uuidString:)) != nil,
            env["DIEHAO_ACCOUNT_REFRESH_FIXTURE"] == "1" {
             switch request["kind"] as? String {
@@ -420,7 +458,7 @@ final class ManagerSessions {
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         let readKinds = provider == "hark" ?
             ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "observeTasks"] :
-            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic"]
+            ["list", "conversation", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic"]
         if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
@@ -463,6 +501,9 @@ final class ManagerSessions {
                 case "list":
                     let data = try await reader.query(path: "/api/session/list", cancellation: cancellation)
                     result = ["items": try MuseAccountReader.sessions(data)]
+                case "conversation":
+                    let path = try ManagerConversation.museHistoryPath(timed["threadId"] as? String ?? "")
+                    result = ["history": try await reader.query(path: path, cancellation: cancellation)]
                 case "unreadCount":
                     result = ["count": try await reader.unreadCount(cancellation: cancellation)]
                 case "history":
@@ -1133,6 +1174,34 @@ final class ManagerSessions {
         return items
     }
 
+    /// Only an opaque routing digest and navigation generation leave the session layer. No credentials are exposed.
+    func conversationContext(provider: String, uuid: String) throws -> String {
+        guard !profileWork.contains(uuid.lowercased()) else { throw CancellationError() }
+        let request = try queryRequest(kind: "conversation", provider: provider, uuid: uuid)
+        guard let context = request["context"] as? String else { throw ManagerConversation.Failure.invalidResponse }
+        let revision = conversationRevisions[uuid.lowercased()]?.uuidString ?? "initial"
+        return "\(nextSequence):" + revision + ":" + context
+    }
+
+    func conversation(provider: String, uuid: String, thread: String) async throws -> ManagerConversation {
+        try Task.checkCancellation()
+        // Hark's verified poll snapshot is not proof of a full transcript. Do not guess another API.
+        if provider == "hark" {
+            guard HarkAccountReader.validID(thread) else { throw ManagerConversation.Failure.invalidID }
+            throw ManagerConversation.Failure.harkHistoryUnverified
+        }
+        guard provider == "muse" else { throw ManagerConversation.Failure.invalidID }
+        _ = try ManagerConversation.museHistoryPath(thread)
+        let context = try conversationContext(provider: provider, uuid: uuid)
+        var request = try queryRequest(kind: "conversation", provider: provider, uuid: uuid)
+        request["threadId"] = thread
+        let result = try await query(request, provider: provider, uuid: uuid)
+        try Task.checkCancellation()
+        guard try conversationContext(provider: provider, uuid: uuid) == context else { throw CancellationError() }
+        guard let data = result["history"] as? Data else { throw ManagerConversation.Failure.invalidResponse }
+        return try ManagerConversation.museHistory(data, thread: thread)
+    }
+
     func threadArtifacts(provider: String, uuid: String, thread: String) async throws -> [String: Any] {
         let kind = provider == "muse" ? "museArtifacts" : "harkArtifacts"
         var request = try queryRequest(kind: kind, provider: provider, uuid: uuid)
@@ -1181,7 +1250,9 @@ final class ManagerSessions {
         fingerprintRun?.cancel()
     }
 
-    func openThread(provider: String, uuid: String, id: String) async throws {
+    /// Resolve and revalidate the account-bound destination without presenting it. Simulator tests use this
+    /// same production route gate, then inspect the destination without loading a real provider website.
+    func threadWebDestination(provider: String, uuid: String, id: String) async throws -> String {
         let sequence = nextSequence
         var request = try queryRequest(kind: "openThread", provider: provider, uuid: uuid)
         request["threadId"] = id
@@ -1191,10 +1262,9 @@ final class ManagerSessions {
             request["kind"] = "verifyHarkThread"
             let result = try await query(request, provider: provider, uuid: uuid)
             guard let main = result["main"] as? Bool else { throw SessionError(message: "Hark 会话归属未核验。") }
-            destination = main ? "https://hark.com/chat" : "https://hark.com/project/\(id)"
+            destination = try ManagerConversation.webURL(provider: provider, thread: id, harkMain: main)
         } else {
-            guard let thread = UUID(uuidString: id) else { throw SessionError(message: "会话标识无效。") }
-            destination = "https://muse.ai/thread/\(thread.uuidString.lowercased())"
+            destination = try ManagerConversation.webURL(provider: provider, thread: id)
         }
         guard nextSequence == sequence, session == nil, UIApplication.shared.applicationState == .active else {
             throw SessionError(message: "页面已切换，请重新选择会话。")
@@ -1203,6 +1273,11 @@ final class ManagerSessions {
         guard current["context"] as? String == request["context"] as? String else {
             throw SessionError(message: "账号设置有变化，会话读取已停止。")
         }
+        return destination
+    }
+
+    func openThread(provider: String, uuid: String, id: String) async throws {
+        let destination = try await threadWebDestination(provider: provider, uuid: uuid, id: id)
         var spec = try ManagerAccountFile.load(accountFile).openSession(provider: provider, id: uuid)
         spec["entryUrl"] = destination
         try show(spec)
