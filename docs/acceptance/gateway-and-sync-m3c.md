@@ -1,6 +1,6 @@
 # HTTPS 网关定向复验与 Hark 只读同步
 
-候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。解析器 CI 通过，本地解析器 7 项及 JavaScript 14 项通过。Intel 与替代 Apple Silicon 作业均在分配 Runner 前取消，Swift 回归和 IPA 为 `BLOCKED`。替代流水线配置检出同一候选 SHA。[Intel CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46755659968) · [Apple Silicon CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46758555156)
+候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。首轮 Intel 与 Apple Silicon 均在分配 Runner 前取消。后续 Intel 复跑检出相同候选提交，iOS 26.2 核心 XCTest、四项 XCUITest、Swift 生成的日常、单次与批次 ZIP 解析均通过。独立未签名 arm64 IPA 已构建，包内 SHA 已校验，下载包随附 IPA SHA-256 文件。两项真机复验待回执。[后续 Intel 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951) · [测试 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951/artifacts/15549146488)
 
 ## HTTPS 网关
 
