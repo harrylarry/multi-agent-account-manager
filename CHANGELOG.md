@@ -4,10 +4,10 @@
 
 ## 0.2.1（Swift iOS 首发）
 
-- 原生 Swift 宿主使用原包标识 `com.ldjx.accountmanager`，构建号 2，最低 iOS 26.0，提供 arm64 未签名 IPA。覆盖时沿用原签名身份和 App ID。原账号 UUID、网页登录态、代理凭据和缓存的真机续用仍待逐项验收。[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)
+- 原生 Swift 宿主使用原包标识 `com.ldjx.accountmanager`，构建号 2，最低 iOS 26.0，提供 arm64 未签名 IPA。覆盖时沿用原签名身份和 App ID。原账号 UUID、网页登录态、代理凭据和缓存的真机续用仍待逐项验收。[PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) [覆盖验收 #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41)
 - 集成下拉进度、额度和未读刷新修复。用户回报「已经可以正常刷新」，未单列实际构建 SHA，也未分项回报下拉提示与进度、详情额度和未读。[刷新修复](https://github.com/harrylarry/multi-agent-account-manager/commit/0ee258086ebb9c756ce65e81047e43f9bca752fb)
-- Swift 工作流从最终 `main` 构建发布 IPA，并用包体生成 iOS 更新清单。应用内兼容 GitHub 的 `ios-v*` 标签。
-- T2–T10 独立 Swift App 作为历史原型收尾，各阶段记录与仍有效的验收要求见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。
+- 正式标签 ios-v0.2.1 指向 6fef305，最终 main 构建生成发布 IPA、校验文件和 iOS 更新清单。更新与公开包见 [Release](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) 和 [Actions](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46298000508)。
+- T2–T10 独立 Swift App 作为历史原型收尾，各阶段记录见 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。正式真机验收分别在 [#41](https://github.com/harrylarry/multi-agent-account-manager/issues/41)、[#42](https://github.com/harrylarry/multi-agent-account-manager/issues/42) 与 [#43](https://github.com/harrylarry/multi-agent-account-manager/issues/43) 记录。
 
 ## 0.2.0（2026-11-28，T1 骨架合入 main）
 
