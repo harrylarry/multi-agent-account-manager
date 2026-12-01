@@ -2,6 +2,32 @@ import XCTest
 
 final class ManagerTests: XCTestCase {
     @MainActor
+    func testNativeDiagnosticPreview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launch()
+        let manage = app.buttons["管理"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 30))
+        manage.tap()
+        let pane = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "日常故障诊断")).firstMatch
+        XCTAssertTrue(pane.waitForExistence(timeout: 10))
+        pane.tap()
+        let preview = app.buttons["diagnostics-cookie-preview"]
+        let input = app.textFields["diagnostics-cookie-input"]
+        if !input.isHittable { app.swipeUp() }
+        XCTAssertTrue(input.isHittable)
+        preview.tap()
+        let result = app.staticTexts["diagnostics-cookie-result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.label.contains("请先粘贴"))
+        input.tap()
+        input.typeText("sample=synthetic")
+        preview.tap()
+        XCTAssertTrue(result.label.contains("预览通过"))
+    }
+
+    @MainActor
     func testManagerLocalStorageSurvivesProcessRestart() {
         let app = XCUIApplication()
         app.launchEnvironment["DIEHAO_MANAGER_STORAGE_FIXTURE"] = "write"

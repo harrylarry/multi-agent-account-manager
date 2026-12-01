@@ -9,8 +9,15 @@ targets:
   DiehaoManager:
     type: application
     platform: iOS
+    info:
+      path: Info.generated.plist
+      properties:
+        DiehaoGitSHA: "$(DIEHAO_GIT_SHA)"
     sources:
       - App.swift
+      - DiagnosticRecorder.swift
+      - DiagnosticReport.swift
+      - DiagnosticView.swift
       - Resources.xcassets
       - FingerprintDetector.swift
       - FingerprintReference.swift

@@ -1,0 +1,172 @@
+import Foundation
+
+struct DiagnosticReport {
+    struct Manifest: Encodable {
+        let schemaVersion = 1
+        let reportID: UUID
+        let exportedAt: Date
+        let build: DiagnosticBuild
+        let deviceModel: String
+        let systemVersion: String
+        let executionEnvironment: String
+        let scope: Scope
+        let eventCount: Int
+        let persistenceIssue: DiagnosticRecorder.PersistenceIssue?
+        let missingEvidence: [String]
+    }
+
+    struct Scope: Encodable {
+        let from: Date
+        let through: Date
+        let feature: DiagnosticFeature?
+        let latestFailure: Bool
+    }
+
+    let manifest: Manifest
+    let events: [DiagnosticEvent]
+
+    init(snapshot: DiagnosticRecorder.Snapshot, scope: Scope, build: DiagnosticBuild = .current,
+         deviceModel: String, systemVersion: String) {
+        let selected = snapshot.events.filter {
+            scope.from <= $0.timestamp && $0.timestamp <= scope.through &&
+            (scope.feature == nil || scope.feature == $0.feature)
+        }
+        if scope.latestFailure {
+            let id = selected.last(where: { $0.kind == .failed })?.traceID
+            events = snapshot.events.filter { $0.traceID == id }
+        } else {
+            events = selected
+        }
+        var gaps = ["automatedRun", "networkMetrics", "protocolEvents", "businessState", "installationSignature"]
+        if build.gitSHA == nil { gaps.append("buildGitSHA") }
+        if events.isEmpty { gaps.append("matchingEvents") }
+        #if targetEnvironment(simulator)
+        let environment = "simulator"
+        #else
+        let environment = "device"
+        #endif
+        manifest = Manifest(reportID: UUID(), exportedAt: .now, build: build,
+                            deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: scope,
+                            eventCount: events.count, persistenceIssue: snapshot.persistenceIssue,
+                            missingEvidence: gaps)
+    }
+
+    var summary: String {
+        var output = """
+        # Diehao diagnostics
+
+        Build: \(manifest.build.version) (\(manifest.build.number))
+        Git: \(manifest.build.gitSHA ?? "UNVERIFIED")
+        Events: \(events.count)
+
+        """
+        for failure in events.filter({ $0.kind == .failed }).suffix(10) {
+            output += "\n- \(failure.feature.rawValue) / \(failure.stage.rawValue) / \(failure.code?.rawValue ?? "unknown")"
+        }
+        output += "\n\nRoot cause: UNVERIFIED\nMissing evidence: \(manifest.missingEvidence.joined(separator: ", "))\n"
+        if let issue = manifest.persistenceIssue { output += "Journal: \(issue.rawValue)\n" }
+        return output
+    }
+
+    func export() throws -> URL {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .secondsSince1970
+        var lines = Data()
+        for event in events {
+            lines.append(try encoder.encode(event))
+            lines.append(0x0a)
+        }
+        let archive = DiagnosticZIP.make([
+            ("manifest.json", try encoder.encode(manifest)),
+            ("summary.md", Data(summary.utf8)),
+            ("events.jsonl", lines)
+        ], date: manifest.exportedAt)
+        let directory = FileManager.default.temporaryDirectory.appending(path: "DiehaoDiagnosticExports")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory,
+                      includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("diehao-diagnostic-") && file.pathExtension == "zip" {
+            if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               modified < Date().addingTimeInterval(-86_400) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        let url = directory.appending(path: "diehao-diagnostic-\(manifest.reportID.uuidString).zip")
+        try archive.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+}
+
+// ZIP method 0 (stored). Reports have three short ASCII names and a bounded journal,
+// so all entry sizes and offsets fit in ZIP32.
+enum DiagnosticZIP {
+    static func make(_ entries: [(String, Data)], date: Date) -> Data {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let year = min(2107, max(1980, parts.year ?? 1980))
+        let zipDate = UInt16((year - 1980) << 9 | (parts.month ?? 1) << 5 | (parts.day ?? 1))
+        let zipTime = UInt16((parts.hour ?? 0) << 11 | (parts.minute ?? 0) << 5 | (parts.second ?? 0) / 2)
+        var data = Data()
+        var index = Data()
+        for (name, bytes) in entries {
+            let nameBytes = Data(name.utf8)
+            let size = UInt32(bytes.count)
+            let offset = UInt32(data.count)
+            var header = Data()
+            header.le(UInt16(20)) // Extractor version
+            header.le(UInt16(0)) // Flags
+            header.le(UInt16(0)) // Stored
+            header.le(zipTime)
+            header.le(zipDate)
+            header.le(checksum(bytes))
+            header.le(size)
+            header.le(size)
+            header.le(UInt16(nameBytes.count))
+            header.le(UInt16(0)) // Extra length
+
+            data.le(UInt32(0x04034b50))
+            data.append(header)
+            data.append(nameBytes)
+            data.append(bytes)
+
+            index.le(UInt32(0x02014b50))
+            index.le(UInt16(20)) // Creator version
+            index.append(header)
+            index.le(UInt16(0)) // Comment length
+            index.le(UInt16(0)) // Disk
+            index.le(UInt16(0)) // Internal attributes
+            index.le(UInt32(0)) // External attributes
+            index.le(offset)
+            index.append(nameBytes)
+        }
+        let indexOffset = UInt32(data.count)
+        data.append(index)
+        data.le(UInt32(0x06054b50))
+        data.le(UInt16(0))
+        data.le(UInt16(0))
+        data.le(UInt16(entries.count))
+        data.le(UInt16(entries.count))
+        data.le(UInt32(index.count))
+        data.le(indexOffset)
+        data.le(UInt16(0))
+        return data
+    }
+
+    private static let crcTable: [UInt32] = (0..<256).map { index in
+        var value = UInt32(index)
+        for _ in 0..<8 {
+            value = (value >> 1) ^ (value & 1 == 0 ? 0 : 0xedb88320)
+        }
+        return value
+    }
+
+    private static func checksum(_ bytes: Data) -> UInt32 {
+        ~bytes.reduce(UInt32.max) { ($0 >> 8) ^ crcTable[Int(($0 ^ UInt32($1)) & 0xff)] }
+    }
+}
+
+private extension Data {
+    mutating func le<T: FixedWidthInteger>(_ value: T) {
+        Swift.withUnsafeBytes(of: value.littleEndian) { append(contentsOf: $0) }
+    }
+}

@@ -3,6 +3,9 @@ dist
 dist-ssr
 swift-host/Assets/
 swift-host/DiehaoManager.xcodeproj/
+swift-host/Info.generated.plist
+diehao-diagnostic-*.zip
+__pycache__/
 swift-host/core/target/
 *.local
 .DS_Store

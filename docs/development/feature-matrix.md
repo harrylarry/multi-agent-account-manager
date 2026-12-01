@@ -4,6 +4,8 @@
 
 E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试名或运行。正式包各项设备状态均为 UNVERIFIED，受外部条件阻断的路径用 BLOCKED 描述。历史回执仅对应原包。
 
+#52 M1 始于 `DH-COOKIE-PREVIEW-01`（正式预览的通过与外域拒绝）和 `DH-PLATFORM-DIAGNOSTICS-01`（重启保留、ZIP 导出和私有交接）。两项均为人工启动、工具解析。当前 Swift CI 和设备验收待确认。[M1 用例与证据约定](../acceptance/diagnostics-m1.md) · [M2–M5 保留范围](current-progress.md#52-里程碑)
+
 | 功能 ID／有效性 | 原 Tauri（#15/#16） | 独立 Swift 原型 | 正式 Swift（#39） | 自动化和 CI | 真机证据及下一步 |
 | --- | --- | --- | --- | --- | --- |
 | DH-MUSE-AUTH／有效 | muse-native/control_plane.rs、cookie.rs、gateway.rs，#15/9f45a8e | T2 MuseCookies、T10 MuseActivityTransport | MuseAccountReader.connect、ManagerSessions.query、共享 AccountSessionCoordinator | Tauri d32511e 构建；Swift E2 用协议转录和合成登录，真实认证属 E1 | d32511e Noise/Ping 实机通过；正式需 #41/#42 真实登录及认证失效 |
