@@ -30,6 +30,8 @@ M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，�
 
 `79dbccf` 真机复验导出 5 个运行和 75 条事件，SHA 核对通过。唯一代理场景 SOCKS5 绑定、原生 HTTPS 可达、Muse 额度与授权网关均通过。未输入预期出口，SOCKS5 原生及 WebKit 出口仍为 `UNVERIFIED`。HTTP、HTTPS 本轮未执行，DNS 与 fail-closed 继续缺独立观测。[脱敏回执](../acceptance/proxy-batch-m3b.md#绑定修订版真机回执2026-12-02)
 
+`79dbccf` 后续三份独立代理批次通过 SHA 校验，合计 15 次运行、231 条事件。三种绑定通过。HTTP 与 SOCKS5 的原生及 WebKit 出口均匹配各自输入的预期值。HTTPS 两条出口均不匹配，根因未知。DNS 与 fail-closed 继续 `UNVERIFIED`。[三协议脱敏回执](../acceptance/proxy-batch-m3b.md#httphttpssocks5-分批复验)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
