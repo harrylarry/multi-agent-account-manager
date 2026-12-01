@@ -36,6 +36,8 @@ M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，�
 
 M3-C 首批 Hark 只读验收接入会话列表、未读，以及 REST、SSE 响应与 poll 快照。HTTPS 网关增加单次定向复验和三段 Noise 取证。`79dbccf` 的超时留在历史回执，约 10.002 秒与原请求配置吻合，根因待真机复验。`8de6746` 的 Swift 模拟器与 IPA 因 Intel 与 Apple Silicon Runner 均未分配而 `BLOCKED`。DNS 与 fail-closed 仍为 `UNVERIFIED`。[复验入口和范围](../acceptance/gateway-and-sync-m3c.md)
 
+等待 Apple Runner 期间，M3-C 在后续提交 `d708f07` 修复 Muse 先到的历史结束帧吞掉后续实时完成的问题，补强 Hark 同一事件跨 SSE/poll 去重、帧归属冲突和 poll 消息快照取证。Linux 上直接编译两个生产状态跟踪器，合成 Swift 回归及诊断解析器均通过。线上失效与重连、设备端实时事件、Muse 历史补查仍待对应验收。[同步状态 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46763356393)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
