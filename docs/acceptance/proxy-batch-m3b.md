@@ -22,6 +22,17 @@ M2 的上述本机演练及批次交接记为 `DEVICE_VERIFIED`，范围限该�
 
 `79dbccfabe21f50144af7fdea72c232a568b9077`（清单 v4）验证正式保存的代理池条目、三种协议的保存与本机读回、绑定原因分类及 Swift ZIP 解析。设备作业核对了包内 Git SHA 并生成 IPA SHA-256 文件。该独立预览版等待三种代理的原生和 WebKit 真实出口回执。[下载未签名 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015/artifacts/15528621120) · [Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015)
 
+### 绑定修订版真机回执（2026-12-02）
+
+私交批次 ZIP 的导出、5 个独立运行和 75 条结构化事件均通过精确 SHA 校验。20 条用例结果齐全。5 个计划场景均有记录，代理场景只有 SOCKS5。
+
+| 协议 | 绑定与连通性 | 原生与 WebKit 实际出口 |
+| --- | --- | --- |
+| SOCKS5 | 账号代理绑定 `PASS`。经绑定配置的原生 HTTPS 可达阶段成功。Muse 账号前置、原生额度，以及已授权的 VM 租约、网关令牌、Noise 和 Ping 均通过。 | 原生和 WebKit 均为 `UNVERIFIED/evidenceMissing`。未填独立预期出口 IP，原生仅探测可达性，WebKit 的出口请求未发起。 |
+| HTTP / HTTPS | 本批未纳入。 | 无本轮记录，实际出口继续 `UNVERIFIED`。 |
+
+`DEVICE_VERIFIED` 适用于该独立预览构建这一次 SOCKS5 绑定及已记录的业务和可达性阶段。DNS 和网络故障后的 fail-closed 缺独立观测，保持 `UNVERIFIED`。侧载签名及同容器版本仍按各自门禁验收。
+
 ## 一次配置和授权
 
 代理池保存可选条目，账号绑定保存实际出站路由。先为每个已获授权的非主力账号打开「账号详情 → 账号代理」，选择池条目并点「应用」，或保存手工配置。返回「代理与批次验收」，在「查看账号代理绑定状态」检查每个账号的绑定。协议选择栏只列出匹配该协议并且可在本机构建代理配置的账号。构建配置时可以核对 Keychain 口令能否读取，认证结果仍由实际连接决定。

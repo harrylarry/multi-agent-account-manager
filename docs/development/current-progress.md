@@ -28,6 +28,8 @@ M3-B 首批代理与 M2 中断演练纳入同一批次。报告格式支持批�
 
 M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，并显示账号当前绑定状态。Swift CI 通过正式保存路径和脱敏原因分类回归。旧报告锁定在 `proxyBinding/operationFailed`，历史具体根因仍未知。下一次使用同一批次复验三种代理的原生及 WebKit 出口。DNS 和网络 fail-closed 继续等待独立观测。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015) · [独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015/artifacts/15528621120)
 
+`79dbccf` 真机复验导出 5 个运行和 75 条事件，SHA 核对通过。唯一代理场景 SOCKS5 绑定、原生 HTTPS 可达、Muse 额度与授权网关均通过。未输入预期出口，SOCKS5 原生及 WebKit 出口仍为 `UNVERIFIED`。HTTP、HTTPS 本轮未执行，DNS 与 fail-closed 继续缺独立观测。[脱敏回执](../acceptance/proxy-batch-m3b.md#绑定修订版真机回执2026-12-02)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
