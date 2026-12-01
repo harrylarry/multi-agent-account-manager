@@ -1,0 +1,76 @@
+name: PR 51 Swift integration safety checks
+
+on:
+  push:
+    branches: ['verify/issue-52-pr51-integration']
+
+permissions:
+  contents: read
+
+jobs:
+  safety-simulator:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test startup, the send ledger, and acceptance history
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+            swift-host/project.yml > swift-host/project-intel.yml
+          xcodegen generate --spec swift-host/project-intel.yml
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, rows in devices.items() if runtime.endswith(".iOS-26-2")
+                     for d in rows if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
+            -only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
+            -resultBundlePath "$RUNNER_TEMP/Safety.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr51-integrated-safety-xcresult
+          path: ${{ runner.temp }}/Safety.xcresult
+          if-no-files-found: ignore
+  safety-device-build:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the device build and hash an isolated validation IPA
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+          sha=$(git rev-parse HEAD)
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Device" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO DIEHAO_GIT_SHA="$sha" build
+          app="$RUNNER_TEMP/Device/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$sha"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+          mkdir -p "$RUNNER_TEMP/Validation/Payload"
+          cp -R "$app" "$RUNNER_TEMP/Validation/Payload/"
+          cd "$RUNNER_TEMP/Validation"
+          ditto -c -k --keepParent Payload ../pr51-isolated-validation.ipa
+          cd "$RUNNER_TEMP"
+          shasum -a 256 pr51-isolated-validation.ipa | tee pr51-isolated-validation.ipa.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr51-isolated-validation
+          path: ${{ runner.temp }}/pr51-isolated-validation.ipa*
+          if-no-files-found: error
