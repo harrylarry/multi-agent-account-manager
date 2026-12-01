@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import DiehaoManager
 
 final class AcceptanceEngineTests: XCTestCase {
@@ -9,6 +10,26 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.filter { $0.key != "sseStatus" }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["pollSnapshot": false]) { _, new in new }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["sseStatus": 403]) { _, new in new }).outcome, .fail)
+    }
+
+    @MainActor
+    func testHarkWithoutAccountBlocksOnlyItsDependentReads() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let presenter = UIViewController()
+        let sessions = ManagerSessions(presenter: presenter, accountFile: root.appending(path: "accounts.json"),
+                                       onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let catalog = try AcceptanceCenter.catalog(sessions: sessions, account: nil)
+        let engine = AcceptanceEngine(catalog: catalog, store: AcceptanceStore(directory: root))
+        let ids = AcceptanceCenter.harkSyncIDs.union(["DH-COOKIE-PREVIEW-01"])
+        let run = try await engine.run(selecting: ids)
+        let byID = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0) })
+        XCTAssertEqual(byID["DH-HARK-ACCOUNT-STATE-01"]?.reason, .prerequisite)
+        for id in AcceptanceCenter.harkSyncIDs {
+            XCTAssertEqual(byID[id]?.reason, .dependency)
+            XCTAssertNil(byID[id]?.startedAt)
+        }
+        XCTAssertEqual(byID["DH-COOKIE-PREVIEW-01"]?.outcome, .pass)
     }
 
     func testBatchPreservesRunScopeAndExportsSwiftArchive() async throws {

@@ -405,7 +405,8 @@ final class ManagerSessions {
         accountQueries[key, default: [:]][id] = cancellation
         defer { accountQueries[key]?[id] = nil }
         let startedAt = ProcessInfo.processInfo.systemUptime
-        probe?.record(.sessionCookies, .started)
+        let cookieStage: DiagnosticStage = provider == "hark" ? .harkCookies : .sessionCookies
+        probe?.record(cookieStage, .started)
         let cookies: [[String]] = await withCheckedContinuation { continuation in
             var finished = false
             let finish: ([[String]]) -> Void = { pairs in
@@ -418,9 +419,9 @@ final class ManagerSessions {
                 finish(cookies.map { [$0.name, $0.value] })
             }
         }
-        if Task.isCancelled { probe?.record(.sessionCookies, .cancelled) }
-        else if cookies.isEmpty { probe?.record(.sessionCookies, .failed, code: .observationRejected) }
-        else { probe?.record(.sessionCookies, .succeeded) }
+        if Task.isCancelled { probe?.record(cookieStage, .cancelled) }
+        else if cookies.isEmpty { probe?.record(cookieStage, .failed, code: .observationRejected) }
+        else { probe?.record(cookieStage, .succeeded) }
         try Task.checkCancellation()
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
@@ -1178,7 +1179,8 @@ final class ManagerSessions {
     func checkAcceptanceAccount(_ id: UUID, provider: String, context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let probe = DiagnosticProbe(accountID: id, context: context)
         let uuid = id.uuidString.lowercased()
-        return try await probe.step(.accountRouting, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
+        let stage: DiagnosticStage = provider == "hark" ? .harkRouting : .accountRouting
+        return try await probe.step(stage, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
             let file = try ManagerAccountFile.load(accountFile)
             let row = file.accounts[try file.index(provider: provider, id: uuid)]
             guard (row["authState"] ?? row["auth_state"]) as? String == "authenticated" else {
@@ -1193,7 +1195,7 @@ final class ManagerSessions {
                             context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let uuid = id.uuidString.lowercased()
         let probe = DiagnosticProbe(accountID: id, context: context)
-        let request = try await probe.step(.accountRouting) {
+        let request = try await probe.step(.harkRouting) {
             try queryRequest(kind: kind, provider: "hark", uuid: uuid)
         }
         if kind == "harkDiagnostic" {

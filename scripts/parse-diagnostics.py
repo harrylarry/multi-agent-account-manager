@@ -20,7 +20,7 @@ STAGES = {
     "acceptanceSentinel": "DH-DEVICE-ACCEPTANCE-INFRA",
     **dict.fromkeys(("accountRouting", "sessionCookies", "vmLease", "gatewayToken"), "DH-MUSE-AUTH"),
     **dict.fromkeys(("noiseHandshake", "noiseClientHello", "noiseServerHello", "noiseClientFinish", "gatewayPing"), "DH-NOISE"),
-    **dict.fromkeys(("harkList", "harkUnread", "harkMain", "harkSSE", "harkPoll"), "DH-HARK-REST"),
+    **dict.fromkeys(("harkRouting", "harkCookies", "harkList", "harkUnread", "harkMain", "harkSSE", "harkPoll"), "DH-HARK-REST"),
     "quotaResponse": "DH-QUOTA",
     **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
                      "proxyConfigurationRejection"), "DH-PROXY-DNS"),
