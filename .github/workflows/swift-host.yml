@@ -37,26 +37,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/diagnostics_parser_test.py
-  diagnostics-device-compile:
-    # Independent compile evidence if the Apple Silicon simulator runners are unavailable.
-    # The target stays arm64/iPhoneOS; the simulator job still owns tests and IPA delivery.
-    if: github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics'
-    runs-on: macos-15-intel
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Compile the Swift diagnostics candidate for iPhoneOS
-        run: |
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --spec swift-host/project.yml
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/DiagnosticsCompile" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS build
   original-tauri-ipa:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/ios.yml
@@ -75,7 +55,9 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    # M1 uses the same iOS 26.2 tests on the Intel hosted image while arm64 runners
+    # are unavailable. The only IPA from this branch still targets arm64 iPhoneOS.
+    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     env:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
@@ -88,7 +70,14 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --spec swift-host/project.yml
+          spec=swift-host/project.yml
+          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true ]]; then
+            spec=swift-host/project-intel-simulator.yml
+            sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              swift-host/project.yml > "$spec"
+            grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          fi
+          xcodegen generate --spec "$spec"
       - name: Test native manager and UIKit navigation
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
@@ -102,6 +91,7 @@ jobs:
           ')
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
+          arch=$(uname -m)
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
@@ -113,7 +103,7 @@ jobs:
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$arch" ONLY_ACTIVE_ARCH=YES test
       - name: Parse the synthetic Swift diagnostic ZIP
         run: |
           output="$RUNNER_TEMP/DiagnosticFixture"
@@ -162,10 +152,11 @@ jobs:
           build_sha=$(git rev-parse HEAD)
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/SwiftPreview" CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath "$RUNNER_TEMP/SwiftPreview" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             DIEHAO_GIT_SHA="$build_sha" "${extra[@]}" build
           app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
           plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
           test ! -d "$app/Assets"

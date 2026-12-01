@@ -5,6 +5,7 @@ import Darwin
 @MainActor
 struct DiagnosticView: View {
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingInput: Bool
     @State private var from = Date().addingTimeInterval(-3600)
     @State private var through = Date()
     @State private var useNow = true
@@ -46,8 +47,12 @@ struct DiagnosticView: View {
                     TextField("测试输入", text: $input)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($editingInput)
+                        .submitLabel(.done)
+                        .onSubmit { editingInput = false }
                         .accessibilityIdentifier("diagnostics-cookie-input")
                     Button("预览 Cookie") {
+                        editingInput = false
                         do {
                             let result = try ManagerCookieCodec.observedPreview(input, provider: "muse")
                             previewResult = "预览通过 · \(result["count"] as? Int ?? 0) 条"

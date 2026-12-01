@@ -22,7 +22,8 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertTrue(result.label.contains("请先粘贴"))
         input.tap()
-        input.typeText("sample=synthetic")
+        input.typeText("sample=synthetic\n")
+        if !preview.isHittable { app.swipeUp() }
         preview.tap()
         XCTAssertTrue(result.label.contains("预览通过"))
     }
