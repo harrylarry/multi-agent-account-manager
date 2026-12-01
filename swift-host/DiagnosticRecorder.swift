@@ -5,17 +5,24 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case platform = "DH-PLATFORM"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
+    case museAuth = "DH-MUSE-AUTH"
+    case noise = "DH-NOISE"
+    case quota = "DH-QUOTA"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
     case acceptanceCase
+    case accountRouting, sessionCookies, vmLease, gatewayToken, noiseHandshake, gatewayPing, quotaResponse
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
         case .acceptanceCase: return .acceptance
+        case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
+        case .noiseHandshake, .gatewayPing: return .noise
+        case .quotaResponse: return .quota
         default: return .platform
         }
     }
@@ -27,6 +34,55 @@ enum DiagnosticKind: String, Codable {
 
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
+    case operationFailed, observationRejected, requestTimedOut
+}
+
+struct DiagnosticProbe: Sendable {
+    let traceID: UUID
+    let context: AcceptanceContext?
+    let account: UUID?
+
+    @MainActor
+    init(accountID: UUID?, context: AcceptanceContext? = nil) {
+        self.traceID = context?.traceID ?? UUID()
+        self.context = context
+        self.account = DiagnosticRecorder.shared.accountAlias(accountID)
+    }
+
+    func record(_ stage: DiagnosticStage, _ kind: DiagnosticKind, code: DiagnosticCode? = nil,
+                elapsed: Int? = nil) {
+        DiagnosticRecorder.shared.record(stage, kind, traceID: traceID, account: account, elapsed: elapsed,
+                                         code: code, runID: context?.runID, testID: context?.testID)
+    }
+
+    func step<T>(_ stage: DiagnosticStage, validates: (T) -> Bool = { _ in true },
+                 operation: () async throws -> T) async throws -> T {
+        let start = ContinuousClock.now
+        record(stage, .started)
+        do {
+            let result = try await operation()
+            try Task.checkCancellation()
+            let duration = start.duration(to: .now).components
+            let elapsed = Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
+            if validates(result) { record(stage, .succeeded, elapsed: elapsed) }
+            else { record(stage, .failed, code: .observationRejected, elapsed: elapsed) }
+            return result
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                record(stage, .cancelled)
+                throw CancellationError()
+            }
+            let code: DiagnosticCode = (error as? URLError)?.code == .timedOut ? .requestTimedOut : .operationFailed
+            record(stage, .failed, code: code)
+            throw error
+        }
+    }
+
+    static func step<T>(_ probe: Self?, _ stage: DiagnosticStage, validates: (T) -> Bool = { _ in true },
+                        operation: () async throws -> T) async throws -> T {
+        guard let probe else { return try await operation() }
+        return try await probe.step(stage, validates: validates, operation: operation)
+    }
 }
 
 struct DiagnosticBuild: Codable, Equatable {

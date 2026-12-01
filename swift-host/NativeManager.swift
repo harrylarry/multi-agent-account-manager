@@ -587,7 +587,7 @@ struct NativeManagerView: View {
         .sheet(isPresented: $reordering) { NativeAccountOrderView(manager: manager) }
         #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
         .sheet(isPresented: $showDiagnostics) { DiagnosticView() }
-        .sheet(isPresented: $showAcceptance) { AcceptanceCenterView() }
+        .sheet(isPresented: $showAcceptance) { AcceptanceCenterView(manager: manager) }
         #endif
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("移除", role: .destructive) {

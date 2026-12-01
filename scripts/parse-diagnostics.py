@@ -16,9 +16,13 @@ STAGES = {
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    **dict.fromkeys(("accountRouting", "sessionCookies", "vmLease", "gatewayToken"), "DH-MUSE-AUTH"),
+    **dict.fromkeys(("noiseHandshake", "gatewayPing"), "DH-NOISE"),
+    "quotaResponse": "DH-QUOTA",
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
-CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed"}
+CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
+         "operationFailed", "observationRejected", "requestTimedOut"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
@@ -196,7 +200,8 @@ def describe(manifest, events):
     for trace, items in traces.items():
         first = items[0]
         sha = first["build"].get("gitSHA", "UNVERIFIED")
-        lines.append(f'{first["feature"]} {trace} · event build {sha}')
+        name = first.get("testID", first["feature"])
+        lines.append(f'{name} {trace} · event build {sha}')
         if len(items) == 1 and first["kind"] == "observed":
             count = f' · aggregate {first["observedCount"]}' if "observedCount" in first else ""
             lines.append(f'  observed {first["stage"]}{count}')
@@ -205,7 +210,9 @@ def describe(manifest, events):
         failure_index = next((i for i, event in enumerate(items) if event["kind"] == "failed"), len(items))
         success = next((event["stage"] for event in reversed(items[:failure_index])
                         if event["kind"] == "succeeded"), "UNOBSERVED")
-        lines.append(f'  preview tap: {"observed" if entered else "unobserved"} · last successful stage: {success}')
+        if any(event["feature"] == "DH-COOKIE" for event in items):
+            lines.append(f'  preview tap: {"observed" if entered else "unobserved"}')
+        lines.append(f'  last successful stage: {success}')
         if failure_index < len(items):
             failure = items[failure_index]
             fingerprint = f'{failure["feature"]}/{failure["stage"]}/{failure["code"]}'

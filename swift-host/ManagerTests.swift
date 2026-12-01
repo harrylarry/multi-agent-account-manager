@@ -2,6 +2,24 @@ import XCTest
 
 final class ManagerTests: XCTestCase {
     @MainActor
+    func testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launch()
+        let manage = app.buttons["管理"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 30))
+        manage.tap()
+        let center = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "开发者验收")).firstMatch
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        center.tap()
+        app.buttons["运行核心验收"].tap()
+        let results = app.descendants(matching: .any)
+        XCTAssertTrue(results["acceptance-result-DH-MUSE-ACCOUNT-STATE-01-BLOCKED"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(results["acceptance-result-DH-COOKIE-PREVIEW-01-PASS"].firstMatch.exists)
+    }
+
+    @MainActor
     func testAcceptanceCenterRunsCookieCasesAndKeepsHistory() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -260,7 +260,7 @@ final class ManagerSessions {
     }
 
     private func query(
-        _ request: [String: Any], provider: String, uuid: String
+        _ request: [String: Any], provider: String, uuid: String, probe: DiagnosticProbe? = nil
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
@@ -403,6 +403,7 @@ final class ManagerSessions {
         accountQueries[key, default: [:]][id] = cancellation
         defer { accountQueries[key]?[id] = nil }
         let startedAt = ProcessInfo.processInfo.systemUptime
+        probe?.record(.sessionCookies, .started)
         let cookies: [[String]] = await withCheckedContinuation { continuation in
             var finished = false
             let finish: ([[String]]) -> Void = { pairs in
@@ -415,6 +416,9 @@ final class ManagerSessions {
                 finish(cookies.map { [$0.name, $0.value] })
             }
         }
+        if Task.isCancelled { probe?.record(.sessionCookies, .cancelled) }
+        else if cookies.isEmpty { probe?.record(.sessionCookies, .failed, code: .observationRejected) }
+        else { probe?.record(.sessionCookies, .succeeded) }
         try Task.checkCancellation()
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
@@ -475,9 +479,11 @@ final class ManagerSessions {
                 case "listApprovals":
                     result = try await reader.approvals(cancellation: cancellation)
                 case "nativeQuota":
-                    result = try await reader.quota(cancellation: cancellation)
+                    result = try await DiagnosticProbe.step(probe, .quotaResponse, validates: Self.hasNativeQuota) {
+                        try await reader.quota(cancellation: cancellation)
+                    }
                 case "museDiagnostic":
-                    result = try await reader.diagnostic(cancellation: cancellation)
+                    result = try await reader.diagnostic(cancellation: cancellation, probe: probe)
                 case "decideApproval":
                     guard let raw = timed["decision"] as? [String: Any] else {
                         throw SessionError(message: "审批选择或标识无效")
@@ -677,7 +683,8 @@ final class ManagerSessions {
             let request = try queryRequest(kind: "nativeQuota", provider: "muse", uuid: id)
             let reading = try ManagerAccountFile.load(accountFile)
             let context = try reading.authenticatedRouting(provider: "muse", id: id)
-            let response = try await query(request, provider: "muse", uuid: id)
+            let response = try await query(request, provider: "muse", uuid: id,
+                                           probe: DiagnosticProbe(accountID: UUID(uuidString: id)))
             let payload = try ManagerSnapshot.editFile(accountFile) { file in
                 try Task.checkCancellation()
                 let ok = response["ok"] as? Bool == true
@@ -1146,11 +1153,42 @@ final class ManagerSessions {
         return try await query(request, provider: "hark", uuid: uuid)
     }
 
-    func diagnose(provider: String, uuid: String, timezone: String) async throws -> [String: Any] {
-        var request = try queryRequest(kind: provider == "hark" ? "harkDiagnostic" : "museDiagnostic",
-            provider: provider, uuid: uuid)
+    func diagnose(provider: String, uuid: String, timezone: String,
+                  acceptance: AcceptanceContext? = nil) async throws -> [String: Any] {
+        let probe = provider == "muse" ? DiagnosticProbe(accountID: UUID(uuidString: uuid), context: acceptance) : nil
+        var request = try await DiagnosticProbe.step(probe, .accountRouting) {
+            try queryRequest(kind: provider == "hark" ? "harkDiagnostic" : "museDiagnostic", provider: provider, uuid: uuid)
+        }
         request["timezone"] = timezone
-        return try await query(request, provider: provider, uuid: uuid)
+        return try await query(request, provider: provider, uuid: uuid, probe: probe)
+    }
+
+    func checkMuseAcceptanceAccount(_ id: UUID, context: AcceptanceContext) async throws {
+        let probe = DiagnosticProbe(accountID: id, context: context)
+        _ = try await probe.step(.accountRouting) {
+            try ManagerAccountFile.load(accountFile).authenticatedRouting(provider: "muse", id: id.uuidString.lowercased())
+        }
+    }
+
+    func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext) async throws -> Bool {
+        let uuid = id.uuidString.lowercased()
+        let probe = DiagnosticProbe(accountID: id, context: context)
+        let request = try await probe.step(.accountRouting) {
+            try queryRequest(kind: "nativeQuota", provider: "muse", uuid: uuid)
+        }
+        let response = try await query(request, provider: "muse", uuid: uuid, probe: probe)
+        return Self.hasNativeQuota(response)
+    }
+
+    func acceptanceMuseGateway(_ id: UUID, context: AcceptanceContext) async throws -> Bool {
+        let response = try await diagnose(provider: "muse", uuid: id.uuidString.lowercased(), timezone: "UTC",
+                                          acceptance: context)
+        guard let status = response["status"] as? Int, response["noise"] as? Bool == true else { return false }
+        return (200..<300).contains(status)
+    }
+
+    private static func hasNativeQuota(_ response: [String: Any]) -> Bool {
+        response["ok"] as? Bool == true && (response["quota"] as? [String: Any])?.isEmpty == false
     }
 
     func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {

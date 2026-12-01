@@ -5,6 +5,7 @@ on:
     branches:
       - 'fix/swift-host-account-refresh'
       - 'feat/issue-52-m2-engine'
+      - 'feat/issue-52-m3a-muse-basics'
   pull_request:
     paths:
       - 'src/**'
@@ -77,22 +78,23 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine') && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine' || github.head_ref == 'feat/issue-52-m3a-muse-basics' || github.ref_name == 'feat/issue-52-m3a-muse-basics') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     env:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
       M2_ACCEPTANCE_ENGINE: ${{ github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine' }}
+      M3_MUSE_PREVIEW: ${{ github.head_ref == 'feat/issue-52-m3a-muse-basics' || github.ref_name == 'feat/issue-52-m3a-muse-basics' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: ${{ ((github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'feat/issue-52-m2-engine') && github.event.pull_request.head.sha) || github.sha }}
+          ref: ${{ ((github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'feat/issue-52-m2-engine' || github.head_ref == 'feat/issue-52-m3a-muse-basics') && github.event.pull_request.head.sha) || github.sha }}
       - name: Generate the Swift Xcode project
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           spec=swift-host/project.yml
-          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true || "$M2_ACCEPTANCE_ENGINE" == true ]]; then
+          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true || "$M2_ACCEPTANCE_ENGINE" == true || "$M3_MUSE_PREVIEW" == true ]]; then
             spec=swift-host/project-intel-simulator.yml
             sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
               swift-host/project.yml > "$spec"
@@ -113,8 +115,11 @@ jobs:
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
           ui=()
-          if [[ "$M2_ACCEPTANCE_ENGINE" == true ]]; then
+          if [[ "$M2_ACCEPTANCE_ENGINE" == true || "$M3_MUSE_PREVIEW" == true ]]; then
             ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
+            if [[ "$M3_MUSE_PREVIEW" == true ]]; then
+              ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases)
+            fi
           else
             ui+=(
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart
@@ -174,10 +179,10 @@ jobs:
             swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
           "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - name: Build unsigned Swift preview IPA
-        if: github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: env.M3_MUSE_PREVIEW == 'true' || (github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true')
         run: |
           extra=()
-          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true ]]; then
+          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true || "$M3_MUSE_PREVIEW" == true ]]; then
             extra+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS')
           fi
           build_sha=$(git rev-parse HEAD)
@@ -203,13 +208,13 @@ jobs:
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: env.M3_MUSE_PREVIEW == 'true' || (github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true')
         with:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
           if-no-files-found: error
       - name: Build the unsigned same-identifier upgrade candidate
-        if: env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true' && env.M3_MUSE_PREVIEW != 'true'
         shell: bash
         run: |
           build_sha=$(git rev-parse HEAD)
@@ -282,7 +287,7 @@ jobs:
                             f'IPA SHA-256: `{digest}`\n')
           PY
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch' && env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: github.event_name != 'workflow_dispatch' && env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true' && env.M3_MUSE_PREVIEW != 'true'
         with:
           name: diehao-swift-upgrade-unsigned
           path: ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa*
@@ -351,6 +356,7 @@ jobs:
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
             -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7

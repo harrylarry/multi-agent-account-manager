@@ -167,10 +167,10 @@ actor AcceptanceEngine {
     }
 
     func run(selecting ids: Set<String>? = nil,
-             authorized: Set<String> = []) async throws -> AcceptanceRun {
+             authorized: Set<String> = [], catalog override: AcceptanceCatalog? = nil) async throws -> AcceptanceRun {
         guard active == nil else { throw AcceptanceEngineError.alreadyRunning }
         _ = try recoverInterruptedRuns()
-        let selection = try catalog.selecting(ids)
+        let selection = try (override ?? catalog).selecting(ids)
         let task = Task { try await execute(selection, authorized: authorized) }
         active = task
         defer { active = nil }
@@ -220,7 +220,9 @@ actor AcceptanceEngine {
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
                     else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
                     else if !quarantined.isDisjoint(with: test.resources) { immediate = .init(.blocked, .cleanup) }
-                    else if test.kind == .sideEffect && !authorized.contains(test.id) { immediate = .init(.blocked, .authorization) }
+                    else if [.sideEffect, .remoteRead].contains(test.kind) && !authorized.contains(test.id) {
+                        immediate = .init(.blocked, .authorization)
+                    }
                     else if test.kind == .manual { immediate = .init(.needsManual) }
                     else { immediate = nil }
                     if let immediate {

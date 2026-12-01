@@ -75,13 +75,16 @@ struct MuseAccountReader {
         return count
     }
 
-    func diagnostic(cancellation: QueryCancellation) async throws -> [String: Any] {
-        try await perform(cancellation: cancellation) { gateway in
+    func diagnostic(cancellation: QueryCancellation, probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
+        try await perform(cancellation: cancellation, probe: probe) { gateway in
             let start = ProcessInfo.processInfo.systemUptime
             let headers = [("Content-Type", "application/json"), ("x-request-id", UUID().uuidString.lowercased()),
                            ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")]
-            let response = try await gateway.requestRaw("/api/ping", verb: "POST", headers: headers,
-                body: Data(#"{"presence":"visible"}"#.utf8))
+            let response = try await DiagnosticProbe.step(probe, .gatewayPing,
+                                                          validates: { (200..<300).contains($0.status) }) {
+                try await gateway.requestRaw("/api/ping", verb: "POST", headers: headers,
+                    body: Data(#"{"presence":"visible"}"#.utf8))
+            }
             return ["status": response.status, "milliseconds": Int((ProcessInfo.processInfo.systemUptime - start) * 1_000),
                     "noise": true]
         }
@@ -431,9 +434,10 @@ struct MuseAccountReader {
         }
     }
 
-    private func perform<T>(cancellation: QueryCancellation, operation: @escaping (Gateway) async throws -> T) async throws -> T {
+    private func perform<T>(cancellation: QueryCancellation, probe: DiagnosticProbe? = nil,
+                            operation: @escaping (Gateway) async throws -> T) async throws -> T {
         try await bounded(cancellation: cancellation) {
-            let connection = try await connect()
+            let connection = try await connect(probe: probe)
             defer { connection.close() }
             return try await operation(connection)
         }
@@ -585,12 +589,17 @@ struct MuseAccountReader {
         return value.boolValue
     }
 
-    private func connect() async throws -> Gateway {
+    private func connect(probe: DiagnosticProbe? = nil) async throws -> Gateway {
         let socket: URLSessionWebSocketTask
         do {
-            let lease = try await assignVM()
-            let token = try await control("/api/hatch/token", body: ["vmAddress": lease.endpoint, "vmName": lease.name])
-            guard let auth = token["token"] as? String, !auth.isEmpty else { throw ControlError() }
+            let lease = try await DiagnosticProbe.step(probe, .vmLease) {
+                try await assignVM(singleAttempt: probe?.context != nil)
+            }
+            let (token, auth) = try await DiagnosticProbe.step(probe, .gatewayToken) {
+                let token = try await control("/api/hatch/token", body: ["vmAddress": lease.endpoint, "vmName": lease.name])
+                guard let auth = token["token"] as? String, !auth.isEmpty else { throw ControlError() }
+                return (token, auth)
+            }
             var notary = token["notary_token"] as? String
             if notary?.isEmpty != false, let result = try? await control("/api/hatch/noise-notary-token", body: ["vmName": lease.name]) {
                 notary = (result["notaryToken"] as? String ?? result["notary_token"] as? String)?
@@ -622,7 +631,7 @@ struct MuseAccountReader {
             throw SessionError(message: "无法连接 Muse 会话网关。")
         }
         do {
-            let transport = try await establishNoise(socket)
+            let transport = try await DiagnosticProbe.step(probe, .noiseHandshake) { try await establishNoise(socket) }
             return Gateway(socket: socket, transport: transport)
         } catch {
             socket.cancel(with: .goingAway, reason: nil)
@@ -775,10 +784,15 @@ struct MuseAccountReader {
         return MuseTransport(send: keys.send, receive: keys.receive)
     }
 
-    private func assignVM() async throws -> Lease {
-        _ = try? await control("/api/hatch/vm/wake", body: ["vm_id": NSNull(), "retry_count": 0])
+    private func assignVM(singleAttempt: Bool = false) async throws -> Lease {
+        try Task.checkCancellation()
+        if !singleAttempt {
+            _ = try? await control("/api/hatch/vm/wake", body: ["vm_id": NSNull(), "retry_count": 0])
+        }
         var last = ControlError()
-        for type in ["standard", "hatch_vm"] {
+        let types = singleAttempt ? ["standard"] : ["standard", "hatch_vm"]
+        for type in types {
+            try Task.checkCancellation()
             do {
                 let value = try await control("/api/hatch/lease-vm", body: ["vmType": type])
                 guard value["status"] as? String == "assigned", let endpoint = value["gatewayUrl"] as? String,
@@ -794,7 +808,7 @@ struct MuseAccountReader {
                 last = error
             }
         }
-        guard last.invalidVmType else { throw last }
+        guard !singleAttempt, last.invalidVmType else { throw last }
         let current = try await control("/api/session?vm_state=live", body: nil)
         guard let id = current["vm_id"] as? String, !id.isEmpty, id.utf8.count <= 128,
               let endpoint = current["endpoint_url"] as? String, let address = URLComponents(string: endpoint),

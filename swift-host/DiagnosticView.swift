@@ -33,6 +33,9 @@ struct DiagnosticView: View {
                         Text("全部").tag(DiagnosticFeature?.none)
                         Text("Cookie 预览").tag(Optional(DiagnosticFeature.cookie))
                         Text("应用生命周期").tag(Optional(DiagnosticFeature.platform))
+                        Text("Muse 账号与认证").tag(Optional(DiagnosticFeature.museAuth))
+                        Text("Noise 网关").tag(Optional(DiagnosticFeature.noise))
+                        Text("Muse 额度").tag(Optional(DiagnosticFeature.quota))
                     }
                     Toggle("仅最近一次失败及关联操作", isOn: $latestFailure)
                     if let message { Text(message) }
