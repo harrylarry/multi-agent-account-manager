@@ -18,7 +18,7 @@
 
 | 里程碑 | 状态与验收门禁 |
 | --- | --- |
-| M1 结构化诊断 | [草稿 PR #53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) 实现正式 Cookie 预览、生命周期、诊断日记、ZIP 与解析器，并为原有 30 项功能预留用例 ID。[真机操作与证据约定](../acceptance/diagnostics-m1.md)。Apple CI、独立预览 IPA、实际 iPhone 文件交接和重启后两条 trace 由 [#54](https://github.com/harrylarry/multi-agent-account-manager/issues/54) 验收。 |
+| M1 结构化诊断 | `DEVICE_VERIFIED`（独立预览的 Cookie 诊断与私有交接）。Swift 0.2.1 (2) / `ea301907de0fd56d67d01717adad43d580a5b35d` 的原生 CI 通过 29 项 XCTest、7 项 XCUITest 和 Swift ZIP 解析。真实 iPhone 导出的 24 条事件包含两次完整预览，重启前写入、重启后导出。外域拒绝在 `validateInput`，`decodeInput` 是最后成功阶段。下载的未签名 IPA SHA-256 与随附文件一致，实际侧载签名仍为 `UNVERIFIED`。原管理页对照作业因 Runner 取消。[草稿 PR #53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) · [原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/job/142662350857) · [#54](https://github.com/harrylarry/multi-agent-account-manager/issues/54) |
 | M2 验收引擎 | 待 M1 真机闭环。保留用例注册、依赖、互斥、授权、超时、取消、中断持久化、清理与失败隔离。 |
 | M3 核心业务 | 待推进。Muse/Hark、原生协议、代理和独立出口、额度、发送台账、ACK、回复与指纹。 |
 | M4 全功能验收 | 待推进。账号、凭据、迁移、备份、通知、后台、审批和人工辅助取证。 |

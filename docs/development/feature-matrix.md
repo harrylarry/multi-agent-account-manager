@@ -4,11 +4,11 @@
 
 E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试名或运行。正式包各项设备状态均为 UNVERIFIED，受外部条件阻断的路径用 BLOCKED 描述。历史回执仅对应原包。
 
-#52 M1 始于 `DH-COOKIE-PREVIEW-01`（正式预览的通过与外域拒绝）和 `DH-PLATFORM-DIAGNOSTICS-01`（重启保留、ZIP 导出和私有交接）。两项均为人工启动、工具解析。当前 Swift CI 和设备验收待确认。[M1 用例与证据约定](../acceptance/diagnostics-m1.md) · [M2–M5 保留范围](current-progress.md#52-里程碑)
+#52 M1 的 `DH-COOKIE-PREVIEW-01`（正式预览通过与外域拒绝）和 `DH-PLATFORM-DIAGNOSTICS-01`（重启保留、ZIP 导出和私有交接）在独立预览构建 `ea30190` 上获得 `DEVICE_VERIFIED`。两项由用户操作、仓库解析器取证。该回执对应此构建和场景。[M1 用例与证据约定](../acceptance/diagnostics-m1.md) · [验收进度](current-progress.md#52-里程碑)
 
 ## #52 验收用例编号
 
-以下为现有功能预留首个稳定用例 ID。阶段是交付顺序。M1 两项已有实现及待运行的 Apple 验证，其他用例保留为合同，设备结果按实际包独立记录。
+以下为现有功能预留首个稳定用例 ID。阶段是交付顺序。M1 两项已完成独立预览真机验证，其他用例保留为验收约定，设备结果按实际包独立记录。
 
 | 用例 ID | 阶段 | 预期证据与前置条件 |
 | --- | --- | --- |

@@ -1,5 +1,11 @@
 # M1 日常诊断验收（#52）
 
+## 真机回执
+
+独立预览版 Swift 0.2.1 (2)、`ea301907de0fd56d67d01717adad43d580a5b35d`。iPhone 导出的 ZIP 实际传入开发环境，从 ZIP 校验、构建 SHA、调用链、失败阶段和跨进程保留五项核对均通过。24 条事件中有两条完整预览 trace，各 7 条。正常预览完成 `validateInput`，外域样本的最后成功阶段为 `decodeInput`，随后以 `domainOutsideProvider` 在 `validateInput` 被拒绝。两条 trace 来自重启前的进程，ZIP 包含新进程启动与进入前台记录。原件保留在私有交接路径。
+
+设备诊断闭环 `DEVICE_VERIFIED`，覆盖 `DH-COOKIE-PREVIEW-01` 与 `DH-PLATFORM-DIAGNOSTICS-01`。未签名 IPA SHA-256 为 `2e5cee7c954f76ca84015fa6a5cd7d5b6ea66a44b61aab2f787241019e61eda9`，已与随包校验文件复核。实际侧载签名仍待核验，同容器升级、启动迁移、真实发送和其他网络、协议及业务模块的设备验收各自按对应任务验证。[原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/job/142662350857) · [预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/artifacts/15492223053) · [真机验收 #54](https://github.com/harrylarry/multi-agent-account-manager/issues/54)
+
 ## iPhone 操作
 
 1. CI 通过后下载 `diehao-swift-preview-unsigned`，核对随附 SHA-256。签名后安装独立预览 App `com.ldjx.accountmanager.migration-preview`。如果侧载工具会覆盖已有 App，先停止。记录实际安装及签名方式，省略签名账号和标识。
