@@ -631,7 +631,7 @@ struct MuseAccountReader {
             throw SessionError(message: "无法连接 Muse 会话网关。")
         }
         do {
-            let transport = try await DiagnosticProbe.step(probe, .noiseHandshake) { try await establishNoise(socket) }
+            let transport = try await DiagnosticProbe.step(probe, .noiseHandshake) { try await establishNoise(socket, probe: probe) }
             return Gateway(socket: socket, transport: transport)
         } catch {
             socket.cancel(with: .goingAway, reason: nil)
@@ -768,20 +768,26 @@ struct MuseAccountReader {
         }
     }
 
-    private func establishNoise(_ socket: URLSessionWebSocketTask) async throws -> MuseTransport {
+    private func establishNoise(_ socket: URLSessionWebSocketTask, probe: DiagnosticProbe?) async throws -> MuseTransport {
         var noise = MuseNoiseInitiator()
         let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         let first = try MuseWire.encode([.init(number: 1, value: .bytes(nonce))])
-        try await socket.send(.data(noise.message1(first)))
-        guard case .data(let frame) = try await socket.receive() else { throw MuseNoiseError.truncated }
-        let attestation = try noise.readMessage2(frame)
+        try await DiagnosticProbe.step(probe, .noiseClientHello) {
+            try await socket.send(.data(noise.message1(first)))
+        }
+        let attestation = try await DiagnosticProbe.step(probe, .noiseServerHello) {
+            guard case .data(let frame) = try await socket.receive() else { throw MuseNoiseError.truncated }
+            return try noise.readMessage2(frame)
+        }
         if let fields = try? MuseWire.decode(attestation), fields.bytes(1) != nil,
            let mode = fields.integer(2), [1, 2].contains(mode), fields.bytes(3)?.count == 32 {
             throw SessionError(message: "Muse 账号需要 CVM 网关凭据。")
         }
-        try await socket.send(.data(noise.message3(Data())))
-        let keys = try noise.split()
-        return MuseTransport(send: keys.send, receive: keys.receive)
+        return try await DiagnosticProbe.step(probe, .noiseClientFinish) {
+            try await socket.send(.data(noise.message3(Data())))
+            let keys = try noise.split()
+            return MuseTransport(send: keys.send, receive: keys.receive)
+        }
     }
 
     private func assignVM(singleAttempt: Bool = false) async throws -> Lease {

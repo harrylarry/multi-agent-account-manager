@@ -9,6 +9,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case noise = "DH-NOISE"
     case quota = "DH-QUOTA"
     case proxy = "DH-PROXY-DNS"
+    case harkSync = "DH-HARK-REST"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
@@ -16,6 +17,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
     case acceptanceCase, acceptanceSentinel
     case accountRouting, sessionCookies, vmLease, gatewayToken, noiseHandshake, gatewayPing, quotaResponse
+    case noiseClientHello, noiseServerHello, noiseClientFinish
+    case harkList, harkUnread, harkMain, harkSSE, harkPoll
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
 
     var feature: DiagnosticFeature {
@@ -23,7 +26,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
         case .acceptanceCase, .acceptanceSentinel: return .acceptance
         case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
-        case .noiseHandshake, .gatewayPing: return .noise
+        case .noiseHandshake, .noiseClientHello, .noiseServerHello, .noiseClientFinish, .gatewayPing: return .noise
+        case .harkList, .harkUnread, .harkMain, .harkSSE, .harkPoll: return .harkSync
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         default: return .platform

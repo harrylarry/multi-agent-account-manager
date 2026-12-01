@@ -456,7 +456,7 @@ final class ManagerSessions {
                 let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
                     cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
                 result = try await reader.response(kind: kind, thread: timed["threadId"] as? String,
-                    tier: timed["tier"] as? String, cancellation: cancellation)
+                    tier: timed["tier"] as? String, cancellation: cancellation, probe: probe)
             } else {
                 if kind == "listApprovals", cookies.isEmpty {
                     return MuseAccountReader.approvalFailure("no_cookies", error: "该账号还没有 muse.ai 登录态")
@@ -1172,17 +1172,54 @@ final class ManagerSessions {
     }
 
     func checkMuseAcceptanceAccount(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        try await checkAcceptanceAccount(id, provider: "muse", context: context)
+    }
+
+    func checkAcceptanceAccount(_ id: UUID, provider: String, context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let probe = DiagnosticProbe(accountID: id, context: context)
         let uuid = id.uuidString.lowercased()
         return try await probe.step(.accountRouting, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
             let file = try ManagerAccountFile.load(accountFile)
-            let row = file.accounts[try file.index(provider: "muse", id: uuid)]
+            let row = file.accounts[try file.index(provider: provider, id: uuid)]
             guard (row["authState"] ?? row["auth_state"]) as? String == "authenticated" else {
                 return .init(.needsManual, .prerequisite)
             }
-            _ = try file.authenticatedRouting(provider: "muse", id: uuid)
+            _ = try file.authenticatedRouting(provider: provider, id: uuid)
             return .init(.pass)
         }
+    }
+
+    func readHarkAcceptance(_ id: UUID, kind: String, stage: DiagnosticStage,
+                            context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        let uuid = id.uuidString.lowercased()
+        let probe = DiagnosticProbe(accountID: id, context: context)
+        let request = try await probe.step(.accountRouting) {
+            try queryRequest(kind: kind, provider: "hark", uuid: uuid)
+        }
+        if kind == "harkDiagnostic" {
+            let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
+            return Self.harkSyncVerdict(response)
+        }
+        return try await probe.step(stage, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
+            let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
+            if kind == "unreadCount" {
+                return HarkAccountReader.unreadCount(response) == nil ? .init(.fail, .assertion) : .init(.pass)
+            }
+            guard let rows = response["items"] as? [[String: Any]] else { return .init(.fail, .assertion) }
+            let ids = rows.compactMap { $0["id"] as? String }
+            return ids.count == rows.count && Set(ids).count == ids.count ? .init(.pass) : .init(.fail, .assertion)
+        }
+    }
+
+    static func harkSyncVerdict(_ response: [String: Any]) -> AcceptanceVerdict {
+        let statuses = [response["restStatus"], response["sseStatus"], response["pollStatus"]].map { $0 as? Int }
+        if response["error"] != nil || statuses.compactMap({ $0 }).contains(where: { !(200..<300).contains($0) }) {
+            return .init(.fail, .assertion)
+        }
+        guard statuses.allSatisfy({ $0 != nil }), response["pollSnapshot"] as? Bool == true else {
+            return .init(.unverified, .evidenceMissing)
+        }
+        return .init(.pass)
     }
 
     func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext,

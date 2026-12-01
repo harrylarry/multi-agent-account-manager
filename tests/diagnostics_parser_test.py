@@ -65,6 +65,18 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_gateway_substage_takes_precedence_over_parent_failure(self):
+        template = self.events[0]
+        self.events = [dict(template, feature="DH-NOISE", stage=stage, kind=kind, **details)
+                       for stage, kind, details in (
+                           ("noiseHandshake", "started", {}), ("noiseClientHello", "succeeded", {}),
+                           ("noiseServerHello", "failed", {"code": "requestTimedOut"}),
+                           ("noiseHandshake", "failed", {"code": "requestTimedOut"}))]
+        self.write_zip()
+        result = self.parse("--require-sha", SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("first observed failure: DH-NOISE/noiseServerHello/requestTimedOut", result.stdout)
+
     def test_proxy_binding_reason_codes_are_allowed_and_rendered(self):
         codes = ("proxyAccountStoreUnreadable", "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled",
                  "proxyBindingInvalid", "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported")

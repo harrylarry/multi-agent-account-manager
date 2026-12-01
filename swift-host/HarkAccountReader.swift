@@ -44,10 +44,11 @@ struct HarkAccountReader {
         session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }
 
-    func response(kind: String, thread: String?, tier: String? = nil, cancellation: QueryCancellation) async throws -> [String: Any] {
+    func response(kind: String, thread: String?, tier: String? = nil, cancellation: QueryCancellation,
+                  probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
         defer { session.invalidateAndCancel() }
         return try await withThrowingTaskGroup(of: [String: Any].self) { group in
-            group.addTask { try await read(kind: kind, thread: thread, tier: tier) }
+            group.addTask { try await read(kind: kind, thread: thread, tier: tier, probe: probe) }
             group.addTask {
                 try await Task.sleep(for: .seconds(timeout))
                 throw SessionError(message: "会话读取超时。")
@@ -62,7 +63,7 @@ struct HarkAccountReader {
         }
     }
 
-    private func read(kind: String, thread: String?, tier: String?) async throws -> [String: Any] {
+    private func read(kind: String, thread: String?, tier: String?, probe: DiagnosticProbe?) async throws -> [String: Any] {
         switch kind {
         case "list":
             let rows = try Self.projects(await read("/conversations"))
@@ -105,7 +106,7 @@ struct HarkAccountReader {
         case "harkRecovery":
             return try await observeReplies(tier: nil)
         case "harkDiagnostic":
-            return try await observeReplies(tier: nil, diagnostic: true)
+            return try await observeReplies(tier: nil, diagnostic: true, probe: probe)
         case "observeTasks":
             let tier = tier ?? "watch"
             guard ["idle", "watch", "live"].contains(tier) else { throw SessionError(message: "任务监听档位无效") }
@@ -141,18 +142,24 @@ struct HarkAccountReader {
         return (frames, status)
     }
 
-    private func observeReplies(tier: String?, diagnostic: Bool = false) async throws -> [String: Any] {
-        let thread = try await mainID()
+    private func observeReplies(tier: String?, diagnostic: Bool = false, probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
+        let thread = try await DiagnosticProbe.step(probe, .harkMain) { try await mainID() }
         let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic)
-        let streamEnd = await withTaskGroup(of: String.self) { group in
-            group.addTask { await streamReplies(thread, collector: captured) }
-            group.addTask {
-                do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
-                return "observation_window"
+        let stream = try await DiagnosticProbe.step(probe, .harkSSE, validates: { (value: (String, Int?)) in
+            value.1.map { (200..<300).contains($0) } == true
+        }) {
+            let end = await withTaskGroup(of: String.self) { group in
+                group.addTask { await streamReplies(thread, collector: captured) }
+                group.addTask {
+                    do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
+                    return "observation_window"
+                }
+                defer { group.cancelAll() }
+                return await group.next() ?? "cancelled"
             }
-            defer { group.cancelAll() }
-            return await group.next() ?? "cancelled"
+            return (end, await captured.status)
         }
+        let streamEnd = stream.0
         try Task.checkCancellation()
         var tracker = await captured.tracker
         var output: [String: Any] = ["streamEnd": streamEnd]
@@ -163,9 +170,21 @@ struct HarkAccountReader {
         }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
-            let result = try await poll(thread)
+            let result = try await DiagnosticProbe.step(probe, .harkPoll, validates: { $0.snapshot }) {
+                let pollResult = try await poll(thread)
+                var pollTracker = HarkReplyTracker(conversation: thread)
+                pollTracker.collectsReplies = false
+                if probe != nil {
+                    for frame in pollResult.frames { pollTracker.apply(Data(frame.utf8), polling: true) }
+                }
+                return (frames: pollResult.frames, status: pollResult.status,
+                        snapshot: pollTracker.sawSnapshot && !pollTracker.rejectedFrame)
+            }
             output["pollStatus"] = result.status
-            if diagnostic { output["pollFrames"] = result.frames.count }
+            if diagnostic {
+                output["pollFrames"] = result.frames.count
+                if probe != nil { output["pollSnapshot"] = result.snapshot }
+            }
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
         } catch {
             output["error"] = error.localizedDescription

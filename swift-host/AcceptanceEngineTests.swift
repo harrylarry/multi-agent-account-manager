@@ -2,6 +2,15 @@ import XCTest
 @testable import DiehaoManager
 
 final class AcceptanceEngineTests: XCTestCase {
+    @MainActor
+    func testHarkSyncNeedsTransportAndValidatedPollSnapshot() {
+        let complete: [String: Any] = ["restStatus": 200, "sseStatus": 200, "pollStatus": 200, "pollSnapshot": true]
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete).outcome, .pass)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.filter { $0.key != "sseStatus" }).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["pollSnapshot": false]) { _, new in new }).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["sseStatus": 403]) { _, new in new }).outcome, .fail)
+    }
+
     func testBatchPreservesRunScopeAndExportsSwiftArchive() async throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

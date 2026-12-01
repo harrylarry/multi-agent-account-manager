@@ -50,7 +50,8 @@ enum ProxyAcceptance {
 
     static func plan(sessions: ManagerSessions, account: UUID, provider: String,
                      protocol expected: AcceptanceProxyProtocol, expectedIP: String?,
-                     authorizeGateway: Bool = false) throws -> AcceptancePlan {
+                     authorizeGateway: Bool = false, gatewayOnly: Bool = false) throws -> AcceptancePlan {
+        guard !gatewayOnly || provider == "muse" else { throw AcceptanceEngineError.invalidCatalog }
         let resources: Set<AcceptanceResource> = [.account(account)]
         let check = AcceptanceCase(id: binding, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
             resources: resources, operation: { context in
@@ -92,7 +93,8 @@ enum ProxyAcceptance {
             if authorizeGateway { authorized.insert(gateway) }
         }
         return AcceptancePlan(scenario: expected.scenario, catalog: try AcceptanceCatalog(cases),
-                              selected: Set(cases.map(\.id)), authorized: authorized)
+                              selected: gatewayOnly ? [gateway] : Set(cases.map(\.id)),
+                              authorized: gatewayOnly ? authorized.intersection([gateway]) : authorized)
     }
 
     static func inspectBinding(in file: ManagerAccountFile, account: UUID, provider: String,

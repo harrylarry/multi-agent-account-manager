@@ -7,6 +7,7 @@ enum AcceptanceCenter {
     static let cookieIDs: Set<String> = ["DH-COOKIE-PREVIEW-01", "DH-COOKIE-PREVIEW-REJECTION-01"]
     static let quotaID = "DH-QUOTA-NATIVE-01"
     static let gatewayID = "DH-NOISE-01"
+    static let harkSyncIDs: Set<String> = ["DH-HARK-REST-01", "DH-HARK-UNREAD-01", "DH-HARK-LIST-01"]
 
     static var cookieTests: [AcceptanceCase] {
         let cookie = AcceptanceCase(id: "DH-COOKIE-PREVIEW-01", feature: "DH-COOKIE", issue: 54,
@@ -45,7 +46,7 @@ enum AcceptanceCenter {
             URL.applicationSupportDirectory.appending(path: "Acceptance-v1", directoryHint: .isDirectory)))
     }()
 
-    static func catalog(sessions: ManagerSessions, account: UUID?) throws -> AcceptanceCatalog {
+    static func catalog(sessions: ManagerSessions, account: UUID?, hark: UUID? = nil) throws -> AcceptanceCatalog {
         let accountID = "DH-MUSE-ACCOUNT-STATE-01"
         let resources = account.map { Set([AcceptanceResource.account($0)]) } ?? []
         let local = AcceptanceCase(id: accountID, feature: "DH-MUSE-AUTH", issue: 42, version: 1, kind: .local,
@@ -67,7 +68,28 @@ enum AcceptanceCenter {
                 return try await sessions.acceptanceMuseGateway(account, context: context)
                     ? .init(.pass) : .init(.fail, .assertion)
             })
-        return try AcceptanceCatalog(cookieTests + [local, quota, gateway])
+        let harkAccount = "DH-HARK-ACCOUNT-STATE-01"
+        let harkResources = hark.map { Set([AcceptanceResource.account($0)]) } ?? []
+        let harkCheck = AcceptanceCase(id: harkAccount, feature: "DH-HARK-REST", issue: 42, version: 1,
+            kind: .local, resources: harkResources, operation: { context in
+                guard let hark else { return .init(.blocked, .prerequisite) }
+                do { return try await sessions.checkAcceptanceAccount(hark, provider: "hark", context: context) }
+                catch is CancellationError { throw CancellationError() }
+                catch { return .init(.blocked, .prerequisite) }
+            })
+        let harkReads: [(String, String, DiagnosticStage, Duration)] = [
+            ("DH-HARK-LIST-01", "list", .harkList, .seconds(30)),
+            ("DH-HARK-UNREAD-01", "unreadCount", .harkUnread, .seconds(25)),
+            ("DH-HARK-REST-01", "harkDiagnostic", .harkMain, .seconds(50)),
+        ]
+        let harkCases = harkReads.map { id, kind, stage, timeout in
+            AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: 1, kind: .remoteRead,
+                dependencies: [harkAccount], resources: harkResources, timeout: timeout, operation: { context in
+                    guard let hark else { return .init(.blocked, .prerequisite) }
+                    return try await sessions.readHarkAcceptance(hark, kind: kind, stage: stage, context: context)
+                })
+        }
+        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, harkCheck] + harkCases)
     }
 }
 
@@ -80,6 +102,9 @@ struct AcceptanceCenterView: View {
     @State private var notice: String?
     @State private var export: Export?
     @State private var accountID: String?
+    @State private var harkID: String?
+    @State private var confirmHark = false
+    @State private var harkSelection: Set<String> = []
     @State private var confirmation = false
     @State private var pendingSelection: Set<String>?
 
@@ -109,6 +134,20 @@ struct AcceptanceCenterView: View {
                     }
                     if let notice { Text(notice) }
                 }
+                Section("Hark 同步验收") {
+                    Picker("Hark 非主力测试账号", selection: $harkID) {
+                        Text("未选择").tag(String?.none)
+                        ForEach(manager.accounts.filter { $0.provider == "hark" }) { account in
+                            Text(account.alias).tag(Optional(account.id))
+                        }
+                    }.disabled(running)
+                    Button("运行 Hark 只读同步验收") { requestHark(AcceptanceCenter.harkSyncIDs) }.disabled(running)
+                }
+                .confirmationDialog("授权 Hark 只读同步", isPresented: $confirmHark, titleVisibility: .visible) {
+                    Button("授权只读同步") { start(harkSelection, authorized: harkSelection.intersection(AcceptanceCenter.harkSyncIDs)) }
+                } message: {
+                    Text("使用所选非主力账号读取会话列表、未读及 REST/SSE/poll。报告只保留脱敏阶段和结果。")
+                }
                 ForEach(history) { run in
                     Section(run.startedAt.formatted(date: .abbreviated, time: .shortened)) {
                         ForEach(run.results, id: \.testID) { result in
@@ -119,7 +158,11 @@ struct AcceptanceCenterView: View {
                         if run.finishedAt != nil {
                             let failures = run.retryableFailures
                             if !failures.isEmpty {
-                                Button("重跑失败项") { requestRun(failures) }.disabled(running)
+                                Button("重跑失败项") {
+                                    if !failures.isDisjoint(with: AcceptanceCenter.harkSyncIDs) ||
+                                        failures.contains("DH-HARK-ACCOUNT-STATE-01") { requestHark(failures) }
+                                    else { requestRun(failures) }
+                                }.disabled(running)
                             }
                             Button("导出验收 ZIP") { prepare(run) }
                         }
@@ -146,8 +189,9 @@ struct AcceptanceCenterView: View {
     }
 
     private func requestRun(_ selection: Set<String>? = nil) {
+        let selection = selection ?? AcceptanceCenter.cookieIDs.union([AcceptanceCenter.quotaID, AcceptanceCenter.gatewayID])
         pendingSelection = selection
-        let remote = selection.map { !$0.isDisjoint(with: [AcceptanceCenter.quotaID, AcceptanceCenter.gatewayID]) } ?? true
+        let remote = !selection.isDisjoint(with: [AcceptanceCenter.quotaID, AcceptanceCenter.gatewayID])
         if accountID != nil && remote {
             confirmation = true
         } else {
@@ -155,14 +199,21 @@ struct AcceptanceCenterView: View {
         }
     }
 
-    private func start(_ selection: Set<String>? = nil, authorized: Set<String> = []) {
+    private func requestHark(_ selection: Set<String>) {
+        harkSelection = selection
+        if harkID != nil { confirmHark = true }
+        else { start(selection) }
+    }
+
+    private func start(_ selection: Set<String>?, authorized: Set<String> = []) {
         guard let engine = AcceptanceCenter.engine else { notice = "无法加载验收用例。"; return }
         let account = museAccounts.first { $0.id == accountID }.flatMap { UUID(uuidString: $0.id) }
+        let hark = manager.accounts.first { $0.provider == "hark" && $0.id == harkID }.flatMap { UUID(uuidString: $0.id) }
         running = true
         notice = nil
         Task {
             do {
-                let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: account)
+                let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: account, hark: hark)
                 _ = try await engine.run(selecting: selection, authorized: authorized, catalog: catalog)
             }
             catch { notice = "验收无法完成，请检查本机存储或重试。" }

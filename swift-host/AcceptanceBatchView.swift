@@ -11,6 +11,7 @@ struct AcceptanceBatchView: View {
     @State private var history: [AcceptanceRun] = []
     @State private var running = false
     @State private var showConfirmation = false
+    @State private var showGatewayRetest = false
     @State private var gatewayProtocol = ""
     @State private var notice: String?
     @State private var export: Export?
@@ -53,6 +54,14 @@ struct AcceptanceBatchView: View {
                 Button("运行批次验收") {
                     if accounts.values.contains(where: { !$0.isEmpty }) { showConfirmation = true }
                     else { start() }
+                }
+                if let httpsMuseAccount {
+                    Button("定向复验 HTTPS Noise 网关") { showGatewayRetest = true }
+                        .confirmationDialog("授权一次 HTTPS 网关复验", isPresented: $showGatewayRetest, titleVisibility: .visible) {
+                            Button("授权一次 VM 请求与 Ping") { startGatewayRetest(httpsMuseAccount) }
+                        } message: {
+                            Text("只检查 HTTPS 账号的绑定和登录前置，最多请求一次 VM 租约。握手成功后发一次 Ping。")
+                        }
                 }
                 DisclosureGroup("查看账号代理绑定状态") {
                     ForEach(manager.accounts, id: \.key) { account in
@@ -126,6 +135,19 @@ struct AcceptanceBatchView: View {
     private func eligible(_ account: NativeManager.Account, for kind: AcceptanceProxyProtocol) -> Bool {
         guard case .success(let bound)? = bindings[account.key] else { return false }
         return bound == kind
+    }
+
+    private var httpsMuseAccount: NativeManager.Account? {
+        manager.accounts.first { $0.key == accounts[.https] && $0.provider == "muse" && eligible($0, for: .https) }
+    }
+
+    private func startGatewayRetest(_ account: NativeManager.Account) {
+        guard let engine = AcceptanceCenter.engine, let id = UUID(uuidString: account.id) else { return }
+        do {
+            let plan = try ProxyAcceptance.plan(sessions: manager.sessions, account: id, provider: "muse",
+                                                protocol: .https, expectedIP: nil, authorizeGateway: true, gatewayOnly: true)
+            perform { _ = try await engine.runBatch([plan]) }
+        } catch { notice = "无法加载 HTTPS 网关复验。" }
     }
 
     private func bindingLabel(_ key: String) -> String {
