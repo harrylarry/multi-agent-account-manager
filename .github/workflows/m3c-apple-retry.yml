@@ -10,7 +10,7 @@ permissions:
 jobs:
   apple:
     name: ${{ matrix.check }}
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -25,7 +25,14 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --spec swift-host/project.yml
+          spec=swift-host/project.yml
+          if [[ '${{ matrix.check }}' == 'simulator' && "$(uname -m)" == 'x86_64' ]]; then
+            spec=swift-host/project-intel-simulator.yml
+            sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              swift-host/project.yml > "$spec"
+            grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          fi
+          xcodegen generate --spec "$spec"
       - name: Build the exact arm64 preview IPA
         if: matrix.check == 'device-preview'
         run: bash scripts/build-swift-preview.sh --diagnostics
@@ -59,7 +66,7 @@ jobs:
             -only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
       - name: Parse Swift-generated diagnostic reports
         if: matrix.check == 'simulator'
         run: |
@@ -72,13 +79,17 @@ jobs:
               if path.is_file() and zipfile.is_zipfile(path):
                   with zipfile.ZipFile(path) as archive:
                       names = set(archive.namelist())
+                  flags = []
                   if "batch.json" in names:
                       reports.add("batch")
                   elif "manifest.json" in names:
                       reports.add("run" if "test-results.json" in names else "daily")
+                      if "test-results.json" not in names:
+                          flags.append("--expect-cookie-preview")
                   else:
                       continue
-                  subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(path), "--require-sha", sys.argv[2]], check=True)
+                  subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(path),
+                                  "--require-sha", sys.argv[2], *flags], check=True)
           if reports != {"batch", "daily", "run"}:
               sys.exit("Missing Swift-generated diagnostic ZIPs")
           PY
