@@ -29,4 +29,4 @@ Swift 0.2.1 (2)，测试清单 v2，独立预览 Bundle ID `com.ldjx.accountmana
 
 导出验收 ZIP 后使用 `python scripts/parse-diagnostics.py REPORT.zip --require-sha COMMIT_SHA`。从结果的 run ID、test ID 和 trace ID 核对账号路由、Cookie 读取、VM 分配、认证令牌、Noise 握手、Ping 和额度响应阶段。阶段日志不保存 Cookie、令牌、账号 UUID、原始响应、URI 或额度数值。实际账号资料修改、发送、指纹、同容器迁移不属于本候选的实机操作范围。
 
-CI 验证引擎、独立分支内的阻断和无账号路径。真实 Muse 服务结果、跨进程设备报告传递及签名身份经实际回执确认。M3-B/C/D 及 Hark 认证、额度网页回退独立保留。
+CI 验证引擎、独立分支内的阻断和无账号路径。真机回执确认上表所列的 Muse 服务结果和跨重启历史导出。侧载签名身份仍待独立核验。原生额度响应未覆盖正式版本的回写与账号卡更新。网关成功未覆盖订阅、回复采集或真实发送。VM 分配结果未覆盖租约到期与续租。M3-B/C/D 及 Hark 认证、额度网页回退独立保留。
