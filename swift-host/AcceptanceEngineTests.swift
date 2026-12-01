@@ -13,14 +13,16 @@ final class AcceptanceEngineTests: XCTestCase {
         let engine = AcceptanceEngine(catalog: catalog, store: store, recorder: recorder)
         let ordered = try await engine.runBatch([
             AcceptancePlan(scenario: .localOnly, catalog: catalog, selected: [case1.id]),
-            AcceptancePlan(scenario: .proxyHTTP, catalog: catalog, selected: [case2.id], authorized: [case2.id])
+            AcceptancePlan(scenario: .proxyHTTP, catalog: catalog, selected: [case2.id], authorized: [case2.id]),
+            AcceptanceRehearsal.isolation(independent: [case1]),
+            AcceptanceRehearsal.isolation(independent: [case1], retest: true)
         ], rehearsals: [.engineInterruption])
-        XCTAssertEqual(ordered.count, 2)
+        XCTAssertEqual(ordered.count, 4)
         XCTAssertNotEqual(ordered[0].id, ordered[1].id)
         XCTAssertEqual(ordered[0].batch?.id, ordered[1].batch?.id)
         XCTAssertEqual(ordered[0].batch?.authorizedTests, [])
         XCTAssertEqual(ordered[1].batch?.authorizedTests, [case2.id])
-        let report = try DiagnosticReport.exportBatch(ordered, snapshot: await recorder.snapshot(),
+        let report = try DiagnosticReport.exportBatch(Array(ordered.reversed()), snapshot: await recorder.snapshot(),
                                                       deviceModel: "Fixture", systemVersion: "26.2")
         defer { try? FileManager.default.removeItem(at: report) }
         let attachment = XCTAttachment(contentsOfFile: report)
@@ -96,7 +98,25 @@ final class AcceptanceEngineTests: XCTestCase {
         let run = try await engine.run()
         XCTAssertEqual(run.results.map(\.outcome), [.fail, .blocked, .pass])
         XCTAssertEqual(run.results[1].reason, .cleanup)
+        XCTAssertEqual(run.results[1].blockingTests, [dirty.id])
+        XCTAssertEqual(run.retryableFailures, [dirty.id, dependentResource.id])
         XCTAssertTrue(run.results[0].cleanupFailed)
+    }
+
+    func testBatchRetestUsesRecordedFailuresAndTheirPrerequisites() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let independent = test("INDEPENDENT") { _ in .init(.pass) }
+        let engine = try engine(root, [independent])
+        let first = try AcceptanceRehearsal.isolation(independent: [independent])
+        let retest = try AcceptanceRehearsal.isolation(independent: [independent], retest: true)
+        let runs = try await engine.runBatch([first, retest])
+        XCTAssertEqual(runs.count, 2)
+        XCTAssertEqual(runs.last?.batch?.retestOf, runs.first?.id)
+        XCTAssertEqual(runs.first?.results.first { $0.testID == independent.id }?.outcome, .pass)
+        XCTAssertEqual(runs.last?.results.map(\.testID),
+                       ["DH-ENGINE-PREREQUISITE-01", "DH-ENGINE-CLEANUP-01", "DH-ENGINE-QUARANTINE-01"])
+        XCTAssertEqual(runs.last?.results.map(\.outcome), [.pass, .fail, .blocked])
     }
 
     func testCancellationAndInterruptedRunNeverReplay() async throws {

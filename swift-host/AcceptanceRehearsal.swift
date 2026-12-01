@@ -15,7 +15,7 @@ enum AcceptanceRehearsal {
             operation: { _ in .init(.fail, .assertion) })
         let tests = [prerequisite, unsafeCleanup, affected] + independent
         return AcceptancePlan(scenario: retest ? .engineRetest : .engineIsolation, catalog: try AcceptanceCatalog(tests),
-                              selected: retest ? [unsafeCleanup.id, affected.id] : Set(tests.map(\.id)))
+                              selected: Set(tests.map(\.id)), retestFrom: retest ? .engineIsolation : nil)
     }
 
     static func pause(_ scenario: AcceptanceScenario) throws -> AcceptancePlan {

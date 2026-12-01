@@ -117,7 +117,7 @@ struct AcceptanceCenterView: View {
                             if let reason = result.reason { Text(reason.rawValue).font(.caption).foregroundStyle(.secondary) }
                         }
                         if run.finishedAt != nil {
-                            let failures = retryableFailures(in: run)
+                            let failures = run.retryableFailures
                             if !failures.isEmpty {
                                 Button("重跑失败项") { requestRun(failures) }.disabled(running)
                             }
@@ -171,18 +171,8 @@ struct AcceptanceCenterView: View {
         }
     }
 
-    private func retryableFailures(in run: AcceptanceRun) -> Set<String> {
-        var selected: Set<String> = []
-        for result in run.results where result.kind == .local || result.kind == .remoteRead {
-            if result.outcome == .fail || !selected.isDisjoint(with: result.blockingTests) {
-                selected.insert(result.testID)
-            }
-        }
-        return selected
-    }
-
     private func refresh() async {
-        do { history = try await AcceptanceCenter.engine?.history() ?? [] }
+        do { history = (try await AcceptanceCenter.engine?.history() ?? []).filter { $0.batch == nil } }
         catch { notice = "无法读取验收历史。" }
     }
 

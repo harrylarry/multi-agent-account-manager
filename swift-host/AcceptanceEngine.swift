@@ -56,6 +56,7 @@ struct AcceptanceBatchContext: Codable, Sendable {
     let scenario: AcceptanceScenario
     let planned: [AcceptanceScenario]
     let authorizedTests: [String]
+    var retestOf: UUID? = nil
 }
 
 struct AcceptancePlan: Sendable {
@@ -63,6 +64,7 @@ struct AcceptancePlan: Sendable {
     let catalog: AcceptanceCatalog
     let selected: Set<String>
     var authorized: Set<String> = []
+    var retestFrom: AcceptanceScenario? = nil
 }
 
 struct AcceptanceCatalog: Sendable {
@@ -124,6 +126,17 @@ struct AcceptanceRun: Codable, Sendable, Identifiable {
     var finishedAt: Date?
     var results: [AcceptanceResult]
     let batch: AcceptanceBatchContext?
+
+    var retryableFailures: Set<String> {
+        let eligible = results.filter { $0.kind == .local || $0.kind == .remoteRead }
+        var selected = Set(eligible.filter { $0.outcome == .fail }.map(\.testID))
+        while true {
+            let affected = eligible.filter { !selected.isDisjoint(with: $0.blockingTests) }.map(\.testID)
+            let expanded = selected.union(affected)
+            if expanded == selected { return selected }
+            selected = expanded
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, schemaVersion, build, startedAt, finishedAt, results, batch
@@ -207,11 +220,25 @@ actor AcceptanceEngine {
         let id = UUID()
         return try await schedule {
             var runs: [AcceptanceRun] = []
-            for (plan, selected) in zip(plans, selections) {
+            for (plan, initialSelection) in zip(plans, selections) {
                 if Task.isCancelled { break }
+                var selected = initialSelection
+                var retestOf: UUID?
+                if let source = plan.retestFrom {
+                    guard let previous = runs.first(where: { $0.batch?.scenario == source }) else {
+                        throw AcceptanceEngineError.invalidCatalog
+                    }
+                    let retry = previous.retryableFailures.intersection(plan.selected)
+                    if retry.isEmpty { continue }
+                    selected = try plan.catalog.selecting(retry)
+                    guard selected.allSatisfy({ $0.kind == .local }) else {
+                        throw AcceptanceEngineError.invalidCatalog
+                    }
+                    retestOf = previous.id
+                }
                 let authorized = plan.authorized.intersection(selected.map(\.id))
                 let context = AcceptanceBatchContext(id: id, scenario: plan.scenario, planned: planned,
-                                                     authorizedTests: authorized.sorted())
+                                                     authorizedTests: authorized.sorted(), retestOf: retestOf)
                 runs.append(try await self.execute(selected, authorized: authorized, batch: context))
             }
             return runs
@@ -271,25 +298,28 @@ actor AcceptanceEngine {
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]
-            var quarantined: Set<AcceptanceResource> = []
+            var quarantined: [String: Set<AcceptanceResource>] = [:]
             while run.results.contains(where: { $0.outcome == nil }) {
                 if Task.isCancelled { group.cancelAll() }
                 let recorded = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0.outcome) })
                 for index in selection.indices where run.results[index].outcome == nil && running[index] == nil {
                     let test = selection[index]
                     let blockers = test.dependencies.filter { (recorded[$0] ?? nil).map { $0 != .pass } ?? false }
+                    let cleanupBlockers = quarantined.compactMap { id, resources in
+                        resources.isDisjoint(with: test.resources) ? nil : id
+                    }
                     let immediate: AcceptanceVerdict?
                     if Task.isCancelled { immediate = .init(.cancelled, .cancellation) }
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
                     else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
-                    else if !quarantined.isDisjoint(with: test.resources) { immediate = .init(.blocked, .cleanup) }
+                    else if !cleanupBlockers.isEmpty { immediate = .init(.blocked, .cleanup) }
                     else if [.sideEffect, .remoteRead].contains(test.kind) && !authorized.contains(test.id) {
                         immediate = .init(.blocked, .authorization)
                     }
                     else if test.kind == .manual { immediate = .init(.needsManual) }
                     else { immediate = nil }
                     if let immediate {
-                        run.results[index].blockingTests = blockers.sorted()
+                        run.results[index].blockingTests = immediate.reason == .cleanup ? cleanupBlockers.sorted() : blockers.sorted()
                         try finish(&run, index: index, completion: .init(verdict: immediate))
                         continue
                     }
@@ -304,7 +334,7 @@ actor AcceptanceEngine {
                 }
                 if !running.isEmpty, let (index, completion) = try await group.next() {
                     if let resources = running.removeValue(forKey: index), completion.cleanupFailed {
-                        quarantined.formUnion(resources)
+                        quarantined[selection[index].id] = resources
                     }
                     try finish(&run, index: index, completion: completion)
                 }

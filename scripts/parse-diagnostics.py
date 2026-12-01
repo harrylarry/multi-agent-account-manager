@@ -190,7 +190,7 @@ def validate_run(run, events):
             "Acceptance event linkage mismatch")
     if "batch" in run:
         batch = run["batch"]
-        fields(batch, ("id", "scenario", "planned", "authorizedTests"))
+        fields(batch, ("id", "scenario", "planned", "authorizedTests"), ("retestOf",))
         identifier(batch["id"])
         validate_scenarios(batch["planned"])
         require(batch["scenario"] in batch["planned"] and isinstance(batch["authorizedTests"], list),
@@ -198,6 +198,8 @@ def validate_run(run, events):
         gated = {result["testID"] for result in run["results"] if result["kind"] in ("remoteRead", "sideEffect")}
         require(all(isinstance(test, str) and test in gated for test in batch["authorizedTests"]),
                 "Unknown authorized test")
+        if "retestOf" in batch:
+            require(identifier(batch["retestOf"]) != run_id and not gated, "Invalid automatic retest")
 
 
 def load_batch(path):
@@ -221,6 +223,7 @@ def load_batch(path):
         paths = {f"run-{item}.zip": identifier(item) for item in batch["runIDs"]}
         require(set(archive.namelist()) == set(paths) | {"batch.json"}, "Batch archive membership mismatch")
         reports = []
+        runs_by_id = {}
         seen = set()
         for name, run_id in paths.items():
             manifest, events = load_report(io.BytesIO(archive.read(name)))
@@ -229,19 +232,25 @@ def load_batch(path):
             context = run["batch"]
             require(identifier(context["id"]) == batch_id and context["planned"] == planned
                     and context["scenario"] not in seen, "Batch context mismatch")
+            runs_by_id[run_id] = run
             seen.add(context["scenario"])
             reports.append((manifest, events))
+        for run in runs_by_id.values():
+            if source_id := run["batch"].get("retestOf"):
+                source = runs_by_id.get(identifier(source_id))
+                require(source is not None and source["finishedAt"] <= run["startedAt"],
+                        "Retest source is missing or started too late")
     return planned, seen, reports
 
 
 def retests(run):
-    results = run["results"]
-    selected = set()
-    for result in results:
-        if result["kind"] in ("local", "remoteRead") and (
-                result["outcome"] == "FAIL" or selected.intersection(result["blockingTests"])):
-            selected.add(result["testID"])
-    return sorted(selected)
+    eligible = [result for result in run["results"] if result["kind"] in ("local", "remoteRead")]
+    selected = {result["testID"] for result in eligible if result["outcome"] == "FAIL"}
+    while True:
+        expanded = selected | {result["testID"] for result in eligible if selected.intersection(result["blockingTests"])}
+        if expanded == selected:
+            return sorted(selected)
+        selected = expanded
 
 
 def describe(manifest, events):
@@ -259,6 +268,8 @@ def describe(manifest, events):
         if context := run.get("batch"):
             tests = ", ".join(context["authorizedTests"]) or "none"
             lines.append(f'Scenario: {context["scenario"]} · authorized tests: {tests}')
+            if source := context.get("retestOf"):
+                lines.append(f'Retest source run: {source}')
         if retry := retests(run):
             lines.append(f'Safe retest candidates: {", ".join(retry)} · requires applicable prerequisites and fresh authorization')
         for result in run["results"]:
