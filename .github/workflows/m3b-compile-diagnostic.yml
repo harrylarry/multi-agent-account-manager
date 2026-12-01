@@ -1,0 +1,62 @@
+name: M3-B arm64 compiler diagnostics
+
+on:
+  push:
+    branches: ['verify/issue-52-m3b-native-compile']
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    outputs:
+      messages: ${{ steps.build.outputs.messages }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 467fd82a86a29bc4cfae569f2df3a29067566679
+      - name: Compile exact candidate without signing
+        id: build
+        shell: bash
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+          status=0
+          xcodebuild -quiet -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/CompileDiagnostic" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS \
+            build > "$RUNNER_TEMP/BuildDiagnostic.log" 2>&1 || status=$?
+          if [[ "$status" != 0 ]]; then
+            python3 - "$RUNNER_TEMP/BuildDiagnostic.log" <<'PY'
+          import json, os, pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          prefix = os.environ["GITHUB_WORKSPACE"] + "/"
+          errors = [line.strip().replace(prefix, "").replace(os.environ["HOME"] + "/", "<runner>/")
+                    for line in lines if re.search(r"\berror:|\bfatal error:|\*\* BUILD FAILED", line, re.I)]
+          diagnostics = [line[:135] for line in dict.fromkeys(errors) if line and line != "** BUILD FAILED **"][:8]
+          if not diagnostics:
+              diagnostics = ["Xcode failed without a matching diagnostic"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("messages=" + json.dumps(diagnostics), file=output)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Compiler diagnostics\n\n```text\n" + "\n".join(diagnostics) + "\n```\n")
+          PY
+          fi
+          exit "$status"
+  diagnostic:
+    needs: compile
+    if: ${{ !cancelled() && needs.compile.outputs.messages != '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        entry: ${{ fromJSON(needs.compile.outputs.messages) }}
+    name: ${{ matrix.entry }}
+    steps:
+      - run: printf '%s\n' "$SWIFT_DIAGNOSTIC"
+        env:
+          SWIFT_DIAGNOSTIC: ${{ matrix.entry }}
