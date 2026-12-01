@@ -26,7 +26,9 @@
 | spike/native-methods | [909e5d7](https://github.com/harrylarry/multi-agent-account-manager/commit/909e5d71922560ac456de958381294c9f00a5a90) | [909e5d7](https://github.com/harrylarry/multi-agent-account-manager/commit/909e5d71922560ac456de958381294c9f00a5a90) | 60 / 0 | 0 | #16 真合并 |
 | wb-push-test-20261124 | [bb0ef2d](https://github.com/harrylarry/multi-agent-account-manager/commit/bb0ef2d9afa65f078ab17e855a6df51180295280) | [d5cd5aa](https://github.com/harrylarry/multi-agent-account-manager/commit/d5cd5aa6a95cc4e0d4302f82f02ae2255b8dc94e) | 241 / 1 | 1 | 权限测试，保留，无产品移植 |
 
-默认分支可达 381 个提交。加入已删除来源分支的八个 PR 头后，本地全部引用可达 489 个去重提交。upstream/main、upstream/v0.1.10、upstream-review/main 为历史本地快照，均指向 [0416f41](https://github.com/harrylarry/multi-agent-account-manager/commit/0416f41084ab5cc5261a9dbbf7d22b9ab10751a6)。其余本地 v0.1 系列标签也不属于 origin。
+默认分支可达 381 个提交。加入已删除来源分支的八个 PR 头后，本地全部引用可达 489 个去重提交。upstream/main、upstream/v0.1.10、upstream-review/main 为历史本地快照，均指向 [0416f41](https://github.com/harrylarry/multi-agent-account-manager/commit/0416f41084ab5cc5261a9dbbf7d22b9ab10751a6)。其余本地 v0.1 系列标签也不属于 origin。逐个提交、父提交和标题见 [Git 提交索引](git-commits.tsv)，按审计基点的分支、标签、各 PR 头及上游对照快照去重。
+
+本清单保留整改前快照。本轮新增 Issue 和草稿 PR 见[当前进度](../current-progress.md)。
 
 ## 全部 PR
 

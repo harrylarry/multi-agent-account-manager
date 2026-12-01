@@ -1,0 +1,490 @@
+sha	parents	authored_at	subject
+c4643c2c96ed926084f7eec0ed5cc9dd50057ca1	e27f98edd5549faa05cb9e5bb86e65e9cb4cd084	2026-11-30T23:43:29+08:00	Remove temporary branch CI trigger
+e27f98edd5549faa05cb9e5bb86e65e9cb4cd084	1811b42dcb42431c37b05310e8c58e7774849389	2026-11-30T23:20:02+08:00	"Revert ""Try macos-14 runner for Swift CI verification"""
+1811b42dcb42431c37b05310e8c58e7774849389	49273bfa1b1282ee8c4c1e2db74587d23f444dff	2026-11-30T23:09:46+08:00	Try macos-14 runner for Swift CI verification
+49273bfa1b1282ee8c4c1e2db74587d23f444dff	e6890b0e386e0f4a77c9297fe6f44f72dbef16c5	2026-11-30T22:42:32+08:00	Re-run Swift CI for conversation preview
+e6890b0e386e0f4a77c9297fe6f44f72dbef16c5	6fcac7c49620cf68df58027d1cdfc24b3ef7c85e	2026-11-30T22:09:18+08:00	Flag omitted conversation parts instead of failing the preview
+6fcac7c49620cf68df58027d1cdfc24b3ef7c85e	6fef3051b40df5934ef0653b440b4caa370f5a0e	2026-11-30T18:30:07+08:00	Add native conversation preview and per-row web link
+6fef3051b40df5934ef0653b440b4caa370f5a0e	c3361aaac6e6850b837f227cf9de4e315c956a91 ff1f44c99722e0dbe6f97690e2d71533274b675e	2026-11-30T02:56:00+08:00	Merge pull request #39 from harrylarry/feat/swift-tauri-host-migration
+ff1f44c99722e0dbe6f97690e2d71533274b675e	fc80c947979393c68d2c47ddea20f5fcc3e09067	2026-11-30T02:31:38+08:00	Prepare the Swift iOS 0.2.1 release build
+fc80c947979393c68d2c47ddea20f5fcc3e09067	0ee258086ebb9c756ce65e81047e43f9bca752fb c3361aaac6e6850b837f227cf9de4e315c956a91	2026-11-30T02:07:19+08:00	Integrate Swift host refresh fixes with main documentation
+c3361aaac6e6850b837f227cf9de4e315c956a91	1155ef3f8706986cdd7e1b5c46af6a43e219fdbb	2026-11-30T01:56:44+08:00	同步叠号 iPhone 发布、迁移与验收文档 (#40)
+0ee258086ebb9c756ce65e81047e43f9bca752fb	731196e6adbcca58623a2c6d20bdf4e224068445	2026-11-30T00:31:11+08:00	Expose quota synchronization state to VoiceOver and XCTest
+731196e6adbcca58623a2c6d20bdf4e224068445	e0ce7a31ceff566717371acfaa667ff415c0345b	2026-11-30T00:16:00+08:00	Trigger account refresh when the pull threshold is released
+e0ce7a31ceff566717371acfaa667ff415c0345b	ce7ce8f600d3e0283cd714074ce7fdd13c4603f6	2026-11-29T23:56:34+08:00	Run Swift upgrade validation on the account refresh branch
+ce7ce8f600d3e0283cd714074ce7fdd13c4603f6	1e2e7fb0de7aa260432c10beb212fe9212c3600f	2026-11-29T23:42:21+08:00	Restore Swift host account refresh progress and quota handling
+1e2e7fb0de7aa260432c10beb212fe9212c3600f	b4f55439710cb3b5494353debda9607404413987	2026-11-29T21:38:06+08:00	Avoid repeated scans of the legacy WebKit session cache
+b4f55439710cb3b5494353debda9607404413987	aa0a71d3a50cf669b8e8702cb4bf1f3673c2b666	2026-11-29T20:17:25+08:00	Make the native account row hittable across its full width
+aa0a71d3a50cf669b8e8702cb4bf1f3673c2b666	5feef2a052544a27cd99645edc88d02d73a690bb	2026-11-29T20:02:55+08:00	Address Swift migration audit and verify original WebKit cache recovery
+5feef2a052544a27cd99645edc88d02d73a690bb	3db5581de4dc700faae70cf7814a0151a7ecf31a	2026-11-29T19:10:23+08:00	Use the actual data index when testing LAN envelope tampering
+3db5581de4dc700faae70cf7814a0151a7ecf31a	99b08c773aa20d519488ea975ae3659485453f0f	2026-11-29T19:02:32+08:00	Restore original account layout and per-account compose behavior
+99b08c773aa20d519488ea975ae3659485453f0f	56d4d5a6c621218de692accf7ec802bf806fcf93	2026-11-29T18:53:47+08:00	Complete native monitoring and port model fingerprinting to Swift
+56d4d5a6c621218de692accf7ec802bf806fcf93	03c347ff350694adef2e413620280e9f72a1ae15	2026-11-29T18:35:46+08:00	Fix approval and Hark regressions and restore native account diagnostics
+03c347ff350694adef2e413620280e9f72a1ae15	6c6ddfffc6c375310c6c85f70fcb8767554da742	2026-11-29T18:30:40+08:00	Use native Swift management and one Swift send ledger for Muse and Hark
+6c6ddfffc6c375310c6c85f70fcb8767554da742	5be35fed754b33e17140c7691afbd1f95148870c	2026-11-29T18:09:27+08:00	Move Muse approvals, quota and task observation to Swift
+5be35fed754b33e17140c7691afbd1f95148870c	17bfce0f06675df59d817c9d9d6c18496c27e28a	2026-11-29T17:50:58+08:00	Persist native session cache and move account session writes to Swift
+17bfce0f06675df59d817c9d9d6c18496c27e28a	1091ab68d3c7da42c2fb3aa67d6cc7236d0ca450	2026-11-29T17:40:40+08:00	Use Swift for Muse read-only Noise requests and proxy measurement
+1091ab68d3c7da42c2fb3aa67d6cc7236d0ca450	5627ca5f177ab1b0a106734160133d613f6242f6	2026-11-29T17:30:27+08:00	Open account sessions with Swift settings and retry simulator WebKit startup
+5627ca5f177ab1b0a106734160133d613f6242f6	55f2e0b8fa43b1fcfdb17db62863757ae935f99b	2026-11-29T17:26:44+08:00	Keep migration progress compatible with the main history
+55f2e0b8fa43b1fcfdb17db62863757ae935f99b	f57381f613ffbcfacde05afed33913481db4d177	2026-11-29T17:23:53+08:00	Port Wi-Fi backup and Hark reply recovery to Swift
+f57381f613ffbcfacde05afed33913481db4d177	a51ce3520a49ca0b56699647240b58a4cc1ef1a6	2026-11-29T17:11:39+08:00	Move account proxy settings and proxy pool mutations to Swift
+a51ce3520a49ca0b56699647240b58a4cc1ef1a6	c0f99fca4dbbc059cb1eeba6dc26bee46d5dbe2f	2026-11-29T17:07:22+08:00	Port isolated Hark reads, iOS utilities, and Muse wire primitives to Swift
+c0f99fca4dbbc059cb1eeba6dc26bee46d5dbe2f	6b162b4f369d86e57699b7deaf7c41d58e91b410	2026-11-29T16:59:43+08:00	Port account snapshots and encrypted backup files to Swift
+6b162b4f369d86e57699b7deaf7c41d58e91b410	9deb25263d391dfbed3e7050e5012c27c7795a60	2026-11-29T16:50:52+08:00	Port Cookie and account operations and connect a native manager preview
+9deb25263d391dfbed3e7050e5012c27c7795a60	fb918fe0252545407e599e89bdf9a00d72bb2671	2026-11-29T16:02:29+08:00	Start the simulator login fixture after the account view is visible
+fb918fe0252545407e599e89bdf9a00d72bb2671	75498491de1be14fb508fcd31e1da264e7e368c7	2026-11-29T15:38:34+08:00	Open the original account WebKit session before Cookie transfer and fixture login
+75498491de1be14fb508fcd31e1da264e7e368c7	318f86967ef290407344e4012fdb34451f4b564b	2026-11-29T15:03:32+08:00	Verify imported Cookie persistence through public WebKit and account switching
+318f86967ef290407344e4012fdb34451f4b564b	bd4fb0b00c4a386dd637fa4247dde3292d800122	2026-11-29T14:45:05+08:00	Build persistent Cookie attributes using the supported Foundation formats
+bd4fb0b00c4a386dd637fa4247dde3292d800122	05b7203e53e89530b13e9d1e310cd0aa242866e9	2026-11-29T14:17:04+08:00	Preserve persistent Cookie attributes and verify WebKit disk persistence
+05b7203e53e89530b13e9d1e310cd0aa242866e9	8e265fa8275a9882b89c2b98b51c4c3b247d3937	2026-11-29T13:56:45+08:00	Exercise Cookie restart before inspecting the proxy pool dialog
+8e265fa8275a9882b89c2b98b51c4c3b247d3937	98da61c860294ff82e16ed3c361de4462c02fa67	2026-11-29T13:39:01+08:00	Persist imported Cookies through the account WebKit page lifecycle
+98da61c860294ff82e16ed3c361de4462c02fa67	93106af6be414ddd9a0f6015488ec3d0553967c0	2026-11-29T13:17:17+08:00	Reuse the account WebKit data store across Cookie operations
+93106af6be414ddd9a0f6015488ec3d0553967c0	0bb884386ea6ad017c6f01cc758f4afd7495d862	2026-11-29T12:52:36+08:00	Connect the original proxy pool and account Cookie recovery to the Swift host
+0bb884386ea6ad017c6f01cc758f4afd7495d862	9b4b52e1ef4db4500eaef9d9d03462d0831836d8	2026-11-29T11:48:18+08:00	Wait for the account detail transition before opening the approval list
+9b4b52e1ef4db4500eaef9d9d03462d0831836d8	40a8ab29d5a81bb145074d6fcf608bd18918915a	2026-11-29T10:50:52+08:00	Register approval actions at app launch and cover both notification choices
+40a8ab29d5a81bb145074d6fcf608bd18918915a	8d2e7a01f381e8d415331cb443ddfca22edc1cad	2026-11-29T10:49:52+08:00	Reuse original task monitoring and system approval notifications in Swift
+8d2e7a01f381e8d415331cb443ddfca22edc1cad	dc70c6a1dede4bdce216632462faf9e508103b10	2026-11-29T08:34:31+08:00	Exercise native modal back and dismiss keyboard before simulator send
+dc70c6a1dede4bdce216632462faf9e508103b10	11dd839dc2910501511364fa268e1acfbb10f033	2026-11-29T08:15:53+08:00	Reuse original Muse and Hark quota sync and Muse approval services
+11dd839dc2910501511364fa268e1acfbb10f033	f6d0636b3c9524e806ba9434d392ff9b5223d004	2026-11-29T07:12:32+08:00	Wait for the iPhone simulator to finish booting before XCTest
+f6d0636b3c9524e806ba9434d392ff9b5223d004	3c9506b671053dbc2425b829fb047f7d177805a8	2026-11-29T06:53:31+08:00	Wait for the original manager before exercising compose in XCTest
+3c9506b671053dbc2425b829fb047f7d177805a8	9c551b17e2cd20c91f487d5b03e2aaca31a5d846	2026-11-29T06:37:55+08:00	Select the sending account in the original compose view test
+9c551b17e2cd20c91f487d5b03e2aaca31a5d846	0c42bb923584f39ac3c737d33693043dd5449ca7	2026-11-29T06:37:24+08:00	Verify Hark timeout recovery makes only scoped history reads
+0c42bb923584f39ac3c737d33693043dd5449ca7	9947d42bb3bf3cd1c33707f8c2efcea433978f19	2026-11-29T06:34:51+08:00	Reuse the original Muse and Hark conversation send pipeline
+9947d42bb3bf3cd1c33707f8c2efcea433978f19	c4493067d95f6bbda93f18a2ae39a1fd7696f967	2026-11-29T05:37:34+08:00	Check deduplicated unread state from the original accounts tab
+c4493067d95f6bbda93f18a2ae39a1fd7696f967	6fa715f33532e150856c030ced9fe7bdc9eb72c4	2026-11-29T05:34:45+08:00	Keep unread marks when the Swift host reopens the account store
+6fa715f33532e150856c030ced9fe7bdc9eb72c4	4ad406bea9856e0d922252746d3063607c04afaa	2026-11-29T05:16:25+08:00	Restore both providers unread refresh and cancel foreground history on exit
+4ad406bea9856e0d922252746d3063607c04afaa	062c8469df2e1d19b9213aa2c364cf7535ed9985	2026-11-29T05:12:02+08:00	Reuse original session lists and foreground unread reconciliation
+062c8469df2e1d19b9213aa2c364cf7535ed9985	47b0317709cf61ce7f2b7665e36c7c9ebb33a4fd	2026-11-29T04:33:42+08:00	Address Swift host review findings and validate both iOS builds
+47b0317709cf61ce7f2b7665e36c7c9ebb33a4fd	b93d91e50f5abf5bea271e831d0d8015d379a24f	2026-11-29T03:38:34+08:00	Verify switching from saved original-format account fixtures
+b93d91e50f5abf5bea271e831d0d8015d379a24f	6fa738a2ee96d72fd88988c4051b8311fca6baa9	2026-11-29T03:24:19+08:00	Reuse original Muse and Hark account sessions in the Swift host
+6fa738a2ee96d72fd88988c4051b8311fca6baa9	6a0906c61c6be4a1ed0f55ac10a55ecf132980d2	2026-11-29T02:52:07+08:00	Make bundled manager loading explicit and diagnose its startup
+6a0906c61c6be4a1ed0f55ac10a55ecf132980d2	0bd4341537516826ee957cf50bf69710e03572bc	2026-11-29T02:37:05+08:00	Host the original iPhone manager and account reader in Swift
+4eb40c90cce007bf845273bd34eb87b62c0004dd	1155ef3f8706986cdd7e1b5c46af6a43e219fdbb	2026-11-30T01:48:38+08:00	Align iPhone documentation with releases and Swift migration
+0b0de36bc562c93bb22a9576e5aef7ead9a6ac89	7bb00d9ab7e7b4794aa53d1ad6dd559b61c3bade	2026-11-29T01:40:53+08:00	Recover quota refresh and diagnose shared Muse requests
+7bb00d9ab7e7b4794aa53d1ad6dd559b61c3bade	dba7e1f8dca4fbc56f92055b2e4af485c405534b	2026-11-29T00:22:52+08:00	Add CryptoKit Noise XX with a Rust fallback and interop tests
+dba7e1f8dca4fbc56f92055b2e4af485c405534b	a6de08d55ca40904fcac472be4bd9d8b21edc9bd	2026-11-29T00:01:38+08:00	Scope nested fingerprint confirmation buttons to their sheet
+a6de08d55ca40904fcac472be4bd9d8b21edc9bd	213e6ba62736b7d11840b8220d42454c0bf04a7c	2026-11-29T00:00:13+08:00	Select the fingerprint confirmation by accessibility identifier
+213e6ba62736b7d11840b8220d42454c0bf04a7c	2aec82272f7e9f8e8de0382225425880ce701446	2026-11-28T23:45:31+08:00	Add manually triggered Muse fingerprint probes and account history
+2aec82272f7e9f8e8de0382225425880ce701446	fff605b32405382f4b608d77e9bae3d90122e497	2026-11-28T23:24:01+08:00	Add encrypted account backup, preview and transactional restore
+fff605b32405382f4b608d77e9bae3d90122e497	6ffdf855af53f2df18fffb49b1f5dff9570963be	2026-11-28T23:02:30+08:00	Bound WebKit isolation callbacks and preserve rollback on timeout
+6ffdf855af53f2df18fffb49b1f5dff9570963be	f703c6d67820c943e168223aa4c5a0886e14ea02	2026-11-28T22:59:58+08:00	Preserve reconciled send receipts across app restart
+f703c6d67820c943e168223aa4c5a0886e14ea02	5e3523e408b57df9f3695ab1f18ce74b06487dbd	2026-11-28T22:44:02+08:00	WIP: checkpoint Swift T7 send and recovery for handoff
+5e3523e408b57df9f3695ab1f18ce74b06487dbd	0a4543507346cdf20d9acfe442381b3f47705cb4	2026-11-28T22:22:17+08:00	Fix Swift approval receipt initializer argument order
+0a4543507346cdf20d9acfe442381b3f47705cb4	b502aaee234cbfc0ab9fc3d619223e03b3a79513	2026-11-28T22:17:12+08:00	Add scoped Muse approval queue and authenticated audit receipts
+b502aaee234cbfc0ab9fc3d619223e03b3a79513	d0e98aea8afc13d2be4a21673dd12c711804e1f6	2026-11-28T21:56:11+08:00	Add Swift Muse subscriptions, history reconciliation, and unread state
+d0e98aea8afc13d2be4a21673dd12c711804e1f6	b9a3b545d886f23d4f5b16b41d736b496272bcf7	2026-11-28T21:35:24+08:00	Expose the manual quota refresh action for simulator coverage
+b9a3b545d886f23d4f5b16b41d736b496272bcf7	113d87d5c27082d9b825fb0615a242bd67c5d7ad	2026-11-28T21:21:41+08:00	Add per-account native Muse quota with WebKit fallbacks
+113d87d5c27082d9b825fb0615a242bd67c5d7ad	85ee45364bcd85f796cf0fe0da2b8bff7d6b9c42	2026-11-28T21:00:00+08:00	Disambiguate Compose account choices in UI tests
+85ee45364bcd85f796cf0fe0da2b8bff7d6b9c42	13912bbd4d4e1a973bdd4b1dfa0fb1288db29008	2026-11-28T20:45:54+08:00	Await WebKit cookie deletion and match delegate callbacks
+13912bbd4d4e1a973bdd4b1dfa0fb1288db29008	100b17b9dc2b4a6e2e8a59450b4845e4624c8cef	2026-11-28T20:42:37+08:00	Stabilize dashboard menu and WebKit isolation regressions
+100b17b9dc2b4a6e2e8a59450b4845e4624c8cef	6ce5b0e348a0f769979d42d98042d4f103938478	2026-11-28T20:27:14+08:00	Enable dashboard fixtures only in simulator debug builds
+6ce5b0e348a0f769979d42d98042d4f103938478	73c0be314c8c571671d64d06cb24fb2e17565d2d	2026-11-28T20:22:01+08:00	Add Swift dashboard, account activity and compose
+73c0be314c8c571671d64d06cb24fb2e17565d2d	35d08d6c2013f0fde933077a06cee467c78acb1a	2026-11-28T19:46:41+08:00	Address T2 device feedback for Muse login and Cookie files
+35d08d6c2013f0fde933077a06cee467c78acb1a	4f71f144c23574f433d75e4eaddfda4f01d24214	2026-11-28T18:44:20+08:00	Bound WebKit cleanup and resume isolation after restart
+4f71f144c23574f433d75e4eaddfda4f01d24214	59e97c987e3f18e5c1e2ebc3b981da444ce5b371	2026-11-28T18:24:48+08:00	Resume T2 cleanup when WebKit still holds a store
+59e97c987e3f18e5c1e2ebc3b981da444ce5b371	6f08d3cffa934318ac2a4e9551bc3026997a6af1	2026-11-28T17:59:23+08:00	Run T2 tests against the active iOS simulator architecture
+6f08d3cffa934318ac2a4e9551bc3026997a6af1	1155ef3f8706986cdd7e1b5c46af6a43e219fdbb	2026-11-28T17:52:32+08:00	Implement Swift T2 account isolation, proxies and Cookie transfer
+1155ef3f8706986cdd7e1b5c46af6a43e219fdbb	0bd4341537516826ee957cf50bf69710e03572bc	2026-11-28T17:39:48+08:00	T1: Add native Swift iOS foundation (#19)
+f05129d10f1baff6db73960c1c7ec2216d88ccc3	cea55c605b0ebf4e988c9804bba86510db47aa1f	2026-11-28T17:30:59+08:00	Run Swift isolation on Apple Silicon simulator
+cea55c605b0ebf4e988c9804bba86510db47aa1f	079d33d751c318293a70aa997547ee69bb8a09a4	2026-11-28T16:52:05+08:00	Account for legacy registry formats and existing WebKit IDs
+079d33d751c318293a70aa997547ee69bb8a09a4	0bd4341537516826ee957cf50bf69710e03572bc	2026-11-28T16:47:55+08:00	Add native Swift iOS foundation and isolation check
+0bd4341537516826ee957cf50bf69710e03572bc	8bb91c30df2191b985a6a1e13aa60a03ba27b377	2026-11-27T21:44:45+08:00	docs: CHANGELOG 增加 PR #16 合入 main 条目，最低系统改为 iOS 26.0
+8bb91c30df2191b985a6a1e13aa60a03ba27b377	dad327c3226c4b0bbc39b6b2c08999fc0e084f29	2026-11-27T21:32:04+08:00	docs: 收尾复测改在 main 日常版上进行
+dad327c3226c4b0bbc39b6b2c08999fc0e084f29	17dee6f6ce25f30ab5049173243de70ed61bbb4a	2026-11-27T21:31:57+08:00	docs: 记录 PR #16 合入 main（d0a19ec）与日常版 IPA
+17dee6f6ce25f30ab5049173243de70ed61bbb4a	d0a19ecc1a2fc7b4acbc986654b876fd29e83552	2026-11-27T21:31:52+08:00	docs: 当前版本改为 0.1.26，记录 PR #16 已合入 main
+d0a19ecc1a2fc7b4acbc986654b876fd29e83552	d5cd5aa6a95cc4e0d4302f82f02ae2255b8dc94e 909e5d71922560ac456de958381294c9f00a5a90	2026-11-27T20:59:24+08:00	Merge PR #16: iPhone multi-account and native integrations
+909e5d71922560ac456de958381294c9f00a5a90	7eeeb9b7c3866b3faacf7dfebd23fe1079fae64b	2026-11-27T20:52:39+08:00	Record UIKit audit and validated merge candidate
+7eeeb9b7c3866b3faacf7dfebd23fe1079fae64b	a29415dbeef864a8efa950669a1c35dd0ca196b5	2026-11-27T20:39:26+08:00	Use UIKit glass tracking for the iPhone dock
+a29415dbeef864a8efa950669a1c35dd0ca196b5	bbbb5857ca9037e33bab877406f9b402d61631ee	2026-11-27T20:24:45+08:00	Record verified dock candidate and remaining merge gate
+bbbb5857ca9037e33bab877406f9b402d61631ee	22bbb6dc450b7f8c46572f72440893c575ff8a72	2026-11-27T20:08:43+08:00	Keep the dock glass indicator in motion during tab changes
+22bbb6dc450b7f8c46572f72440893c575ff8a72	4b0a87fb08aff1b215d1e9d67f88913dab28bae2	2026-11-27T19:23:49+08:00	Record the iPhone optimization candidate and device checks
+4b0a87fb08aff1b215d1e9d67f88913dab28bae2	1717ad71c2cbc17cd1c3577558e5dd4ded379cdb	2026-11-27T19:13:49+08:00	Refine iPhone launch, avatar video, navigation and conversations
+1717ad71c2cbc17cd1c3577558e5dd4ded379cdb	ef217f17944e9d4d6eb44fa2370649db2d4067fe	2026-11-27T18:34:54+08:00	Record F1–F10 Spike candidate and iPhone checks
+ef217f17944e9d4d6eb44fa2370649db2d4067fe	472d98b82782fb30d1b5a0462c0bbf09cdac74e0	2026-11-27T18:01:06+08:00	Address iPhone device feedback across account, proxy and session views
+472d98b82782fb30d1b5a0462c0bbf09cdac74e0	74e3cf67392c716511eb28ffa1dc3fe8d7f04278	2026-11-27T17:15:30+08:00	Record iPhone feedback candidate and device verification steps
+74e3cf67392c716511eb28ffa1dc3fe8d7f04278	6f37d36bcf80fe24f5f492b57391a8e277214f5a	2026-11-27T16:54:50+08:00	Keep unread cancellation registration in the iOS command lifetime
+6f37d36bcf80fe24f5f492b57391a8e277214f5a	af12d0e1f72c1f07bedd0f0b2af3b789a8722890	2026-11-27T16:50:11+08:00	Fix iPhone refresh feedback, proxy details and navigation styling
+af12d0e1f72c1f07bedd0f0b2af3b789a8722890	a9e7c7175ddba37d0674dcb29ec7776b6565baff	2026-11-27T16:12:59+08:00	Record unified iPhone candidate and verification evidence
+a9e7c7175ddba37d0674dcb29ec7776b6565baff	c966f5d15651054a8945a373a5771a73b86dda92	2026-11-27T15:59:10+08:00	Use the shipping UIKit corner configuration API
+c966f5d15651054a8945a373a5771a73b86dda92	e59d351f0513a60c2aaeb21dd76c876c8da35c7d	2026-11-27T15:58:06+08:00	Align account status and diagnostic details with the iPhone design
+e59d351f0513a60c2aaeb21dd76c876c8da35c7d	2cc311f1f191ba53400870c9372b8db49d552ee3	2026-11-27T15:53:59+08:00	Unify iPhone account flows and native glass layout
+2cc311f1f191ba53400870c9372b8db49d552ee3	baa6394b2760472302b0441762995cf8957e23bf	2026-11-27T09:34:39+08:00	Record native glass package and device checks
+baa6394b2760472302b0441762995cf8957e23bf	0722890d1bc235bee14a604875eeb69881a9656e	2026-11-27T09:17:10+08:00	Render iPhone navigation with native Liquid Glass controls
+0722890d1bc235bee14a604875eeb69881a9656e	027e24b8ae29c7d0af4148fbcf988a978c1bac65	2026-11-27T08:51:34+08:00	Document iPhone IPC repair package and device checks
+027e24b8ae29c7d0af4148fbcf988a978c1bac65	1a2bd99ef2dd91b92a498c77c624f4e076bf029e	2026-11-27T08:42:00+08:00	Grant local IPC for iPhone workflows and preserve native quotas
+1a2bd99ef2dd91b92a498c77c624f4e076bf029e	22d0fc0123ad33adf460f41946207f11961b8e5c	2026-11-27T08:20:23+08:00	Record the verified iPhone rebuild package and test steps
+22d0fc0123ad33adf460f41946207f11961b8e5c	68b47f2153dad092c5f0ec0aedf1227c62294090	2026-11-27T08:08:38+08:00	Preserve iPhone session and search list positions
+68b47f2153dad092c5f0ec0aedf1227c62294090	0b074f0c6a76b5e828fdd92eccb27b093c1d326a	2026-11-27T08:05:21+08:00	Open and send Hark conversations in the owning account
+0b074f0c6a76b5e828fdd92eccb27b093c1d326a	4c32ae3a71dd0a290d073317b16a557c411c5343	2026-11-27T07:57:53+08:00	Read Muse artifacts in their owning conversations
+4c32ae3a71dd0a290d073317b16a557c411c5343	8da7420bdb63ebef19f8e1b3cd924dfff4899f79	2026-11-27T07:53:27+08:00	Reconcile Muse sends and verify iOS credential backup builds
+8da7420bdb63ebef19f8e1b3cd924dfff4899f79	6b6f715d56f7ef0ddabedf4b2de9b6f5cbbd89e9	2026-11-27T07:46:14+08:00	Connect iPhone backup, proxy checks and account summaries
+6b6f715d56f7ef0ddabedf4b2de9b6f5cbbd89e9	5dcb013219318f35e022e5e92c19b9aa949a6954	2026-11-27T07:34:23+08:00	Rework iPhone navigation and account workflows
+5dcb013219318f35e022e5e92c19b9aa949a6954	95cf7b3dcb730d9f7e97531adcab8af1613f3f81	2026-11-27T02:15:17+08:00	docs(ios): record navigation candidate build
+95cf7b3dcb730d9f7e97531adcab8af1613f3f81	d502d12c8f04422428291e3d8d8508574383c86b	2026-11-27T02:02:24+08:00	refactor(ios): clarify account navigation and copy
+d502d12c8f04422428291e3d8d8508574383c86b	1e8445fcb72b8b26e6eecf638c225058b8a26290	2026-11-27T01:15:42+08:00	docs(ios): record verified iPhone redesign candidate
+1e8445fcb72b8b26e6eecf638c225058b8a26290	4afba3cd5eb174873d3bd42f2b0d94c6b78b9099	2026-11-27T01:05:35+08:00	fix(ios): keep controls legible in dark appearance
+4afba3cd5eb174873d3bd42f2b0d94c6b78b9099	025aa58946dc8a3d259bf892adb59962c4639804	2026-11-27T01:01:34+08:00	refactor(ios): redesign account and management screens
+025aa58946dc8a3d259bf892adb59962c4639804	c70c8ba614fd19749e17c3d16aa2054b9854ce61	2026-11-27T00:02:44+08:00	Record verified multi-account upgrade candidate
+c70c8ba614fd19749e17c3d16aa2054b9854ce61	de509c86c26b641e26998f94c744089ef9be3461	2026-11-26T23:54:19+08:00	Purge orphaned upgrade files without reading them at launch
+de509c86c26b641e26998f94c744089ef9be3461	ba36eece15bebc52e380c6365e0be7fb732f2014	2026-11-26T23:51:35+08:00	Remove collaboration rooms and harden multi-account proxy sync
+ba36eece15bebc52e380c6365e0be7fb732f2014	750e12a683c3b2acf0b369dbbe791cc5e54ccd73	2026-11-26T22:53:51+08:00	Record room thread continuity validation build
+750e12a683c3b2acf0b369dbbe791cc5e54ccd73	3ed1fd041d72f2f5f2f7a2f18e4aa8fbb07c61e4	2026-11-26T22:40:33+08:00	Reuse room member threads and require turn completion on history fallback
+3ed1fd041d72f2f5f2f7a2f18e4aa8fbb07c61e4	e205d6155bfc0f1663ef6c707d1f44f5205fb1de	2026-11-26T22:08:44+08:00	Record commander-led room acceptance package
+e205d6155bfc0f1663ef6c707d1f44f5205fb1de	cd9c1de92b4dfd6323ab5d429cf2e909d1c167eb	2026-11-26T21:56:19+08:00	Support persistent conversation rooms with commander-led dispatch
+cd9c1de92b4dfd6323ab5d429cf2e909d1c167eb	36a172ed2a28455c03dfdebebabc701d54c07eb2	2026-11-26T20:24:11+08:00	Record R1 entrance regression and replacement IPA
+36a172ed2a28455c03dfdebebabc701d54c07eb2	83137a4b69096f0b8dcedf221900ee67e463f7ee	2026-11-26T20:11:01+08:00	Return room templates in IPC and show retry on read errors
+83137a4b69096f0b8dcedf221900ee67e463f7ee	bc85566c29ba4966333317696589850fd585474c	2026-11-26T19:41:02+08:00	Record LAN transfer iOS package evidence
+bc85566c29ba4966333317696589850fd585474c	d4f8ba5a9d683abbc75894616ae276cc6882857b	2026-11-26T19:26:04+08:00	Pair iOS devices for encrypted LAN backups and configure page retention
+d4f8ba5a9d683abbc75894616ae276cc6882857b	f43cf9c0f66f7eb48ee4e54a4926aa067ac2a32e	2026-11-26T18:38:18+08:00	Record iOS acceptance evidence and upstream v0.2.0 scope
+f43cf9c0f66f7eb48ee4e54a4926aa067ac2a32e	97eca825c8484ab50ec62e0815c1b4044b26d062	2026-11-26T18:25:49+08:00	Retain queued approval decisions until processed
+97eca825c8484ab50ec62e0815c1b4044b26d062	0e145bef82b431a12af0f3fccb2a99efd08ba96f	2026-11-26T18:25:48+08:00	Configure custom room roles and show chronological replies
+0e145bef82b431a12af0f3fccb2a99efd08ba96f	e598f3ca9171038794ae898edb051d3b591ca165	2026-11-26T15:25:21+08:00	Record verified iOS package and remaining development gaps
+e598f3ca9171038794ae898edb051d3b591ca165	94899ce255a063d41ac960499c4fa7e8eaa07cb0	2026-11-26T15:16:04+08:00	Recalculate automatic room assignments for new topics
+94899ce255a063d41ac960499c4fa7e8eaa07cb0	6548e7f625955d05b649684b8b497140c8ac9b72	2026-11-26T15:10:31+08:00	Recover full backups atomically and start isolated room topics
+6548e7f625955d05b649684b8b497140c8ac9b72	c2850880d04a73ff76cd366b786ddad2f2b0a1b6	2026-11-26T14:58:31+08:00	Record final current-scope iPhone acceptance candidate and external gates
+c2850880d04a73ff76cd366b786ddad2f2b0a1b6	0e10d53ac3ad279158e60294eb5362bd475b5ac0	2026-11-26T14:48:46+08:00	Complete gated Hark fingerprinting and account reliability workflows
+0e10d53ac3ad279158e60294eb5362bd475b5ac0	38b8286f589858b368e02995bc1adb3e041bfd47	2026-11-26T13:59:08+08:00	Record the room artifacts and Hark Spike acceptance package
+38b8286f589858b368e02995bc1adb3e041bfd47	0bc7024f42788375405be627a88000b219b45615	2026-11-26T13:44:08+08:00	Preserve the canonical protocol in proxy backup endpoints
+0bc7024f42788375405be627a88000b219b45615	b0a4c4466f7a1fad1ca89ba001b8f1a69aa2944f	2026-11-26T13:43:03+08:00	Deliver verifiable room artifacts and extend Hark and iOS workflows
+b0a4c4466f7a1fad1ca89ba001b8f1a69aa2944f	ce89f14062b18398d804c79c5246ae0e9c07f9e3	2026-11-26T08:21:29+08:00	Record the automatic Muse rooms and retest candidate
+ce89f14062b18398d804c79c5246ae0e9c07f9e3	863f62592272a481b723db6ec6fd608b6c7dc4b3	2026-11-26T08:12:26+08:00	Assign Muse rooms automatically and reuse room records and model settings
+863f62592272a481b723db6ec6fd608b6c7dc4b3	9c5ed9c1e8b6bf97cd2557b600d2ecfd2bb331ba	2026-11-26T07:29:47+08:00	Record the verified Muse multi-account Spike build
+9c5ed9c1e8b6bf97cd2557b600d2ecfd2bb331ba	21e956859458b82b340cdbc97add38064a3ca986	2026-11-26T07:22:24+08:00	Relay Muse room work through fixed roles and independent review
+21e956859458b82b340cdbc97add38064a3ca986	4884cee0adf797cb15cbf2f1df3ee44cb5b87b63	2026-11-26T06:29:23+08:00	Record the Muse room and fingerprint iPhone candidate
+4884cee0adf797cb15cbf2f1df3ee44cb5b87b63	cf3f5268cbf20e8b5b093d86bbf0174173b7666f	2026-11-26T06:16:44+08:00	Deliver a single-account Muse room run and archive account fingerprints
+cf3f5268cbf20e8b5b093d86bbf0174173b7666f	886d615bf437d5b73ee0dacf97277c1c22e4fcc6	2026-11-26T06:02:34+08:00	Record badge and room candidate plus remaining roadmap
+886d615bf437d5b73ee0dacf97277c1c22e4fcc6	25bacda69daf6558179800bc747bf9acd0596b35	2026-11-26T05:51:43+08:00	Trace Muse badge latency and add local collaboration rooms
+25bacda69daf6558179800bc747bf9acd0596b35	fcd12926377359093b3fc3561f431bab1e052df8	2026-11-26T04:09:07+08:00	Record joint Cookie and Hark iPhone acceptance candidate
+fcd12926377359093b3fc3561f431bab1e052df8	7214095e23d99bdd9a33a1c56acc3bfae370e9e9	2026-11-26T03:58:06+08:00	Import Cookie when creating iOS accounts and recover Hark replies
+7214095e23d99bdd9a33a1c56acc3bfae370e9e9	258e4283b94c8764c25f9393173ff2e69daf8f71	2026-11-26T02:27:14+08:00	Record protocol catch-up candidate and upstream adoption evidence
+258e4283b94c8764c25f9393173ff2e69daf8f71	4b853636cdb3e58f7db3b33f1d86d43946223083	2026-11-26T02:16:30+08:00	Use Muse history for reply catch-up and add city time zones
+4b853636cdb3e58f7db3b33f1d86d43946223083	7ed2ab599159c9746954ef976879e32b20f9bec5	2026-11-26T01:26:17+08:00	Record second iPhone pass and targeted verification build
+7ed2ab599159c9746954ef976879e32b20f9bec5	696864f71d9b60c185ca03f155323243dba55246	2026-11-26T01:16:46+08:00	Validate Cookie export round-trips and consult Muse unread on resume
+696864f71d9b60c185ca03f155323243dba55246	9a7c229ae266efb8ea4ed22e2f677754d53fa01a	2026-11-26T00:53:17+08:00	Record iPhone regression findings and verified follow-up IPA
+9a7c229ae266efb8ea4ed22e2f677754d53fa01a	7bda606d7973be18612063863f9d4618789616e4	2026-11-26T00:44:45+08:00	Fix iOS task stack overflow and restore account diagnostics
+7bda606d7973be18612063863f9d4618789616e4	815cffab61309f12df1411f22386250643486e12	2026-11-25T23:44:18+08:00	Record verified v2.2 iOS candidate and acceptance steps
+815cffab61309f12df1411f22386250643486e12	02ed63b6a21df87842e525fe0ace40d17c5872a0	2026-11-25T23:31:22+08:00	Harden proxy transitions and stabilize task observations
+02ed63b6a21df87842e525fe0ace40d17c5872a0	466239691fe627f60ebb4a5745d92b4c9bd66826	2026-11-25T23:26:26+08:00	Keep quota windows and observed usage distinct
+466239691fe627f60ebb4a5745d92b4c9bd66826	757fccdde40c88370c1c3e3b727ffb4c7916dfac	2026-11-25T23:22:39+08:00	Complete iOS task receipts and account recovery settings
+757fccdde40c88370c1c3e3b727ffb4c7916dfac	fba3774213c166c06859b92fd859b6da855ca11b	2026-11-25T23:08:20+08:00	feat(ios): add task status, proxy pool, Muse decisions and encrypted account backup
+fba3774213c166c06859b92fd859b6da855ca11b	aabd2e5cfad589dbec1d57e6b8c510094cac1112	2026-11-25T22:50:43+08:00	fix(storage): restrict account metadata permissions
+aabd2e5cfad589dbec1d57e6b8c510094cac1112	529564c919cdf3708d3053c6e8e98e63000e7026	2026-11-25T22:43:22+08:00	feat(ios): list and open account-scoped Muse sessions
+529564c919cdf3708d3053c6e8e98e63000e7026	33b33ac1b5ecf675716f9097d616d9d9a9cdf24a	2026-11-25T22:35:53+08:00	feat(ios): import and export isolated account cookies
+33b33ac1b5ecf675716f9097d616d9d9a9cdf24a	d664a1ebd5627f46638e6f3c8df31f101aa900cb	2026-11-25T22:28:47+08:00	docs: replan iOS delivery and upstream v0.1.10 adoption
+d664a1ebd5627f46638e6f3c8df31f101aa900cb	bda84e747d5b9e8f6b043a341e77f3238f2cfceb	2026-11-25T22:20:04+08:00	docs: record approvals and foreground catch-up candidate
+bda84e747d5b9e8f6b043a341e77f3238f2cfceb	c43dd19df7c3742b79ef5ae2e5a84a67ef5debf4	2026-11-25T22:08:50+08:00	feat(ios): expose account approvals and resume reply detection
+c43dd19df7c3742b79ef5ae2e5a84a67ef5debf4	8d7046d98e8598cd53f88b6da4ae5f9816651340	2026-11-25T21:53:42+08:00	docs: record device lease and background observation results
+8d7046d98e8598cd53f88b6da4ae5f9816651340	d32511e6581eb6fed1359224e8ed904890441f34	2026-11-25T21:26:07+08:00	docs: record consolidated iPhone candidate and checks
+d32511e6581eb6fed1359224e8ed904890441f34	6da0569689cf23a2dbf1ea7c088ddfa7cf43a463	2026-11-25T21:04:02+08:00	feat(spike): batch lease observation, probe cancellation and account organization
+6da0569689cf23a2dbf1ea7c088ddfa7cf43a463	76e932804700f714b80ec8a6ec344fb7d6052636	2026-11-25T20:52:24+08:00	docs: verify native Muse quota over SOCKS5 on iPhone
+76e932804700f714b80ec8a6ec344fb7d6052636	a86b1bdd4228e4221efe91137d423abb3073b964	2026-11-25T20:46:24+08:00	docs: verify iPhone quota sync with restored SOCKS5 password
+a86b1bdd4228e4221efe91137d423abb3073b964	7f328b6eed760393c998272dcfec2ecc2fbb52b5	2026-11-25T20:45:16+08:00	docs: record iPhone quota sync and bad-password evidence
+7f328b6eed760393c998272dcfec2ecc2fbb52b5	ab6f6fa43b627ce2ceff0123e7675fd6a2554897	2026-11-25T20:32:36+08:00	docs: link background quota navigation retest IPA
+ab6f6fa43b627ce2ceff0123e7675fd6a2554897	e0d3008f3a31698793a933bf22bbff4c4a0b6e04	2026-11-25T20:24:31+08:00	fix(ios): begin background quota probing after document commit
+e0d3008f3a31698793a933bf22bbff4c4a0b6e04	dda5127fbbb38ae71efc98570af04296f051e36f	2026-11-25T20:02:55+08:00	docs: record iOS background quota sync test build
+dda5127fbbb38ae71efc98570af04296f051e36f	63ede44e50bb4827ccd83e260e6941bf793388bb	2026-11-25T19:52:04+08:00	feat(ios): diagnose background quota sync per account
+63ede44e50bb4827ccd83e260e6941bf793388bb	03846bf6b1673c7e5f8c6c7108b4fb6fb8693f32	2026-11-25T19:42:46+08:00	fix(ios): skip quota sync when proxy configuration fails
+03846bf6b1673c7e5f8c6c7108b4fb6fb8693f32	2aa19d98c8b0e161d88675728e11ee8a4763abad	2026-11-25T19:33:51+08:00	fix(spike): label proxy connection deadline and record device results
+2aa19d98c8b0e161d88675728e11ee8a4763abad	ed339792dc65b12bb9211763ff551dbc73b5edee	2026-11-25T19:24:54+08:00	docs: verify three Muse native proxies on iPhone
+ed339792dc65b12bb9211763ff551dbc73b5edee	7588dca36b303c807cbc125682d1785565422547	2026-11-25T19:12:57+08:00	docs: record native proxy retest IPA
+7588dca36b303c807cbc125682d1785565422547	1488b4438b55750c22d987de82fa5deccd1adbd2	2026-11-25T19:01:19+08:00	fix(muse): resolve assigned VM when lease type is rejected
+1488b4438b55750c22d987de82fa5deccd1adbd2	9f4b35e598d79eff1a0b5172e571b9b449305588	2026-11-25T18:32:23+08:00	docs: verify Muse foreground streaming on iPhone
+9f4b35e598d79eff1a0b5172e571b9b449305588	8b7eb0aec761c30d606c1f2883822453cd87e95d	2026-11-25T18:18:40+08:00	docs: record foreground streaming retest IPA
+8b7eb0aec761c30d606c1f2883822453cd87e95d	f1e90ec2ea70624686e016ad034358af07df3ab5	2026-11-25T18:09:00+08:00	fix(ios): handle fingerprint channel send errors
+f1e90ec2ea70624686e016ad034358af07df3ab5	6309c121bf5608c69c772c81fae045603d2f7089	2026-11-25T18:00:47+08:00	fix(spike): keep fingerprint acquisition in the foreground
+6309c121bf5608c69c772c81fae045603d2f7089	07cf1fa66981c108cdf10bf6e8b0eea12941a66f	2026-11-25T17:45:46+08:00	docs: record bound assistant delta retest IPA
+07cf1fa66981c108cdf10bf6e8b0eea12941a66f	b34f75dd13167917d09c96e9c869e9c68b8e3ebb	2026-11-25T17:38:06+08:00	fix(spike): retain deltas for an already bound assistant
+b34f75dd13167917d09c96e9c869e9c68b8e3ebb	11c699367261b9400a46d8b440f520476289efb3	2026-11-25T17:28:15+08:00	docs: record stream correlation verification IPA
+11c699367261b9400a46d8b440f520476289efb3	46bd1b3ba30e023c8f4e10b0785f911e01086cda	2026-11-25T17:19:02+08:00	fix(spike): correlate isolated stream with acknowledged turn
+46bd1b3ba30e023c8f4e10b0785f911e01086cda	2066ccb43047594838affe65bc85893ff9f29c64	2026-11-25T16:46:49+08:00	docs: record chat push registration verification IPA
+2066ccb43047594838affe65bc85893ff9f29c64	eb425f4a14d3fd32e1e9c7e68deb2fe9d76cd94e	2026-11-25T16:37:36+08:00	fix(spike): register isolated chat push capabilities
+eb425f4a14d3fd32e1e9c7e68deb2fe9d76cd94e	775a49bd7cfa026bf6cf2ba5219c7a5278c2aecc	2026-11-25T16:29:58+08:00	docs: record registration rejection diagnostic IPA
+775a49bd7cfa026bf6cf2ba5219c7a5278c2aecc	f5f9a2421646f4fcf1594e0802ca956ed6f1f7a3	2026-11-25T16:19:30+08:00	fix(spike): report sanitized node registration rejection
+f5f9a2421646f4fcf1594e0802ca956ed6f1f7a3	7ae68db2ae1d8735e22536e23ebb6bccb34f7bf3	2026-11-25T16:08:09+08:00	docs: record isolated streaming verification IPA
+7ae68db2ae1d8735e22536e23ebb6bccb34f7bf3	bba4ddce203e53ea67017b578c0efb40fa332077	2026-11-25T15:55:55+08:00	fix(spike): register and scope isolated probe streaming
+bba4ddce203e53ea67017b578c0efb40fa332077	7e1c472116c5fbb96d115f1034415b9e1ac033b5	2026-11-25T15:47:18+08:00	docs: record device wire evidence and routing gap
+7e1c472116c5fbb96d115f1034415b9e1ac033b5	7a8dd54698f76a4fade1aa5536cfa750d353bf0b	2026-11-25T15:35:44+08:00	docs: record redesigned diagnostics IPA and mobile checks
+7a8dd54698f76a4fade1aa5536cfa750d353bf0b	56ed3301eba1626f4b0800eda057300586124df7	2026-11-25T15:23:43+08:00	fix(spike): redesign diagnostics for scroll and direct copy
+56ed3301eba1626f4b0800eda057300586124df7	5d8bf46a3bc7cdda809ba9c3d448d0a1ce391a63	2026-11-25T14:56:19+08:00	docs: record Dinghao wire diagnostic IPA
+5d8bf46a3bc7cdda809ba9c3d448d0a1ce391a63	77835cbdedd7b11aded9b8294fe9edcbde58bdc9	2026-11-25T14:43:53+08:00	docs: confirm BotArk reply appears on history reload
+77835cbdedd7b11aded9b8294fe9edcbde58bdc9	9e73c5e090ada78a3a77293b53d9eebefb49ad4b	2026-11-25T14:42:24+08:00	docs: record BotArk silent subscription comparison
+9e73c5e090ada78a3a77293b53d9eebefb49ad4b	78a8e5e14dbc789cfdf24eec0ff87ed7f0fe484d	2026-11-25T02:19:54+08:00	chore(spike): capture sanitized chat frames before routing
+78a8e5e14dbc789cfdf24eec0ff87ed7f0fe484d	d983d52fc8bbc22e6fafbf562909fe00cdd8270d	2026-11-25T00:14:05+08:00	docs: record per-stream diagnostic IPA for device retest
+d983d52fc8bbc22e6fafbf562909fe00cdd8270d	6e5b2cade9d29418e3bc30beec2d22ad0b0c4d75	2026-11-24T23:59:33+08:00	fix(spike): diagnose raw streaming events before correlation
+6e5b2cade9d29418e3bc30beec2d22ad0b0c4d75	8f50c917791358b38a524efba4f6f06101697426	2026-11-24T22:57:00+08:00	docs: record streaming Spike IPA and iPhone checks
+8f50c917791358b38a524efba4f6f06101697426	1edbda39d7f9333449660a44a14c694927f3dfb0	2026-11-24T21:49:44+08:00	fix(spike): retain send-stream events across acknowledgement
+1edbda39d7f9333449660a44a14c694927f3dfb0	3a20529998056161253682bef73154a2fc5419f1	2026-11-24T21:43:01+08:00	docs: record Muse fingerprint history recovery on iPhone
+3a20529998056161253682bef73154a2fc5419f1	034415b41250c36bbb5b72a721a2735c07367659	2026-11-24T20:47:19+08:00	docs: record 0.1.26 iPhone candidate and verified IPA checksum
+034415b41250c36bbb5b72a721a2735c07367659	ccdadc8fe473e55137dada267974448b33dde7a7	2026-11-24T20:32:40+08:00	fix(spike): recover acknowledged fingerprint replies from session history
+ccdadc8fe473e55137dada267974448b33dde7a7	8eed8ff15d76b07384b6c8752804fc8f94dece5e	2026-11-24T20:20:34+08:00	docs: organize development and iPhone acceptance references
+8eed8ff15d76b07384b6c8752804fc8f94dece5e	b8ffb6b8219205a2d98b6e933c1e210a01e1b5e7	2026-11-24T20:06:38+08:00	feat(spike): observe Hark REST and stream state without writes
+b8ffb6b8219205a2d98b6e933c1e210a01e1b5e7	be84b42e9a1e6977c3029ab735ec4d209e675e14	2026-11-24T19:57:48+08:00	chore(spike): prepare 0.1.25 device candidate
+be84b42e9a1e6977c3029ab735ec4d209e675e14	88f26635b37664044bc6120065895dbc91352ab8	2026-11-24T19:57:48+08:00	fix(proxy): preserve account routes across restart and isolate diagnostics
+88f26635b37664044bc6120065895dbc91352ab8	d47c27629b2615211c22b21818b3a2c051298902	2026-11-24T19:46:07+08:00	chore(spike): prepare 0.1.24 device candidate
+d47c27629b2615211c22b21818b3a2c051298902	056a6edd2a9c01cfbc74965e59fe7a79c11cc1c4	2026-11-24T19:46:07+08:00	fix(spike): verify isolated sends and collect complete fingerprint turns
+056a6edd2a9c01cfbc74965e59fe7a79c11cc1c4	c2dbfe3c2faa7ebfb8e11ed4ceb01116d3a2d274	2026-11-24T19:42:41+08:00	docs: record confirmed scope and room rules
+c2dbfe3c2faa7ebfb8e11ed4ceb01116d3a2d274	3464815ac9a0ae77edbebf499f08b297ad669822	2026-11-24T19:37:58+08:00	docs: archive v4 product decisions and link execution baseline
+3464815ac9a0ae77edbebf499f08b297ad669822	168e25610fd5d4d5a63f233ddf8cba5b419ccfdc	2026-11-24T19:27:31+08:00	fix(proxy): use remote DNS for SOCKS5 control-plane requests
+168e25610fd5d4d5a63f233ddf8cba5b419ccfdc	3712f7184503b0b3e14e0bdb715455e8a4a70865	2026-11-24T16:28:06+08:00	修复诊断区窄屏横向溢出：探针按钮改为换行排列
+3712f7184503b0b3e14e0bdb715455e8a4a70865	ae150d03dd23b73c909415735a4d08f4a9efa5c4	2026-11-24T16:17:05+08:00	文档：0.1.23 更新日志
+ae150d03dd23b73c909415735a4d08f4a9efa5c4	2d3914983c4798bbf5851eb777c76a3287caeadd	2026-11-24T15:43:49+08:00	修复 iOS 管理页入口无响应：应用内确认框 + 重建内嵌 JS（0.1.23）
+2d3914983c4798bbf5851eb777c76a3287caeadd	9768b5e36ec4287fb02908f079466509cefb5de0 d5cd5aa6a95cc4e0d4302f82f02ae2255b8dc94e	2026-11-24T14:22:24+08:00	合并 main：解决 ios.yml 的 Spike 构建开关冲突
+9768b5e36ec4287fb02908f079466509cefb5de0	9c743fd10fe4f07918be67fb6561b5e2f7bab61a	2026-11-24T14:08:29+08:00	修复 iOS/macOS 编译：security-framework 3.x 的 generic_password 只收 PasswordOptions
+9c743fd10fe4f07918be67fb6561b5e2f7bab61a	f374cdc4e2f5a1c8cb6d1a915de9ed188403603e	2026-11-24T14:04:40+08:00	修复 iOS 编译：ProxyConfiguration 是 struct，mutating 需 var
+f374cdc4e2f5a1c8cb6d1a915de9ed188403603e	5eb217fed616a79fc7f86f332f18b09663b6db6d	2026-11-24T08:11:43+08:00	第四轮复审修复：写入阶段独立状态 + 台账持久化 fail-closed
+5eb217fed616a79fc7f86f332f18b09663b6db6d	4b3d19cf53d926cd558997674aef6990547dbdc0	2026-11-24T03:57:53+08:00	第三轮复审修复：on_wire 严格区分 + ACK 校验 + WebView 隔离销毁 + 台账崩溃恢复
+4b3d19cf53d926cd558997674aef6990547dbdc0	cac59c60223d1d353b56ba71fe7242eb11639709	2026-11-24T03:03:05+08:00	第二轮复审修复：解除主工程编译阻断 + 账号级 fail-closed 加固 + 发送/取消语义修正
+cac59c60223d1d353b56ba71fe7242eb11639709	66a5be317246d5de178be025fdead8d30d7a9e51	2026-11-24T02:02:40+08:00	#11/#16 补 W：iOS 每账号 WKWebView 代理下发 + 额度探针并入账号出站
+66a5be317246d5de178be025fdead8d30d7a9e51	07cca8fd0eb841c0e2fa57057ce5d67da3bb0019	2026-11-24T01:41:49+08:00	#11/#16/#18 复审修复：发送状态/凭据 Keychain/统一出站/取消
+07cca8fd0eb841c0e2fa57057ce5d67da3bb0019	2f996ff86906fb7c2e10cb8985064eeb2c96e767	2026-11-24T00:19:25+08:00	#11/#16 主 crate 接线：每账号代理模型 + 控制面代理 + 探针命令 + 前端面板
+2f996ff86906fb7c2e10cb8985064eeb2c96e767	9d11150cff0f0599d5650b21f5da5d86b5676fae	2026-11-24T00:07:52+08:00	#11/#16 WSS 接入代理隧道（fail-closed，直连路径零改动）
+9d11150cff0f0599d5650b21f5da5d86b5676fae	291a5b784eda9b8f5238837d167ba1537485f8f7	2026-11-23T23:56:07+08:00	#11/#16 代理核心：HTTP CONNECT / SOCKS5 隧道 + 结构性 fail-closed
+291a5b784eda9b8f5238837d167ba1537485f8f7	21c70912596f023dfe84d4d62c491795db38f58a	2026-11-23T23:08:39+08:00	#18 接线：指纹探针 Tauri 命令 + 权限 + 前端面板
+21c70912596f023dfe84d4d62c491795db38f58a	ec42aadbebbdf8f6361d1fc9bae2754241be7cd8	2026-11-23T23:08:34+08:00	#18 指纹评分层：lmfpd 真实评分 + 样本校验 + 判定分级
+ec42aadbebbdf8f6361d1fc9bae2754241be7cd8	dabb360bea4acbca249c267bdc8a6614147cad0f	2026-11-23T19:57:44+08:00	#18 采集层：chat.subscribe 订阅先开 + chat.stream 发送，按 message_id 累积 text_append 至 message_done
+dabb360bea4acbca249c267bdc8a6614147cad0f	48a2a50e2b30075f5c8e34f6166b96a73702dbbf	2026-11-23T19:45:09+08:00	#8 修复 CI：renewal_verdict 显式穷尽分支；副说明改用 concat! 避开非法转义；补对称性/不得声称续租的回归测试
+48a2a50e2b30075f5c8e34f6166b96a73702dbbf	044116983f8fbfa73445c0fa191fc8a28998de32	2026-11-23T19:26:18+08:00	忽略 lmfpd 探针的 target 目录
+044116983f8fbfa73445c0fa191fc8a28998de32	181d8ab7100d751c4d6946a95a916af959d03559	2026-11-23T19:26:05+08:00	#18 最小实验：独立 lmfpd 探针（iOS target 编译 + 离线评分），CI 加 continue-on-error 实验 job
+181d8ab7100d751c4d6946a95a916af959d03559	7b5912cbfe6e86de77d924c28668f607de6ce313	2026-11-23T19:15:42+08:00	#8：修正续租判断（缺失/不一致→不可观测，字段变化≠自动续租）+ 记录 lease 调用轨迹与副作用说明
+7b5912cbfe6e86de77d924c28668f607de6ce313	72134de3dfb18409374cab16739e2f47dcbd72c8	2026-11-23T18:48:51+08:00	修复：cookie 测试挪进 tests 模块（此前误放进 impl，CI 报 test 属性位置错误）
+72134de3dfb18409374cab16739e2f47dcbd72c8	4749d792bd5f1daf322570161cb80230cce7b658	2026-11-23T18:44:56+08:00	#8：VM 租约探针（租期字段解析 + 连续两次比较续租）+ 面板入口
+4749d792bd5f1daf322570161cb80230cce7b658	528f20b01d4c1f191d2053e5e4c7b35e80a380f4	2026-11-23T18:14:08+08:00	B3：额度重置时间按秒归一到毫秒（真机 4% 已验证，仅时间单位错）
+528f20b01d4c1f191d2053e5e4c7b35e80a380f4	986bc3f2d6056b17dca1b96859d62229c9278320	2026-11-23T17:14:49+08:00	修复 chunk 路径解析：改用正则兼容 immutable 布局（手写扫描器漏路径）
+986bc3f2d6056b17dca1b96859d62229c9278320	33d12e2101d0aa7bf92690d61965e5fc5b0b8311	2026-11-23T17:08:47+08:00	修复 mut 归属：diagnose 需 mut，watch_probe 不需要
+33d12e2101d0aa7bf92690d61965e5fc5b0b8311	d181bdc2e30ae4d972559ccb9b0c00027424ef37	2026-11-23T17:08:18+08:00	修复 CI：spawn 返回类型匹配、去掉多余的 mut
+d181bdc2e30ae4d972559ccb9b0c00027424ef37	6c497a24771fadf0a0823cc6315d04c23057b214	2026-11-23T17:04:05+08:00	B3 重写：对齐 CodexBar/muse2api 的 Server Action 发现（immutable chunk、Settings 懒加载、BFS、Sec-Fetch-*、400/404/409 重发现），静态资源零 Cookie
+6c497a24771fadf0a0823cc6315d04c23057b214	fafcb2441758e82fea1c8f03996c1da5d8782c50	2026-11-23T16:19:46+08:00	CI：修复 ios.yml 构建步 SC2086（未加引号变量），actionlint 清零
+fafcb2441758e82fea1c8f03996c1da5d8782c50	63e8084fb058b3e2465d33fda34bdbf2ee78ee2a	2026-11-23T16:02:33+08:00	存活探针改为可核验的观测语义（窗口/观测间隔/结束原因）+ 回前台刷新 + CI 跑主 crate 单测
+63e8084fb058b3e2465d33fda34bdbf2ee78ee2a	aef806913bdf7b407064a7598e01b2439431e78e	2026-11-23T14:39:54+08:00	存活探针：补 cookie/建连超时、加阶段字段、面板 3 秒自动刷新
+aef806913bdf7b407064a7598e01b2439431e78e	eb65447fa2be32bc264f0892120aaf80971b0fff	2026-11-23T14:06:44+08:00	修正：存活探针保持同步命令，内部改用 tauri 运行时 spawn（避免 async+State 借用约束）
+eb65447fa2be32bc264f0892120aaf80971b0fff	020063b885e6e7b15bce7237cbf7e66a96d3154e	2026-11-23T14:03:25+08:00	修复存活探针闪退：命令改 async + 用 tauri 运行时 spawn（同步命令里 tokio::spawn 会 panic）
+020063b885e6e7b15bce7237cbf7e66a96d3154e	0661b47823ef3a0fd1dd54c0432fdf8b0cbfd08a	2026-11-23T13:46:32+08:00	B10：存活探针（长连接 + 订阅，记录建立/最后事件/断开时间）
+0661b47823ef3a0fd1dd54c0432fdf8b0cbfd08a	a296e2602bee480cb66a5d5faae4cdd48b470a97	2026-11-23T13:45:15+08:00	采集：WebView hook 记录全部 Next-Action id（广收集、仅额度请求体可重放）
+a296e2602bee480cb66a5d5faae4cdd48b470a97	e91cacff65b501534bc4864f5729f519a19706e3	2026-11-23T13:21:18+08:00	B3：额度探针输出每步状态码/类型/响应前缀，定位被拦截或路径失效
+e91cacff65b501534bc4864f5729f519a19706e3	82f18ba0ec518ec38768e75757fbb4885253a2d9	2026-11-23T13:04:34+08:00	B3：额度加已知 action id 兜底、UA/Origin 头与失败诊断；发现逻辑支持松散匹配
+82f18ba0ec518ec38768e75757fbb4885253a2d9	c6150b57888c40da26e0809759ee3559a7c26939	2026-11-23T12:46:27+08:00	B4：修正 send_message 所有权（一次性连接按值移交）
+c6150b57888c40da26e0809759ee3559a7c26939	ae30ac2835cc3cc76e58c64029f2f4240b06ae76	2026-11-23T12:35:34+08:00	B3/B4：额度探针（Server Action + REST 兜底）与原生发送（单发锁 + 台账 + 不自动重发）
+ae30ac2835cc3cc76e58c64029f2f4240b06ae76	6011d446bf896bca06a58e004ee2f35ab01c95ba	2026-11-23T12:20:26+08:00	B2：egress.approvals 只读查询 + 审批探针（Issue #13 #6）
+6011d446bf896bca06a58e004ee2f35ab01c95ba	f3bfe7bd14c45b78c53e4eb70498d42d03d61c33	2026-11-23T12:05:31+08:00	B1：诊断区支持选中文字与一键复制结果
+f3bfe7bd14c45b78c53e4eb70498d42d03d61c33	ce725f5408a6f9b1a7b02dfb4e26052f40fc52ea	2026-11-23T11:53:04+08:00	B1：修正探针原始统计字段读取位置（顶层而非 summary）
+ce725f5408a6f9b1a7b02dfb4e26052f40fc52ea	efd40fa73354be08edc4edcaf488f41b3265cc77	2026-11-23T11:42:21+08:00	B1：订阅探针增加原始行/类型统计，定位聊天事件是否被过滤
+efd40fa73354be08edc4edcaf488f41b3265cc77	39c4b6f4decd63f24b3d4e796ec5f433c4f5858d	2026-11-23T11:36:10+08:00	B1：订阅探针优先使用当前活跃 Muse 账号，并显示所用账号
+39c4b6f4decd63f24b3d4e796ec5f433c4f5858d	b2d9fc1370ec299bf0d794ddb3b088f0c29f89c8	2026-11-23T11:13:43+08:00	B1：订阅探针把窗口到期判为正常结束，并显示事件名
+b2d9fc1370ec299bf0d794ddb3b088f0c29f89c8	ea5b969512f73d55c25723e061c1d240df7ad839	2026-11-23T10:52:01+08:00	B1：放行 muse_native_watch_probe 的 Tauri ACL 权限
+ea5b969512f73d55c25723e061c1d240df7ad839	154f5bcc5f0605a8456852f91d9084821c2ea810	2026-11-23T10:22:38+08:00	CI：Spike 变体构建开关（bundle id/显示名覆盖配置），main 仍为日常版
+154f5bcc5f0605a8456852f91d9084821c2ea810	cfd21d2a7f999fe5019548072198b6250af76ed4	2026-11-23T06:12:00+08:00	B1：订阅探针命令 + 前端入口；checks 覆盖 spike/** 分支
+cfd21d2a7f999fe5019548072198b6250af76ed4	d622f28d90d1ea25e0b2b0107c8be911a631bf66	2026-11-23T06:09:34+08:00	B1：chat.subscribe 订阅读流 + 事件归一化/去重（Issue #13 #5）
+0416f41084ab5cc5261a9dbbf7d22b9ab10751a6	49afca1ed3c6975b5bae0e668b12cac017a65cff	2026-11-25T18:02:38+08:00	叠号 v0.1.10 新增 iOS 无签名 IPA 支持与单账号自定义时区，优化群聊评审流顺序、超长转附件、Hark 卡片展开与只读同步回复
+49afca1ed3c6975b5bae0e668b12cac017a65cff	119d6066d7ecbcef1fef1060e64de83d62ec79c5	2026-11-25T11:23:07+08:00	docs: 补充群聊协作、Cookie 导入与自动审批使用说明及预览截图
+119d6066d7ecbcef1fef1060e64de83d62ec79c5	3f30d986e4655f6786f6a10b94223d23dd52752c	2026-11-25T10:55:38+08:00	叠号 v0.1.9 新增多账号群聊协作、Cookie 导入登录与 Meta 邮箱识别、工具权限自动审批、登录态异常检测并修复 macOS Muse Space 白屏
+3f30d986e4655f6786f6a10b94223d23dd52752c	82d922a9c834acaf7994705aa04fcb76627ee0ac	2026-11-23T16:25:18+08:00	叠号 v0.1.8 支持自定义服务、代理测速、深色模式、托盘快捷键、Cookie 有效期展示、更新红点提示与页面加载同步优化
+82d922a9c834acaf7994705aa04fcb76627ee0ac	17b7220a594b2fe0482e68c2104f07af10107509	2026-11-23T14:35:24+08:00	叠号 v0.1.7 支持账号排序与下载提示、优化掉线检测速度、修复 Windows 遮挡与安卓加载问题
+17b7220a594b2fe0482e68c2104f07af10107509	8d3d9b5383afc6b885b481af9a375c67abc1da4b	2026-11-21T17:10:39+08:00	叠号 v0.1.6 新增账号代理与一键复制 Cookie
+bb0ef2d9afa65f078ab17e855a6df51180295280	d5cd5aa6a95cc4e0d4302f82f02ae2255b8dc94e	2026-11-24T13:54:15+08:00	test: verify push permission from WorkBuddy
+d5cd5aa6a95cc4e0d4302f82f02ae2255b8dc94e	d622f28d90d1ea25e0b2b0107c8be911a631bf66	2026-11-23T10:22:38+08:00	CI：Spike 变体构建开关（bundle id/显示名覆盖配置），main 仍为日常版
+d622f28d90d1ea25e0b2b0107c8be911a631bf66	9f45a8e16905a46d88225133a9b3998e6fe56150	2026-11-23T06:07:43+08:00	文档：接入 AGENTS.md 与开发计划 v2.1，取消固定 Agent 分工（GitHub Issue/PR 为准）
+9f45a8e16905a46d88225133a9b3998e6fe56150	ce4b218c0c0c8624a9cb667bd42dc9d27b345bbc	2026-11-23T05:57:57+08:00	0.1.22：原生客户端骨架 + 握手 + 认证（Issue #12） (#15)
+ce4b218c0c0c8624a9cb667bd42dc9d27b345bbc	a32ed90313bc75dcfc60b2bb928fb8abdb0b5e00	2026-11-23T05:37:46+08:00	图谱：同步 PR #15 分支的图谱更新到 main（f012、f013，i004/i007 done）
+a32ed90313bc75dcfc60b2bb928fb8abdb0b5e00	feb023e8d9163675096ed2c783cfedfe24662874	2026-11-23T03:04:45+08:00	图谱：新增 intent i007（Spike 顶栏标识，Codex 工作流测试）
+8fe0d78abf58fa9f90b3d796c7cafb09fdb063e5	93b64206eedc840112eb0233c4b19da19f6b39c7	2026-11-23T05:37:05+08:00	合入准备：bundle id 还原日常版、Spike 徽章按 bundle id 门控、checks.yml 触发加 main
+93b64206eedc840112eb0233c4b19da19f6b39c7	d591ded896a1cb2d97e857de05b0fe5c7f5f3406	2026-11-23T05:22:32+08:00	CI：rust check 补 IPHONEOS_DEPLOYMENT_TARGET=17.0（对齐 App 最低 iOS）
+d591ded896a1cb2d97e857de05b0fe5c7f5f3406	da9c49b72f01b28d91df13b93535407887411d27	2026-11-23T05:14:06+08:00	修复 connection.ping 误判：正文块收尾时沿用响应头帧的状态码
+da9c49b72f01b28d91df13b93535407887411d27	83e50b28ccb6ad64e408a079eab83e81dc3ff7b0	2026-11-23T05:08:26+08:00	修正 checks.yml 的 shellcheck 告警（SC2129）
+83e50b28ccb6ad64e408a079eab83e81dc3ff7b0	92de8b89a22136fc26b6352f38c6d96a39113b2c	2026-11-23T04:49:52+08:00	CI：新增快速校验工作流（前端 / actionlint / Rust 检查）
+92de8b89a22136fc26b6352f38c6d96a39113b2c	def6797ddf605d960b212fdd7df29f9d9497a249	2026-11-23T04:46:02+08:00	修复 WSS 握手：connect_async 接预建 Request 时须手动带齐 5 个强制头
+def6797ddf605d960b212fdd7df29f9d9497a249	1d1d11ff0eb376b8aecb1c40a829a4e30845a9ee	2026-11-23T04:24:44+08:00	修复诊断 TLS panic：rustls 显式启用 ring 并安装进程级 CryptoProvider
+1d1d11ff0eb376b8aecb1c40a829a4e30845a9ee	5be92ec9c9b0911ffdcf36310c929e1124a92b59	2026-11-23T04:00:25+08:00	诊断超时改独立任务 + select! 竞速（timeout 包不住同步阻塞）
+5be92ec9c9b0911ffdcf36310c929e1124a92b59	87b29fe994759be71fad3b6d9b3b7cfb3cad5b10	2026-11-23T03:59:55+08:00	图谱：Spike 顶栏标识完成 f013 + i007 done（PR #15）
+87b29fe994759be71fad3b6d9b3b7cfb3cad5b10	a7c00b6d5018a4ff1712bbb7b3e4d46efbffeaa9	2026-11-23T03:59:55+08:00	Spike 顶栏标识：Muse 页标题旁加 Spike pill（i007）
+a7c00b6d5018a4ff1712bbb7b3e4d46efbffeaa9	a0e4b4543e0343b3e3bdbe61aab4179b5ef8eef7	2026-11-23T03:42:21+08:00	诊断挂起排查：前端加 70 秒超时 + 停掉启动自检
+a0e4b4543e0343b3e3bdbe61aab4179b5ef8eef7	feeaa3ed843635174727c8e6c68321bc6f44f475	2026-11-23T03:17:56+08:00	诊断加超时：整体 60 秒 + Cookie 桥 15 秒（防一直转圈）
+feeaa3ed843635174727c8e6c68321bc6f44f475	0c1e36cfc1dfecc9a0c3c4b90133bfa4eb14d98e	2026-11-23T02:58:06+08:00	诊断区去掉 is_spike_build 门控（CI Rust 缓存导致命令没进包）
+0c1e36cfc1dfecc9a0c3c4b90133bfa4eb14d98e	cfdc6df4696ae7e13a1f9960951e052e21989185	2026-11-23T02:39:17+08:00	诊断结果进 App 内显示（Spike 诊断区）
+cfdc6df4696ae7e13a1f9960951e052e21989185	3948a16a9d94f764fc6f92e449c1b40e5e60b416	2026-11-23T01:47:27+08:00	修复：AuthState 改从 crate::storage 导入（PR #15 分支构建 E0603）
+3948a16a9d94f764fc6f92e449c1b40e5e60b416	93763a1b8a98f4640e1f883f4e7c502443b5eaaa	2026-11-23T01:28:55+08:00	图谱：原生客户端骨架完成 f012 + i004 done（Issue #12，PR #15）
+93763a1b8a98f4640e1f883f4e7c502443b5eaaa	2a10146ab56aad0467e074ecea07ce3958f63220	2026-11-23T01:28:03+08:00	Spike 版独立 App：bundle id + 显示名（Issue #12）
+2a10146ab56aad0467e074ecea07ce3958f63220	feb023e8d9163675096ed2c783cfedfe24662874	2026-11-23T01:28:02+08:00	0.1.22：原生客户端骨架 + 握手 + 认证（Issue #12）
+feb023e8d9163675096ed2c783cfedfe24662874	27d353bc7ac892683a49e2a214f2bc750cc7c544	2026-11-23T00:43:09+08:00	图谱：Spike 启动 f011 + 任务单 i004/i005/i006（Issue #12/#13/#14）
+27d353bc7ac892683a49e2a214f2bc750cc7c544	d6216c2223a51856b00bfa69ae4cd49093cc4443	2026-11-22T20:58:47+08:00	CI：纯文档推送不构建；同分支新 run 自动取消进行中的旧 run
+d6216c2223a51856b00bfa69ae4cd49093cc4443	d9fc9a9d23846b0beaefc31b71b41429f4294d7b	2026-11-22T20:54:51+08:00	文档小修：0.1.19 补「另可手动关闭」；README 首小节前补 --- 分隔线
+d9fc9a9d23846b0beaefc31b71b41429f4294d7b	a98a4e3349ec40c97c40ec7795d6506513de5006	2026-11-22T20:48:07+08:00	文档精修：README 去重 + 新增根目录 CHANGELOG（Issue #10） (#11)
+fc43a0a4e91aec5ac357bb237508c7096fb440b2	61c8912340fc81d5d9db7b14f0b847acf5c702e3	2026-11-22T12:45:15Z	图谱：f010 文档精修完成，i003 结论为 done → f010（Issue #10、PR #11）
+61c8912340fc81d5d9db7b14f0b847acf5c702e3	a98a4e3349ec40c97c40ec7795d6506513de5006	2026-11-22T12:44:43Z	文档精修：README 去重 + 新增根目录 CHANGELOG（Issue #10）
+a98a4e3349ec40c97c40ec7795d6506513de5006	290a7ff1bc557f5fda175290104a5648b9b00ddf	2026-11-22T20:40:54+08:00	图谱：f008 当前版本 0.1.21（纠正 f005）、f009 文档需精修、i003 文档精修
+290a7ff1bc557f5fda175290104a5648b9b00ddf	2cde8be036e1ab37e9debe9834b8fc8a51cb37c1	2026-11-22T20:19:10+08:00	0.1.21：UI 与性能优化（Issue #8） (#9)
+141586fd50c5ca794b002ddd525bb82599198fda	e76830bcc7a44b317fa82a119fdb52f943fe91d1	2026-11-22T19:02:41+08:00	0.1.21：重命名弹窗快照后保住焦点（Issue #8、PR #9）
+e76830bcc7a44b317fa82a119fdb52f943fe91d1	9788390ad780c73ddb2c85a57a8f4a7aeae8d7db	2026-11-22T18:59:41+08:00	图谱：重跑 render 同步 GRAPH.md（f007 补 PR #9）
+9788390ad780c73ddb2c85a57a8f4a7aeae8d7db	411138ef66bbe38bb443a76229b5fedb032be904	2026-11-22T18:59:26+08:00	图谱：重跑 render 同步 GRAPH.md（f007 补 PR #9）
+411138ef66bbe38bb443a76229b5fedb032be904	d7254f77dd2900e6bae52997106c2d0f7b38fdbe	2026-11-22T18:54:03+08:00	图谱：f007 补 PR #9 引用
+d7254f77dd2900e6bae52997106c2d0f7b38fdbe	fcd0b6c4cce5b8bd3e3862a7475f683c0d0d4729	2026-11-22T18:53:42+08:00	0.1.21：UI 与性能优化（Issue #8）
+fcd0b6c4cce5b8bd3e3862a7475f683c0d0d4729	39c42274a0efa325d900f16331b9a91f59866658	2026-11-22T18:53:41+08:00	0.1.21：UI 与性能优化（Issue #8）
+39c42274a0efa325d900f16331b9a91f59866658	f8f9bd6642a13dae9d50f962542b4a4a01cff1b9	2026-11-22T18:53:39+08:00	0.1.21：UI 与性能优化（Issue #8）
+f8f9bd6642a13dae9d50f962542b4a4a01cff1b9	c22693d4ca4cd1bd7dab49f427078ceb1608103e	2026-11-22T18:53:37+08:00	0.1.21：UI 与性能优化（Issue #8）
+c22693d4ca4cd1bd7dab49f427078ceb1608103e	bb7d034b0e57be2058eeec9e4907a210ba03f543	2026-11-22T18:53:35+08:00	0.1.21：UI 与性能优化（Issue #8）
+bb7d034b0e57be2058eeec9e4907a210ba03f543	c1373f98801be119b9305aab4a5dd4c38cca4fa5	2026-11-22T18:53:33+08:00	0.1.21：UI 与性能优化（Issue #8）
+c1373f98801be119b9305aab4a5dd4c38cca4fa5	3bde1932cd1e737d6b749cb8133e2f5a61b634f9	2026-11-22T18:53:31+08:00	0.1.21：UI 与性能优化（Issue #8）
+3bde1932cd1e737d6b749cb8133e2f5a61b634f9	de42664288c9e28787fba80965fd7c758c6b79ff	2026-11-22T18:53:29+08:00	0.1.21：UI 与性能优化（Issue #8）
+de42664288c9e28787fba80965fd7c758c6b79ff	efd4cd6f8e0681e990684012dcc50bc77719da36	2026-11-22T18:53:27+08:00	0.1.21：UI 与性能优化（Issue #8）
+efd4cd6f8e0681e990684012dcc50bc77719da36	c97b285cb42e63c3f0ca0b5c472368e453ea147e	2026-11-22T18:53:25+08:00	0.1.21：UI 与性能优化（Issue #8）
+c97b285cb42e63c3f0ca0b5c472368e453ea147e	2cde8be036e1ab37e9debe9834b8fc8a51cb37c1	2026-11-22T18:53:23+08:00	0.1.21：UI 与性能优化（Issue #8）
+2cde8be036e1ab37e9debe9834b8fc8a51cb37c1	27e33c586a5198c569dd2dc538b4ce5920bf0242	2026-11-22T18:44:56+08:00	图谱：记用户实测事实 f006 + 新 intent i002（0.1.21 UI 与性能优化，Issue #8）
+27e33c586a5198c569dd2dc538b4ce5920bf0242	8bac5f83c693fb0c4a3bf921caaf935b40343c7e	2026-11-22T18:23:18+08:00	chore: f005 tracks version code commit, not main HEAD (HEAD goes stale on every commit)
+8bac5f83c693fb0c4a3bf921caaf935b40343c7e	a445b33e03387600efce9f0ee758362dc649e48a	2026-11-22T18:22:07+08:00	chore: add .muse-graph/tools/graph.py (validate/render/check/recall/new); GRAPH.md now generated, protocol v1.1
+a445b33e03387600efce9f0ee758362dc649e48a	dc7a5953153fec38383da16c985578239137dd0e	2026-11-22T18:06:57+08:00	chore: init .muse-graph/ (graph protocol v1 + 0.1.20 backfill)
+dc7a5953153fec38383da16c985578239137dd0e	a131907c8b7e1ff6cffe06376349e26b077e44d4	2026-11-22T17:59:28+08:00	chore: remove deleted ios-port branch from CI push trigger
+a131907c8b7e1ff6cffe06376349e26b077e44d4	ae6432dacc12627f25ea7a2fab8a2f3dcf851fda	2026-11-22T17:37:00+08:00	0.1.20：修复会话页顶部栏布局（Issue #6） (#7)
+a9f699a0b881e010c5746ee3f18e7683183bb199	4a978d2a904bcb4c91682b179f31fc2cfd2b74de	2026-11-22T17:32:56+08:00	0.1.20：修复会话页顶部栏布局（Issue #6）
+4a978d2a904bcb4c91682b179f31fc2cfd2b74de	67637342f249afb413e54aa901321f811b4bb72a	2026-11-22T17:32:53+08:00	0.1.20：修复会话页顶部栏布局（Issue #6）
+67637342f249afb413e54aa901321f811b4bb72a	15b3b0ff2292b202de77793ed701260976b2ae1c	2026-11-22T17:32:51+08:00	0.1.20：修复会话页顶部栏布局（Issue #6）
+15b3b0ff2292b202de77793ed701260976b2ae1c	490cee8434c9dff53287b87b6fe9f2a03d58f7dd	2026-11-22T17:32:49+08:00	0.1.20：修复会话页顶部栏布局（Issue #6）
+490cee8434c9dff53287b87b6fe9f2a03d58f7dd	ae6432dacc12627f25ea7a2fab8a2f3dcf851fda	2026-11-22T17:32:47+08:00	0.1.20：修复会话页顶部栏布局（Issue #6）
+ae6432dacc12627f25ea7a2fab8a2f3dcf851fda	40b0c62663859f9fb192b85a495aa274b39666f4	2026-11-22T16:47:02+08:00	docs: README 顶部增加 iOS 移植说明（Issue #4） (#5)
+908cb8dbb2033e45291c23ecf3bb3702ee163794	40b0c62663859f9fb192b85a495aa274b39666f4	2026-11-22T16:43:42+08:00	docs: README 顶部增加 iOS 移植说明（Issue #4）
+7ef35ac7d77116e4185fc35ce469a944817fec65	40b0c62663859f9fb192b85a495aa274b39666f4	2026-11-22T16:37:04+08:00	test: wally api push
+68c89f4ecc11fcbd13a8a0d2af72b197ae19a6c0	40b0c62663859f9fb192b85a495aa274b39666f4	2026-11-22T16:35:21+08:00	test(nova): verify GitHub API write access
+40b0c62663859f9fb192b85a495aa274b39666f4	0874f2e096c99c717941f3d75b540d21b4129d69	2026-11-22T13:44:51+08:00	0.1.19：去掉弹窗回调后自动关闭（修复邮箱开通）
+0874f2e096c99c717941f3d75b540d21b4129d69	7d2049dd823b0e52d3f4d69d6f28df9d58a087ea	2026-11-22T13:44:44+08:00	0.1.19：去掉弹窗回调后自动关闭（修复邮箱开通）
+7d2049dd823b0e52d3f4d69d6f28df9d58a087ea	2eb11cf2fcc3fceb4a408ee8ab67079b85a6d66d	2026-11-22T13:44:37+08:00	0.1.19：去掉弹窗回调后自动关闭（修复邮箱开通）
+2eb11cf2fcc3fceb4a408ee8ab67079b85a6d66d	1649f07a51d803b704ac5fdbf2600d796d65c88a	2026-11-22T13:44:30+08:00	0.1.19：去掉弹窗回调后自动关闭（修复邮箱开通）
+1649f07a51d803b704ac5fdbf2600d796d65c88a	8c08d74d2e4dee1b93f2be9716f4d6913549a3ce	2026-11-22T12:27:48+08:00	0.1.18：弹窗通用化 + 卡片式弹窗
+8c08d74d2e4dee1b93f2be9716f4d6913549a3ce	8ec4284e8dc18a2a9040fc91176dc962b6a1a279	2026-11-22T12:27:31+08:00	0.1.18：弹窗通用化 + 卡片式弹窗
+8ec4284e8dc18a2a9040fc91176dc962b6a1a279	157179b5ed5e7a33b804c7c73ae291bd3a0c12b5	2026-11-22T12:23:35+08:00	0.1.18：弹窗通用化 + 卡片式弹窗
+157179b5ed5e7a33b804c7c73ae291bd3a0c12b5	ae61b5125bec474e51eb8798b75cb6b45480dcda	2026-11-22T12:23:29+08:00	0.1.18：弹窗通用化 + 卡片式弹窗
+ae61b5125bec474e51eb8798b75cb6b45480dcda	66de2d6dc3d73a7a6976a20deb92f4550c2ba88f	2026-11-22T11:47:05+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+66de2d6dc3d73a7a6976a20deb92f4550c2ba88f	d1f5385c917f70871f81bdc8527bd80648d34858	2026-11-22T11:46:57+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+d1f5385c917f70871f81bdc8527bd80648d34858	317e03e69418ded58d6e929f9151388e9c3a89a4	2026-11-22T11:46:50+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+317e03e69418ded58d6e929f9151388e9c3a89a4	13f8cca7fefcda78820acf4b0b2b475935e7bdb9	2026-11-22T11:46:41+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+13f8cca7fefcda78820acf4b0b2b475935e7bdb9	7353a10d61944e44e9c1474c30b22884e4667475	2026-11-22T11:46:34+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+7353a10d61944e44e9c1474c30b22884e4667475	9bd190e00b1ed1451732fbc44d5273e98e03b29f	2026-11-22T11:46:26+08:00	0.1.17：退回列表主动刷红点，离开 5 分钟切回 App 回列表首页
+9bd190e00b1ed1451732fbc44d5273e98e03b29f	907b9a98454c35ad9ebc3a0e2ee9d12685b78448	2026-11-22T10:42:21+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+907b9a98454c35ad9ebc3a0e2ee9d12685b78448	738d6448a682d9f4e35c35add56f5aaae84bb885	2026-11-22T10:41:42+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+738d6448a682d9f4e35c35add56f5aaae84bb885	74124e574a86b42095cc826ba5f27c8d5ec57a11	2026-11-22T10:41:33+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+74124e574a86b42095cc826ba5f27c8d5ec57a11	79acb8aa357613853fb8011a54326685ce1aae1b	2026-11-22T10:41:25+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+79acb8aa357613853fb8011a54326685ce1aae1b	7c3a45fafdab354e59a6c7c62d475be378006de1	2026-11-22T10:41:18+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+7c3a45fafdab354e59a6c7c62d475be378006de1	63840bbb8ac56bee39ec0a6274a67656ff20915c	2026-11-22T10:41:10+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+63840bbb8ac56bee39ec0a6274a67656ff20915c	824af44ee21db7f23b3163c113e13e396434f8de	2026-11-22T10:41:02+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+824af44ee21db7f23b3163c113e13e396434f8de	873f96085745fbe802843dcb06719fe9440435b8	2026-11-22T10:40:54+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+873f96085745fbe802843dcb06719fe9440435b8	e5de21260ad7500b8fdda004656142da0dc616f1	2026-11-22T10:39:16+08:00	0.1.16：跨账号前台通知只做红点，拿掉系统通知全套
+e5de21260ad7500b8fdda004656142da0dc616f1	df2be8d13ce0ae1c8fb07cab80f9f25f8992c82c	2026-11-22T09:28:39+08:00	0.1.15 修复：两个新事件发送字典显式声明为 JsonObject（修 CI Swift 编译错误）
+df2be8d13ce0ae1c8fb07cab80f9f25f8992c82c	c8777cdbd9a309003aa07084b029c978d6aabbe2	2026-11-22T08:51:47+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+c8777cdbd9a309003aa07084b029c978d6aabbe2	d7f4981f325d43880c54abc0d778596468ac5009	2026-11-22T08:51:07+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+d7f4981f325d43880c54abc0d778596468ac5009	3a6c7887cd517a0c9d57b8eb3ba577ad6c5bab23	2026-11-22T08:50:53+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+3a6c7887cd517a0c9d57b8eb3ba577ad6c5bab23	c380bb47a908f4f4261713b2eae5fdae8bb15ed0	2026-11-22T08:50:38+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+c380bb47a908f4f4261713b2eae5fdae8bb15ed0	274fa1f154ff775ae3335f73cbce1190a727dd5a	2026-11-22T08:50:18+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+274fa1f154ff775ae3335f73cbce1190a727dd5a	9c69b988283dd4ee33d1907b1059b1b5367c1350	2026-11-22T08:50:10+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+9c69b988283dd4ee33d1907b1059b1b5367c1350	c2633256a02cc95eae2103509d8a4ae69dfc5fa8	2026-11-22T08:50:02+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+c2633256a02cc95eae2103509d8a4ae69dfc5fa8	761052baee646409dc13643bb345e1abc2e9f8c8	2026-11-22T08:49:55+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+761052baee646409dc13643bb345e1abc2e9f8c8	85a1cc5ac9ef2ed1eeb916dc86210b2051e9216b	2026-11-22T08:49:48+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+85a1cc5ac9ef2ed1eeb916dc86210b2051e9216b	4eb179fa90d894c7115b75327104bba1ccfdd4ee	2026-11-22T08:49:42+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+4eb179fa90d894c7115b75327104bba1ccfdd4ee	9c04da47d45adb78cf24e8872d815018e7cd29ef	2026-11-22T08:49:34+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+9c04da47d45adb78cf24e8872d815018e7cd29ef	28c54b715e5080f954f7571021460f562f7d5f45	2026-11-22T08:49:27+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+28c54b715e5080f954f7571021460f562f7d5f45	ef434a7dcea18d5587b87cfdd212c9d8247af0c7	2026-11-22T08:49:19+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+ef434a7dcea18d5587b87cfdd212c9d8247af0c7	1efc273d8920ac8df8fd36599f8b025e5283c85f	2026-11-22T08:49:11+08:00	0.1.15：Muse 任务完成通知 + 0.1.14 三处小修
+1efc273d8920ac8df8fd36599f8b025e5283c85f	608a3a71d1b5faef696fb23353274cd33ef1be9d	2026-11-22T00:43:39+08:00	0.1.13：OAuth 回调加载后等流程完成再关弹窗（会话页延后刷新）
+608a3a71d1b5faef696fb23353274cd33ef1be9d	81b5ebc1ae89c62980ec1b71f71842d416445489	2026-11-22T00:43:32+08:00	0.1.13：OAuth 回调加载后等流程完成再关弹窗（会话页延后刷新）
+81b5ebc1ae89c62980ec1b71f71842d416445489	c24ed23e363b4e9aa48ff27a3f46d0715ad669e0	2026-11-22T00:43:24+08:00	0.1.13：OAuth 回调加载后等流程完成再关弹窗（会话页延后刷新）
+c24ed23e363b4e9aa48ff27a3f46d0715ad669e0	08076675441b509917b06bce21378102e8005b5f	2026-11-22T00:43:19+08:00	0.1.13：OAuth 回调加载后等流程完成再关弹窗（会话页延后刷新）
+08076675441b509917b06bce21378102e8005b5f	bbef93333918e2b0bf6e214b625f9b6bc1e3e5ff	2026-11-22T00:24:38+08:00	0.1.12：OAuth 回调不再被系统抢去打开 Muse App（拦截后编程重加载）
+bbef93333918e2b0bf6e214b625f9b6bc1e3e5ff	4c8fd46216d993b9242c8b68a568b57abc6ebba7	2026-11-22T00:24:29+08:00	0.1.12：OAuth 回调不再被系统抢去打开 Muse App（拦截后编程重加载）
+4c8fd46216d993b9242c8b68a568b57abc6ebba7	094125f3d5380860b0270f6b36b51ba2ebfc526d	2026-11-22T00:24:18+08:00	0.1.12：OAuth 回调不再被系统抢去打开 Muse App（拦截后编程重加载）
+094125f3d5380860b0270f6b36b51ba2ebfc526d	a347ac956926f88b7c6d9571c36f11a3601989ea	2026-11-22T00:24:09+08:00	0.1.12：OAuth 回调不再被系统抢去打开 Muse App（拦截后编程重加载）
+a347ac956926f88b7c6d9571c36f11a3601989ea	f5a5a4e9bd9ae443f84f76d83e937d32135c1bda	2026-11-22T00:02:32+08:00	0.1.11：Google OAuth 改走同会话弹窗标签页（回调后自动关闭并刷新）
+f5a5a4e9bd9ae443f84f76d83e937d32135c1bda	8df0c579b563c48bd5856b765272e718bcfa9977	2026-11-22T00:02:21+08:00	0.1.11：Google OAuth 改走同会话弹窗标签页（回调后自动关闭并刷新）
+8df0c579b563c48bd5856b765272e718bcfa9977	91c2196d72666276245601d85950f8ef626a73b1	2026-11-22T00:02:13+08:00	0.1.11：Google OAuth 改走同会话弹窗标签页（回调后自动关闭并刷新）
+91c2196d72666276245601d85950f8ef626a73b1	eefb59adeb0e947ad0ab7da9b3178a426a2bb9dc	2026-11-22T00:02:04+08:00	0.1.11：Google OAuth 改走同会话弹窗标签页（回调后自动关闭并刷新）
+eefb59adeb0e947ad0ab7da9b3178a426a2bb9dc	152630fe21460643a5752c21e923b7111fad5de5	2026-11-21T23:16:15+08:00	0.1.10：Google OAuth 在 App 内 Safari 视图里完成（关闭后自动刷新会话页）
+152630fe21460643a5752c21e923b7111fad5de5	342ed20964e4fa3d7066a9fb956a3acfb8533106	2026-11-21T23:16:07+08:00	0.1.10：Google OAuth 在 App 内 Safari 视图里完成（关闭后自动刷新会话页）
+342ed20964e4fa3d7066a9fb956a3acfb8533106	14a1228d8a4f065f732cda5ca2fe4f64e95b6c4d	2026-11-21T23:16:00+08:00	0.1.10：Google OAuth 在 App 内 Safari 视图里完成（关闭后自动刷新会话页）
+14a1228d8a4f065f732cda5ca2fe4f64e95b6c4d	3f83a586f9f52fe9a1bf2a6ac5f6edd6766d623f	2026-11-21T23:13:55+08:00	0.1.10：Google OAuth 在 App 内 Safari 视图里完成（关闭后自动刷新会话页）
+3f83a586f9f52fe9a1bf2a6ac5f6edd6766d623f	5ac796f95516756e753a94c21a1abefba28c99e2	2026-11-21T23:02:19+08:00	0.1.9：增量渲染（结构签名 + 行级补丁 + 事件委托），改备注打字不再丢焦点
+5ac796f95516756e753a94c21a1abefba28c99e2	3d4175c590da1b744fbb89f6937eaefa6962696e	2026-11-21T23:02:12+08:00	0.1.9：增量渲染（结构签名 + 行级补丁 + 事件委托），改备注打字不再丢焦点
+3d4175c590da1b744fbb89f6937eaefa6962696e	e6f5001c2c60e21c40beba006c06c6683e1a6f6b	2026-11-21T23:02:04+08:00	0.1.9：增量渲染（结构签名 + 行级补丁 + 事件委托），改备注打字不再丢焦点
+e6f5001c2c60e21c40beba006c06c6683e1a6f6b	af8db6131b8941241eec4c5a75264c656cb13600	2026-11-21T22:57:41+08:00	0.1.9：增量渲染（结构签名 + 行级补丁 + 事件委托），改备注打字不再丢焦点
+af8db6131b8941241eec4c5a75264c656cb13600	186d868c975137aa085c0f6ae0ce1449800b0169	2026-11-21T22:46:24+08:00	0.1.8：修复 Gmail 弹窗闪退（OAuth 弹窗不再创建 + 弹窗用 WebKit 传入的配置）、容量自适应缓存（取消闲置过期、按内存分档、LRU 淘汰）
+186d868c975137aa085c0f6ae0ce1449800b0169	79f0db0def01e1e513829d8ab6922786d4488fdd	2026-11-21T22:46:15+08:00	0.1.8：修复 Gmail 弹窗闪退（OAuth 弹窗不再创建 + 弹窗用 WebKit 传入的配置）、容量自适应缓存（取消闲置过期、按内存分档、LRU 淘汰）
+79f0db0def01e1e513829d8ab6922786d4488fdd	03c4aa69af0e3d92db2ac78914a7ab36e5d91b51	2026-11-21T22:46:07+08:00	0.1.8：修复 Gmail 弹窗闪退（OAuth 弹窗不再创建 + 弹窗用 WebKit 传入的配置）、容量自适应缓存（取消闲置过期、按内存分档、LRU 淘汰）
+03c4aa69af0e3d92db2ac78914a7ab36e5d91b51	7546cbfd7116db636e09f9af4d6a9dd81bee6368	2026-11-21T22:45:38+08:00	0.1.8：修复 Gmail 弹窗闪退（OAuth 弹窗不再创建 + 弹窗用 WebKit 传入的配置）、容量自适应缓存（取消闲置过期、按内存分档、LRU 淘汰）
+7546cbfd7116db636e09f9af4d6a9dd81bee6368	76d5f5f500404ff8e5efaa30e4ff711a3b0d38af	2026-11-21T22:44:43+08:00	0.1.8：修复 Gmail 弹窗闪退（OAuth 弹窗不再创建 + 弹窗用 WebKit 传入的配置）、容量自适应缓存（取消闲置过期、按内存分档、LRU 淘汰）
+76d5f5f500404ff8e5efaa30e4ff711a3b0d38af	39903482ea1e0d326eacbc9e7a0b2d0dd522ba77	2026-11-21T22:27:36+08:00	0.1.7：修复排序拖动（整行拖拽 + window 级监听 + Touch 事件）、LTO、版本号 0.1.7
+39903482ea1e0d326eacbc9e7a0b2d0dd522ba77	b6b0f58fc4a8b36a070d2d14f4f6fc9562cec16a	2026-11-21T22:27:02+08:00	0.1.7：修复排序拖动（整行拖拽 + window 级监听 + Touch 事件）、LTO、版本号 0.1.7
+b6b0f58fc4a8b36a070d2d14f4f6fc9562cec16a	15e92e703b531c19cccff74f73b9d0cfe55ac4f2	2026-11-21T22:26:51+08:00	0.1.7：修复排序拖动（整行拖拽 + window 级监听 + Touch 事件）、LTO、版本号 0.1.7
+15e92e703b531c19cccff74f73b9d0cfe55ac4f2	4a53528fb522678ad592aa684955eeec8fd1d1a9	2026-11-21T22:26:35+08:00	0.1.7：修复排序拖动（整行拖拽 + window 级监听 + Touch 事件）、LTO、版本号 0.1.7
+4a53528fb522678ad592aa684955eeec8fd1d1a9	bc301d3412ebfd99fdbf64d2f1915da0d593ddc1	2026-11-21T22:26:27+08:00	0.1.7：修复排序拖动（整行拖拽 + window 级监听 + Touch 事件）、LTO、版本号 0.1.7
+bc301d3412ebfd99fdbf64d2f1915da0d593ddc1	ae3051456c8ad3db1912762af0b6da238504d9d2	2026-11-21T21:32:31+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+ae3051456c8ad3db1912762af0b6da238504d9d2	47097328fefbcd2aed93c360158cc8c555469088	2026-11-21T21:31:37+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+47097328fefbcd2aed93c360158cc8c555469088	5951fa2903e22647e7be942f6e5e0ca6ac03d4db	2026-11-21T21:31:29+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+5951fa2903e22647e7be942f6e5e0ca6ac03d4db	f7640cd8c5b29d35d14b442f20a2fe0cca0cd179	2026-11-21T21:31:22+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+f7640cd8c5b29d35d14b442f20a2fe0cca0cd179	488c74d92fa8ed56645ae83e43c1d5dd0ace3b75	2026-11-21T21:31:15+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+488c74d92fa8ed56645ae83e43c1d5dd0ace3b75	b3e5c0c3e993238c1a2bb78ca858b303501b9430	2026-11-21T21:31:07+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+b3e5c0c3e993238c1a2bb78ca858b303501b9430	2fd4682e67f52b1ee4e970c836515cc1df55739a	2026-11-21T21:30:59+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+2fd4682e67f52b1ee4e970c836515cc1df55739a	dad5ac91475c7ea30641d5ca738fcc6d03da5012	2026-11-21T21:30:52+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+dad5ac91475c7ea30641d5ca738fcc6d03da5012	8ada8e2e37521102834e5252743081016b718e4f	2026-11-21T21:30:43+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+8ada8e2e37521102834e5252743081016b718e4f	4d09a7bf93cf5213c534a107772424522c515c91	2026-11-21T21:30:36+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+4d09a7bf93cf5213c534a107772424522c515c91	c9f13da47e2f759452ca76bcd826104fe6eae225	2026-11-21T21:30:28+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+c9f13da47e2f759452ca76bcd826104fe6eae225	4a91c6903614daf7816a71eec936039f1fdbcbc4	2026-11-21T21:30:20+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+4a91c6903614daf7816a71eec936039f1fdbcbc4	8c13af8749852e879c084edfa514d1167cd954c3	2026-11-21T21:30:14+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+8c13af8749852e879c084edfa514d1167cd954c3	ddc4b6662904f9ad2e5a250274e3e0906131e64b	2026-11-21T21:30:06+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+ddc4b6662904f9ad2e5a250274e3e0906131e64b	2fb4afcd4ab9f3630d922aa2c5c7e33bd90c0716	2026-11-21T21:29:58+08:00	iOS 优化第一批：静默同步、视频内联播放、进度条、释放策略、排序、探针退避、缓存放宽、外部链接、busy 锁细化；版本 0.1.6
+2fb4afcd4ab9f3630d922aa2c5c7e33bd90c0716	d73096c8d8bee1667b0adfde1106b01d0fb9769c	2026-11-21T03:35:03+08:00	docs: document iOS support in README
+d73096c8d8bee1667b0adfde1106b01d0fb9769c	0fc607f7397b03f2240f4578a1b8de9587eb1df2	2026-11-21T03:15:14+08:00	ci(ios): trigger unsigned IPA builds on pushes to main
+0fc607f7397b03f2240f4578a1b8de9587eb1df2	12530b9024f095809fa9aaaed3b29a62c0608555	2026-11-21T02:29:37+08:00	style(ios): adapt all layouts for iPhone display
+12530b9024f095809fa9aaaed3b29a62c0608555	d35dd0ae92ed327cc843e6bcae551f68eb3bd09a	2026-11-21T02:24:45+08:00	fix(ios): give session top bar and popup header fixed heights
+d35dd0ae92ed327cc843e6bcae551f68eb3bd09a	38d55bf97f8b2b5e3e7e198215f1cb32a56e39a9	2026-11-21T01:55:07+08:00	fix(ios): update Cargo.lock for patched wry (git ios-bundle-fix)
+38d55bf97f8b2b5e3e7e198215f1cb32a56e39a9	b35b04cf0272048ff6f992603a4812a553f8f132	2026-11-21T01:54:18+08:00	fix(ios): patch wry to avoid CFRelease(NULL) launch crash on iOS 27
+b35b04cf0272048ff6f992603a4812a553f8f132	87be182b14369d15f6bf88f663cec11571229377	2026-11-21T01:23:34+08:00	Fix iOS Swift: parse uuid String to UUID for WKWebsiteDataStore
+87be182b14369d15f6bf88f663cec11571229377	52ef9d9f7ecf5d18169fbd05580510af59d39f80	2026-11-21T01:21:23+08:00	Fix iOS Swift: parse uuid String to UUID for WKWebsiteDataStore
+52ef9d9f7ecf5d18169fbd05580510af59d39f80	1a021ffe960ef8e9eb0abc06608efd9387687753	2026-11-21T01:00:59+08:00	CI: use macos-15-intel runner (arm64 pool has no capacity)
+1a021ffe960ef8e9eb0abc06608efd9387687753	4fbfc6e1d2a3c2f3a9423567eff0aa7d5c2b309f	2026-11-20T23:24:03+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+4fbfc6e1d2a3c2f3a9423567eff0aa7d5c2b309f	efd4171e14bc6c0da66f0ff36f56ffe7a9270608	2026-11-20T23:22:47+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+efd4171e14bc6c0da66f0ff36f56ffe7a9270608	0017f8efaec3c1a3829aaf87367d2f064a74c785	2026-11-20T23:22:42+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+0017f8efaec3c1a3829aaf87367d2f064a74c785	b84c432b573c13f46bc2381f6635778f0ca61ea4	2026-11-20T23:22:30+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+b84c432b573c13f46bc2381f6635778f0ca61ea4	3c4e13d20aedd0ee92cb32084c1bdba989f1c4cf	2026-11-20T23:22:12+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+3c4e13d20aedd0ee92cb32084c1bdba989f1c4cf	680d349ef7dd632dfb913d211c6b3368d7142921	2026-11-20T23:21:16+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+680d349ef7dd632dfb913d211c6b3368d7142921	10bf619a1dbda39f664557362b2d20b731e31cee	2026-11-20T23:21:06+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+10bf619a1dbda39f664557362b2d20b731e31cee	85c992f7638ae266bfcb2e10abc75def2382fa89	2026-11-20T23:20:57+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+85c992f7638ae266bfcb2e10abc75def2382fa89	421e3728d390769e747ac5182421abe89e117790	2026-11-20T23:20:47+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+421e3728d390769e747ac5182421abe89e117790	52572a169cd5d75b770be465f97be3f5b8ddec0c	2026-11-20T23:20:33+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+52572a169cd5d75b770be465f97be3f5b8ddec0c	e8e5f302a2e57c54ab272b93959df0350b9933dc	2026-11-20T23:20:24+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+e8e5f302a2e57c54ab272b93959df0350b9933dc	edc4707ec9c392b677688fe2c01cc7b73308d070	2026-11-20T23:20:05+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+edc4707ec9c392b677688fe2c01cc7b73308d070	fb2b3d6e7af7ee1e97a7b61ae5a8a9f26464d93c	2026-11-20T23:19:55+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+fb2b3d6e7af7ee1e97a7b61ae5a8a9f26464d93c	fbd661751ecfbd83f19e9c55e79e74593412140e	2026-11-20T23:19:46+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+fbd661751ecfbd83f19e9c55e79e74593412140e	046906cb1bc5147e75a04cc51b737d3b6d476b90	2026-11-20T23:19:38+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+046906cb1bc5147e75a04cc51b737d3b6d476b90	0e85a2e9c9657a4792ccf93e59838e45ef9de998	2026-11-20T23:19:20+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+0e85a2e9c9657a4792ccf93e59838e45ef9de998	8d3d9b5383afc6b885b481af9a375c67abc1da4b	2026-11-20T23:18:03+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+3db50fda560c2d5f0a813d5fda13de92a1c6ee73	5594efc06f1dc8bbdcd9b34dbdfb265671196c4b	2026-11-21T02:29:37+08:00	style(ios): adapt all layouts for iPhone display
+5594efc06f1dc8bbdcd9b34dbdfb265671196c4b	d9976cce4255037c9a5e3e7b148091256b03e9d7	2026-11-21T02:24:45+08:00	fix(ios): give session top bar and popup header fixed heights
+d9976cce4255037c9a5e3e7b148091256b03e9d7	865edbe955167053844caf870ea89a15b2492ae6	2026-11-21T01:55:07+08:00	fix(ios): update Cargo.lock for patched wry (git ios-bundle-fix)
+865edbe955167053844caf870ea89a15b2492ae6	3cd626cbf7168f09414652f1716759209f6c9486	2026-11-21T01:54:18+08:00	fix(ios): patch wry to avoid CFRelease(NULL) launch crash on iOS 27
+3cd626cbf7168f09414652f1716759209f6c9486	a91768ecb31d7dd82cc087f7c197b52e5b0d3653	2026-11-21T01:23:34+08:00	Fix iOS Swift: parse uuid String to UUID for WKWebsiteDataStore
+a91768ecb31d7dd82cc087f7c197b52e5b0d3653	5145b5abf80bbf4d1e0eea77d3884ce0590aee9e	2026-11-21T01:21:23+08:00	Fix iOS Swift: parse uuid String to UUID for WKWebsiteDataStore
+5145b5abf80bbf4d1e0eea77d3884ce0590aee9e	e13ccaf93c2d36c0c783c6cc695b3e4d15582335	2026-11-21T01:00:59+08:00	CI: use macos-15-intel runner (arm64 pool has no capacity)
+e13ccaf93c2d36c0c783c6cc695b3e4d15582335	72094ec8ad00ca328c4762600c30d1a41adbc99a	2026-11-20T23:24:03+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+72094ec8ad00ca328c4762600c30d1a41adbc99a	dba386ee0a69cf71f9661f40bdb1b8718d5e992b	2026-11-20T23:22:47+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+dba386ee0a69cf71f9661f40bdb1b8718d5e992b	50f679bc9fd1148f7bb8f1aed336daec252c5391	2026-11-20T23:22:42+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+50f679bc9fd1148f7bb8f1aed336daec252c5391	a708f98de43847e166979d952742f74c7288d9c1	2026-11-20T23:22:30+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+a708f98de43847e166979d952742f74c7288d9c1	d1fabec34aa39da1dd7f93f990fadbb8fabb208d	2026-11-20T23:22:12+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+d1fabec34aa39da1dd7f93f990fadbb8fabb208d	c0e9a48e1fbbd8416cfb593fbfae085cc7ccb3f5	2026-11-20T23:21:16+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+c0e9a48e1fbbd8416cfb593fbfae085cc7ccb3f5	c37f999bc34a21416424a65ccece209c51940b62	2026-11-20T23:21:06+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+c37f999bc34a21416424a65ccece209c51940b62	ce2f9ace6c6e9ae5b5a61c2b7ec1e2db6bb98d57	2026-11-20T23:20:57+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+ce2f9ace6c6e9ae5b5a61c2b7ec1e2db6bb98d57	1c232402ce0bf5046892ac25b545b88b0517b5d3	2026-11-20T23:20:47+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+1c232402ce0bf5046892ac25b545b88b0517b5d3	d2636a8b8339a16c2185252d6f14837cfa86af8d	2026-11-20T23:20:33+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+d2636a8b8339a16c2185252d6f14837cfa86af8d	48e192a60273109784adb4b6c9389fc0415f62f4	2026-11-20T23:20:24+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+48e192a60273109784adb4b6c9389fc0415f62f4	b46eb0aafae2f74abc850709dd6cb2ae0093551f	2026-11-20T23:20:05+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+b46eb0aafae2f74abc850709dd6cb2ae0093551f	8bca44550eed22608733368b3d1a7e12cbbf6b11	2026-11-20T23:19:55+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+8bca44550eed22608733368b3d1a7e12cbbf6b11	6b0a482d41d9a275dde38331afb38a87b683657d	2026-11-20T23:19:46+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+6b0a482d41d9a275dde38331afb38a87b683657d	3a645d7cd79adecd3b3b13c6d0c46651264ed2ab	2026-11-20T23:19:38+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+3a645d7cd79adecd3b3b13c6d0c46651264ed2ab	ffcd741960aa8b3264b57a316009051ea6131892	2026-11-20T23:19:20+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+ffcd741960aa8b3264b57a316009051ea6131892	8d3d9b5383afc6b885b481af9a375c67abc1da4b	2026-11-20T23:18:03+08:00	Port account sessions to iOS (Tauri 2, min iOS 17)
+8d3d9b5383afc6b885b481af9a375c67abc1da4b	c8f27bc01bc84f3e38146fe1b93be1bc5eafdfc5	2026-11-20T17:18:07+08:00	Add Apache-2.0 license
+c8f27bc01bc84f3e38146fe1b93be1bc5eafdfc5	1bc320738387c44c2198fe8e7cc88efdbdffbec4	2026-11-20T17:06:06+08:00	Add masked multi-platform screenshots and LINUX DO community links to README
+1bc320738387c44c2198fe8e7cc88efdbdffbec4	fdfe2f1854371d349d7a62e55e2ff3e64d819551	2026-11-20T16:17:20+08:00	Fix Hark load flicker, use English Windows install dir, and release v0.1.5
+fdfe2f1854371d349d7a62e55e2ff3e64d819551	f16efabe7c30739d609f2d41655f0b544ef3182c	2026-11-20T15:52:30+08:00	Sync Hark billing summary quota via API and release v0.1.4
+f16efabe7c30739d609f2d41655f0b544ef3182c	9f8cc3709d7f6fac908d0565296af1de95b67c34	2026-11-20T14:20:47+08:00	Allow embedded verification iframes and release v0.1.3
+9f8cc3709d7f6fac908d0565296af1de95b67c34	9e0dacd67b794910b32dad5e1046beb359111bce	2026-11-20T13:50:53+08:00	Remove Cue, refine Hark support, and release v0.1.2
+9e0dacd67b794910b32dad5e1046beb359111bce	5cd2ec3f76baee6847498e857f642ca39233e922	2026-11-20T10:38:19+08:00	Handle logged-out session detection and release v0.1.1
+5cd2ec3f76baee6847498e857f642ca39233e922	edc43660b3553da5f3933b1e49e48d35eba4f55f	2026-11-20T09:47:30+08:00	Add README with installation and troubleshooting guide
+edc43660b3553da5f3933b1e49e48d35eba4f55f	37c4c6c6ed96f66d29a04cc4953a81e5edc90648	2026-11-20T09:12:31+08:00	Add cross-platform in-app updater and release publishing
+37c4c6c6ed96f66d29a04cc4953a81e5edc90648	41eebc5a1ada824f73ced7677295db9738328e47	2026-11-19T17:59:48+08:00	Optimize quota cards, prewarming, Android session UX, and branding
+41eebc5a1ada824f73ced7677295db9738328e47	ef0b0498109641c605236a8b6f1693788a9453fb	2026-11-18T16:28:26+08:00	Give the Android session library its own namespace
+ef0b0498109641c605236a8b6f1693788a9453fb	9876d58e4a5e9efcef2c38aeaad2c7e4e25ecdc6	2026-11-18T16:17:34+08:00	Use the hosted Android SDK and verify signed release builds
+9876d58e4a5e9efcef2c38aeaad2c7e4e25ecdc6		2026-11-18T16:11:55+08:00	Add account manager and cross-platform installer builds
