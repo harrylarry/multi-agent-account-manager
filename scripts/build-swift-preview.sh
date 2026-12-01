@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-extra=()
 if [[ "${1:-}" == --diagnostics ]]; then
-  extra+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS')
+  set -- SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS
 fi
 
 build_sha=$(git rev-parse HEAD)
 xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$RUNNER_TEMP/SwiftPreview" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-  DIEHAO_GIT_SHA="$build_sha" "${extra[@]}" build
+  DIEHAO_GIT_SHA="$build_sha" "$@" build
 
 app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
