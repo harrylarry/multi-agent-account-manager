@@ -161,6 +161,30 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
     }
 
+    @MainActor
+    func testProxyBindingInspectionDistinguishesBlockedReasons() throws {
+        let account = UUID()
+        let uuid = account.uuidString.lowercased()
+        var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": uuid]])
+        func assertFailure(_ code: DiagnosticCode, provider: String = "muse", expected: AcceptanceProxyProtocol? = nil) {
+            XCTAssertThrowsError(try ProxyAcceptance.inspectBinding(in: file, account: account,
+                                                                     provider: provider, expected: expected)) {
+                XCTAssertEqual(($0 as? ProxyAcceptance.BindingFailure)?.code, code)
+            }
+        }
+        assertFailure(.proxyBindingMissing)
+        assertFailure(.proxyAccountUnavailable, provider: "hark")
+        file.accounts[0]["proxy"] = ["enabled": false, "uri": "http://fixture.invalid:8080"]
+        assertFailure(.proxyBindingDisabled)
+        file.accounts[0]["proxy"] = ["enabled": true, "uri": "invalid://fixture.invalid:8080"]
+        assertFailure(.proxyBindingInvalid)
+        file.accounts[0]["proxy"] = ["enabled": true, "uri": "http://fixture.invalid:8080"]
+        assertFailure(.proxyProtocolMismatch, expected: .https)
+        file.accounts[0]["proxy"] = ["enabled": true, "uri": "https://fixture.invalid:8080",
+                                     "username": "fixture", "credentialRef": "proxy-\(uuid)"]
+        assertFailure(.proxyCredentialUnavailable)
+    }
+
     func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let thread = "9473b732-2493-40c2-b2de-6e45a1813116"

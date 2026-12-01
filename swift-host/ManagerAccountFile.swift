@@ -133,13 +133,7 @@ struct ManagerAccountFile {
               let name = platform["shortName"] as? String, let url = platform["entryUrl"] as? String else {
             throw SessionError(message: "服务标识无效。")
         }
-        guard let uuid = Self.uuid(id) else { throw SessionError(message: "账号 UUID 无效。") }
-        guard !pendingCleanup.contains(where: { $0["uuid"] == uuid }) else {
-            throw SessionError(message: "此账号资料正在清理。")
-        }
-        guard let record = accounts.first(where: {
-            $0["uuid"] as? String == uuid && $0["providerId"] as? String == provider
-        }) else { throw SessionError(message: "未找到该服务下的账号。") }
+        let (uuid, record) = try sessionAccount(provider: provider, id: id)
         let output: [String: Any] = [
             "providerId": provider, "providerName": name, "uuid": uuid, "entryUrl": url, "allowedHosts": hosts,
             "alias": record["alias"] ?? "", "autoAlias": record["autoAlias"] ?? false,
@@ -149,7 +143,23 @@ struct ManagerAccountFile {
         return output
     }
 
-    private static func sessionRoute(_ configured: Any?) throws -> [String: Any]? {
+    func storedSessionProxy(provider: String, id: String) throws -> Any? {
+        try requireConsistentAccounts()
+        return try sessionAccount(provider: provider, id: id).record["proxy"]
+    }
+
+    private func sessionAccount(provider: String, id: String) throws -> (uuid: String, record: [String: Any]) {
+        guard let uuid = Self.uuid(id) else { throw SessionError(message: "账号 UUID 无效。") }
+        guard !pendingCleanup.contains(where: { $0["uuid"] == uuid }) else {
+            throw SessionError(message: "此账号资料正在清理。")
+        }
+        guard let record = accounts.first(where: {
+            $0["uuid"] as? String == uuid && $0["providerId"] as? String == provider
+        }) else { throw SessionError(message: "未找到该服务下的账号。") }
+        return (uuid, record)
+    }
+
+    static func sessionRoute(_ configured: Any?) throws -> [String: Any]? {
         guard let configured, !(configured is NSNull) else { return nil }
         let invalid = SessionError(message: "账号代理配置无效，已阻止打开会话。")
         guard let route = configured as? [String: Any], let enabled = route["enabled"] as? NSNumber,

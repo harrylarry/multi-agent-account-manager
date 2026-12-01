@@ -26,7 +26,9 @@ STAGES = {
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
-         "operationFailed", "observationRejected", "requestTimedOut"}
+         "operationFailed", "observationRejected", "requestTimedOut", "proxyAccountStoreUnreadable",
+         "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled", "proxyBindingInvalid",
+         "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}

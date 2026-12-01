@@ -146,6 +146,7 @@ jobs:
             fi
             if [[ "$M3_PROXY_BATCH" == true ]]; then
               ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest)
+              ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery)
             fi
           else
             ui+=(

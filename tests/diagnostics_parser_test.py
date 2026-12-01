@@ -65,6 +65,18 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_proxy_binding_reason_codes_are_allowed_and_rendered(self):
+        codes = ("proxyAccountStoreUnreadable", "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled",
+                 "proxyBindingInvalid", "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported")
+        template = self.events[0]
+        self.events = [dict(template, traceID=str(uuid.uuid4()), feature="DH-PROXY-DNS", stage="proxyBinding",
+                            kind="failed", code=code) for code in codes]
+        self.write_zip()
+        result = self.parse("--require-sha", SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for code in codes:
+            self.assertIn(f"proxyBinding/{code}", result.stdout)
+
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
         self.assertNotEqual(self.parse().returncode, 0)

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WebKit
 
 enum AcceptanceProxyProtocol: String, CaseIterable, Identifiable, Sendable {
@@ -22,6 +23,30 @@ enum ProxyAcceptance {
     static let malformed = "DH-PROXY-INVALID-CONFIG-01"
     static let quota = "DH-PROXY-NATIVE-QUOTA-01"
     static let gateway = "DH-PROXY-GATEWAY-01"
+
+    struct BindingFailure: Error {
+        let code: DiagnosticCode
+        init(_ code: DiagnosticCode) { self.code = code }
+
+        var message: String {
+            switch code {
+            case .proxyAccountStoreUnreadable: return "无法读取账号资料"
+            case .proxyAccountUnavailable: return "账号不可用或正在清理"
+            case .proxyBindingMissing: return "未绑定代理"
+            case .proxyBindingDisabled: return "账号代理已停用"
+            case .proxyBindingInvalid: return "账号代理配置无效"
+            case .proxyProtocolMismatch: return "绑定的协议不匹配"
+            case .proxyCredentialUnavailable: return "代理认证口令不可用"
+            default: return "无法应用代理配置"
+            }
+        }
+    }
+
+    struct PreparedBinding {
+        let kind: AcceptanceProxyProtocol
+        let config: AccountProxyConfig
+        let route: ProxyConfiguration
+    }
 
     static func plan(sessions: ManagerSessions, account: UUID, provider: String,
                      protocol expected: AcceptanceProxyProtocol, expectedIP: String?,
@@ -53,12 +78,12 @@ enum ProxyAcceptance {
                 operation: { context in try await sessions.checkMuseAcceptanceAccount(account, context: context) })
             let readQuota = AcceptanceCase(id: quota, feature: "DH-QUOTA", issue: 41, version: 1, kind: .remoteRead,
                 dependencies: [accountCheck.id], resources: resources, timeout: .seconds(65), operation: { context in
-                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected)
+                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected).config
                     return try await sessions.readMuseAcceptanceQuota(account, context: context, requiredProxy: config)
                 })
             let reachGateway = AcceptanceCase(id: gateway, feature: "DH-NOISE", issue: 41, version: 1, kind: .sideEffect,
                 dependencies: [accountCheck.id], resources: resources, timeout: .seconds(40), operation: { context in
-                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected)
+                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected).config
                     let ping = try await sessions.acceptanceMuseGateway(account, context: context, requiredProxy: config)
                     return ping ? .init(.pass) : .init(.fail, .assertion)
                 })
@@ -70,27 +95,48 @@ enum ProxyAcceptance {
                               selected: Set(cases.map(\.id)), authorized: authorized)
     }
 
+    static func inspectBinding(in file: ManagerAccountFile, account: UUID, provider: String,
+                               expected: AcceptanceProxyProtocol? = nil) throws -> PreparedBinding {
+        let uuid = account.uuidString.lowercased()
+        let stored: Any?
+        do { stored = try file.storedSessionProxy(provider: provider, id: uuid) }
+        catch { throw BindingFailure(.proxyAccountUnavailable) }
+        guard let stored, !(stored is NSNull) else { throw BindingFailure(.proxyBindingMissing) }
+
+        let route: [String: Any]?
+        do { route = try ManagerAccountFile.sessionRoute(stored) }
+        catch { throw BindingFailure(.proxyBindingInvalid) }
+        guard let route else { throw BindingFailure(.proxyBindingDisabled) }
+        guard let bytes = try? JSONSerialization.data(withJSONObject: route),
+              let config = try? JSONDecoder().decode(AccountProxyConfig.self, from: bytes),
+              let kind = AcceptanceProxyProtocol(rawValue: config.isSocks ? "socks5" : config.scheme.lowercased()) else {
+            throw BindingFailure(.proxyBindingInvalid)
+        }
+        if let expected, kind != expected { throw BindingFailure(.proxyProtocolMismatch) }
+        let (configuration, outcome) = AccountProxyApplier.buildConfiguration(cfg: config, uuid: uuid)
+        guard let configuration, outcome.isApplied else {
+            if case .missingCredential = outcome { throw BindingFailure(.proxyCredentialUnavailable) }
+            throw BindingFailure(.proxyConfigurationUnsupported)
+        }
+        return PreparedBinding(kind: kind, config: config, route: configuration)
+    }
+
+    static func bindingFile(_ sessions: ManagerSessions) throws -> ManagerAccountFile {
+        do { return try ManagerAccountFile.load(sessions.accountFile) }
+        catch { throw BindingFailure(.proxyAccountStoreUnreadable) }
+    }
+
     private static func bindingSpec(_ sessions: ManagerSessions, account: UUID, provider: String,
-                                    expected: AcceptanceProxyProtocol) throws -> AccountProxyConfig {
-        let file = try ManagerAccountFile.load(sessions.accountFile)
-        let spec = try file.openSession(provider: provider, id: account.uuidString.lowercased())
-        guard let raw = spec["proxy"] as? [String: Any] else { throw SessionError(message: "没有代理") }
-        let binding = try JSONDecoder().decode(AccountProxyConfig.self, from: JSONSerialization.data(withJSONObject: raw))
-        let scheme = binding.isSocks ? "socks5" : binding.scheme.lowercased()
-        guard binding.enabled, scheme == expected.rawValue else { throw SessionError(message: "协议不匹配") }
-        return binding
+                                    expected: AcceptanceProxyProtocol) throws -> PreparedBinding {
+        try inspectBinding(in: bindingFile(sessions), account: account, provider: provider, expected: expected)
     }
 
     private static func resolve(_ sessions: ManagerSessions, account: UUID, provider: String,
                                 expected: AcceptanceProxyProtocol, context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let probe = DiagnosticProbe(accountID: account, context: context)
         do {
-            _ = try await probe.step(.proxyBinding) {
-                let binding = try bindingSpec(sessions, account: account, provider: provider, expected: expected)
-                guard AccountProxyApplier.buildConfiguration(cfg: binding, uuid: account.uuidString.lowercased()).0 != nil else {
-                    throw SessionError(message: "代理或凭据不可用")
-                }
-                return binding
+            _ = try await probe.step(.proxyBinding, failureCode: { ($0 as? BindingFailure)?.code }) {
+                try bindingSpec(sessions, account: account, provider: provider, expected: expected)
             }
             return .init(.pass)
         } catch is CancellationError { throw CancellationError() }
@@ -103,16 +149,13 @@ enum ProxyAcceptance {
         let probe = DiagnosticProbe(accountID: account, context: context)
         let uuid = account.uuidString.lowercased()
         let initial = try bindingSpec(sessions, account: account, provider: provider, expected: expected)
-        guard let route = AccountProxyApplier.buildConfiguration(cfg: initial, uuid: uuid).0 else {
-            return .init(.blocked, .prerequisite)
-        }
         let values = try await probe.step(.proxyReachability, validates: {
             guard let status = $0["status"] as? Int else { return false }
             return (200..<500).contains(status) && status != 407
         }) {
-            try await sessions.measureAccountProxy(route, provider: provider, uuid: uuid, inspect: expectedIP != nil)
+            try await sessions.measureAccountProxy(initial.route, provider: provider, uuid: uuid, inspect: expectedIP != nil)
         }
-        guard try bindingSpec(sessions, account: account, provider: provider, expected: expected) == initial else {
+        guard try bindingSpec(sessions, account: account, provider: provider, expected: expected).config == initial.config else {
             return .init(.unverified, .evidenceMissing)
         }
         let exit = (values["exit"] as? [String: Any])?["ip"] as? String
@@ -129,10 +172,10 @@ enum ProxyAcceptance {
                                   expected: AcceptanceProxyProtocol, expectedIP: String?,
                                   context: AcceptanceContext) async throws -> AcceptanceVerdict {
         guard expectedIP != nil else { return .init(.unverified, .evidenceMissing) }
-        let binding = try bindingSpec(sessions, account: account, provider: provider, expected: expected)
+        let binding = try bindingSpec(sessions, account: account, provider: provider, expected: expected).config
         let probe = DiagnosticProbe(accountID: account, context: context)
         let exit = try await ProxyWebExit().read(binding: binding, uuid: account.uuidString.lowercased())
-        guard try bindingSpec(sessions, account: account, provider: provider, expected: expected) == binding else {
+        guard try bindingSpec(sessions, account: account, provider: provider, expected: expected).config == binding else {
             return .init(.unverified, .evidenceMissing)
         }
         return compareExit(exit, expectedIP: expectedIP, stage: .proxyWebExit, probe: probe)

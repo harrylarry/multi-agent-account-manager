@@ -87,6 +87,11 @@ enum ManagerCredentialsFixture {
               let entryId = entry["id"] as? String else { throw SessionError(message: "代理池导入未找到条目") }
         let bound = try await command("apply_proxy_pool_entry", other.merging(["entryId": entryId]) { _, new in new })
         try verify(bound["poolEntryId"] as? String == entryId, "代理池绑定")
+        if let id = (other["uuid"] as? String).flatMap(UUID.init(uuidString:)) {
+            let file = try ProxyAcceptance.bindingFile(sessions)
+            let binding = try ProxyAcceptance.inspectBinding(in: file, account: id, provider: "muse", expected: .http)
+            try verify(!binding.route.allowFailover, "验收识别正式代理池绑定")
+        } else { throw SessionError(message: "模拟账号 UUID 缺失") }
         try await reject("apply_proxy_pool_entry", muse.merging(["entryId": entryId]) { _, new in new }, "已绑定")
         _ = try await command("manage_proxy_pool", ["action": "remove", "entryId": entryId])
         let retained = try await command("muse_native_get_account_proxy", other)
@@ -103,6 +108,10 @@ enum ManagerCredentialsFixture {
             let result = try await command("muse_native_set_account_proxy", target)
             try verify(result["scheme"] as? String == scheme && (result["webview"] as? [String: Any])?["applied"] as? Bool == true,
                        "WebKit 代理安装 · " + scheme)
+            let file = try ProxyAcceptance.bindingFile(sessions)
+            let binding = try ProxyAcceptance.inspectBinding(in: file, account: otherIdentifier, provider: "muse")
+            try verify(binding.kind.rawValue == scheme && !binding.route.allowFailover,
+                       "按协议识别实际保存的代理 · " + scheme)
             // Use the same resolver used when creating a session or background page.
             try verify(AccountProxyResolver.apply(uuid: otherUUID, to: otherStore) == nil &&
                        otherStore.proxyConfigurations.count == 1 && otherStore.proxyConfigurations.first?.allowFailover == false &&

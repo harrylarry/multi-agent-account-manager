@@ -7,6 +7,7 @@ struct AcceptanceBatchView: View {
     @ObservedObject var manager: NativeManager
     @State private var accounts: [AcceptanceProxyProtocol: String] = [:]
     @State private var expected: [AcceptanceProxyProtocol: String] = [:]
+    @State private var bindings: [String: Result<AcceptanceProxyProtocol, ProxyAcceptance.BindingFailure>] = [:]
     @State private var history: [AcceptanceRun] = []
     @State private var running = false
     @State private var showConfirmation = false
@@ -26,17 +27,17 @@ struct AcceptanceBatchView: View {
 
     var body: some View {
         List {
-            Section("已获授权的测试账号") {
+            Section("已绑定代理的测试账号") {
                 ForEach(AcceptanceProxyProtocol.allCases) { kind in
                     Picker(kind.rawValue.uppercased(), selection: Binding(
                         get: { accounts[kind] ?? "" }, set: { accounts[kind] = $0 })) {
                         Text("跳过").tag("")
-                        ForEach(manager.accounts, id: \.key) { account in
+                        ForEach(manager.accounts.filter { eligible($0, for: kind) }, id: \.key) { account in
                             Text(account.alias).tag(account.key)
                         }
                     }
                     if let key = accounts[kind], !key.isEmpty {
-                        TextField("已知出口 IP（可选）", text: Binding(
+                        TextField("用于比对的已知代理出口 IP", text: Binding(
                             get: { expected[kind] ?? "" }, set: { expected[kind] = $0 }))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -52,6 +53,18 @@ struct AcceptanceBatchView: View {
                 Button("运行批次验收") {
                     if accounts.values.contains(where: { !$0.isEmpty }) { showConfirmation = true }
                     else { start() }
+                }
+                DisclosureGroup("查看账号代理绑定状态") {
+                    ForEach(manager.accounts, id: \.key) { account in
+                        LabeledContent(account.alias, value: bindingLabel(account.key))
+                    }
+                    Button("刷新绑定状态", action: refreshBindings)
+                }
+                Text("请先到账号详情的「账号代理」应用池条目或保存配置。导入代理池只会新增池条目。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if accounts.values.contains(where: { !$0.isEmpty }) {
+                    Text("填写独立已知的代理出口 IP 才能验证原生和 WebKit 出口。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .disabled(running)
@@ -90,6 +103,8 @@ struct AcceptanceBatchView: View {
             }
         }
         .navigationTitle("代理与批次验收")
+        .task { refreshBindings() }
+        .onChange(of: manager.accounts.map(\.key)) { refreshBindings() }
         .confirmationDialog("授权本批次代理探测", isPresented: $showConfirmation, titleVisibility: .visible) {
             Button("授权已选测试账号的探测") { start() }
         } message: {
@@ -105,6 +120,39 @@ struct AcceptanceBatchView: View {
         .sheet(item: $export) { file in
             DiagnosticShareSheet(url: file.url)
                 .onDisappear { try? FileManager.default.removeItem(at: file.url) }
+        }
+    }
+
+    private func eligible(_ account: NativeManager.Account, for kind: AcceptanceProxyProtocol) -> Bool {
+        guard case .success(let bound)? = bindings[account.key] else { return false }
+        return bound == kind
+    }
+
+    private func bindingLabel(_ key: String) -> String {
+        switch bindings[key] {
+        case .success(let kind)?: return kind.rawValue.uppercased()
+        case .failure(let failure)?: return failure.message
+        case nil: return "待检查"
+        }
+    }
+
+    private func refreshBindings() {
+        let file = try? ProxyAcceptance.bindingFile(manager.sessions)
+        let checked = manager.accounts.map { account -> (String, Result<AcceptanceProxyProtocol, ProxyAcceptance.BindingFailure>) in
+            guard let file else { return (account.key, .failure(.init(.proxyAccountStoreUnreadable))) }
+            guard let uuid = UUID(uuidString: account.id) else { return (account.key, .failure(.init(.proxyAccountUnavailable))) }
+            do {
+                let binding = try ProxyAcceptance.inspectBinding(in: file, account: uuid, provider: account.provider)
+                return (account.key, .success(binding.kind))
+            } catch let failure as ProxyAcceptance.BindingFailure { return (account.key, .failure(failure)) }
+            catch { return (account.key, .failure(.init(.proxyBindingInvalid))) }
+        }
+        bindings = Dictionary(uniqueKeysWithValues: checked)
+        accounts = accounts.filter { kind, key in
+            manager.accounts.contains { $0.key == key && eligible($0, for: kind) }
+        }
+        if let gateway = AcceptanceProxyProtocol(rawValue: gatewayProtocol), accounts[gateway] == nil {
+            gatewayProtocol = ""
         }
     }
 

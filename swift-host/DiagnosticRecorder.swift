@@ -38,6 +38,8 @@ enum DiagnosticKind: String, Codable {
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
     case operationFailed, observationRejected, requestTimedOut
+    case proxyAccountStoreUnreadable, proxyAccountUnavailable, proxyBindingMissing, proxyBindingDisabled
+    case proxyBindingInvalid, proxyProtocolMismatch, proxyCredentialUnavailable, proxyConfigurationUnsupported
 }
 
 struct DiagnosticProbe: Sendable {
@@ -59,6 +61,7 @@ struct DiagnosticProbe: Sendable {
     }
 
     func step<T>(_ stage: DiagnosticStage, validates: (T) -> Bool = { _ in true },
+                 failureCode: (Error) -> DiagnosticCode? = { _ in nil },
                  operation: () async throws -> T) async throws -> T {
         let start = ContinuousClock.now
         record(stage, .started)
@@ -75,7 +78,7 @@ struct DiagnosticProbe: Sendable {
                 record(stage, .cancelled)
                 throw CancellationError()
             }
-            let code: DiagnosticCode = (error as? URLError)?.code == .timedOut ? .requestTimedOut : .operationFailed
+            let code = failureCode(error) ?? ((error as? URLError)?.code == .timedOut ? .requestTimedOut : .operationFailed)
             record(stage, .failed, code: code)
             throw error
         }
