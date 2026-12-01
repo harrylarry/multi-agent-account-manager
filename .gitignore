@@ -5,6 +5,7 @@ swift-host/Assets/
 swift-host/DiehaoManager.xcodeproj/
 swift-host/Info.generated.plist
 diehao-diagnostic-*.zip
+diehao-batch-*.zip
 __pycache__/
 swift-host/core/target/
 *.local

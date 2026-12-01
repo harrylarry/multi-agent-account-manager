@@ -2,6 +2,7 @@
 """Validate a Diehao M1 ZIP and print per-trace evidence without extracting files."""
 
 import argparse
+import io
 import json
 import math
 import re
@@ -16,9 +17,12 @@ STAGES = {
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    "acceptanceSentinel": "DH-DEVICE-ACCEPTANCE-INFRA",
     **dict.fromkeys(("accountRouting", "sessionCookies", "vmLease", "gatewayToken"), "DH-MUSE-AUTH"),
     **dict.fromkeys(("noiseHandshake", "gatewayPing"), "DH-NOISE"),
     "quotaResponse": "DH-QUOTA",
+    **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
+                     "proxyConfigurationRejection"), "DH-PROXY-DNS"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
@@ -29,6 +33,8 @@ OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "
 REASONS = {"assertion", "dependency", "prerequisite", "authorization", "timeout", "cancellation",
            "interruption", "cleanup", "evidenceMissing"}
 LIMIT = 1024 * 1024
+SCENARIOS = ("localOnly", "proxyHTTP", "proxyHTTPS", "proxySOCKS5", "engineIsolation",
+             "engineRetest", "engineCancellation", "engineInterruption")
 
 
 def require(condition, reason):
@@ -82,7 +88,8 @@ def decode(data):
 
 
 def load_report(path):
-    require(path.stat().st_size <= 2 * LIMIT, "ZIP exceeds the size limit")
+    size = path.stat().st_size if isinstance(path, Path) else path.getbuffer().nbytes
+    require(size <= 2 * LIMIT, "ZIP exceeds the size limit")
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
         names = {item.filename for item in members}
@@ -142,8 +149,14 @@ def load_report(path):
     return manifest, events
 
 
+def validate_scenarios(items):
+    require(isinstance(items, list) and 0 < len(items) <= len(SCENARIOS)
+            and all(isinstance(item, str) and item in SCENARIOS for item in items)
+            and len(set(items)) == len(items), "Invalid batch scenarios")
+
+
 def validate_run(run, events):
-    fields(run, ("id", "schemaVersion", "build", "startedAt", "finishedAt", "results"))
+    fields(run, ("id", "schemaVersion", "build", "startedAt", "finishedAt", "results"), ("batch",))
     run_id = identifier(run["id"])
     require(type(run["schemaVersion"]) is int and run["schemaVersion"] == 1, "Unknown run schema")
     validate_build(run["build"])
@@ -175,6 +188,60 @@ def validate_run(run, events):
     require(all(event.get("runID") == run_id and links.get(event["traceID"]) == event.get("testID")
                 and event["traceID"] in links and event["build"] == run["build"] for event in events),
             "Acceptance event linkage mismatch")
+    if "batch" in run:
+        batch = run["batch"]
+        fields(batch, ("id", "scenario", "planned", "authorizedTests"))
+        identifier(batch["id"])
+        validate_scenarios(batch["planned"])
+        require(batch["scenario"] in batch["planned"] and isinstance(batch["authorizedTests"], list),
+                "Invalid batch authorization scope")
+        gated = {result["testID"] for result in run["results"] if result["kind"] in ("remoteRead", "sideEffect")}
+        require(all(isinstance(test, str) and test in gated for test in batch["authorizedTests"]),
+                "Unknown authorized test")
+
+
+def load_batch(path):
+    require(path.stat().st_size <= 16 * LIMIT, "Batch exceeds the size limit")
+    with zipfile.ZipFile(path) as archive:
+        members = archive.infolist()
+        require(len(members) <= 9 and len({m.filename for m in members}) == len(members)
+                and all(m.file_size <= 2 * LIMIT for m in members), "Invalid batch archive entries")
+        require("batch.json" in archive.namelist() and archive.getinfo("batch.json").file_size <= 4096,
+                "Invalid batch index")
+        batch = decode(archive.read("batch.json"))
+        fields(batch, ("schemaVersion", "batchID", "planned", "runIDs"))
+        require(integer(batch["schemaVersion"]) == 1, "Unsupported batch schema")
+        batch_id = identifier(batch["batchID"])
+        planned = batch["planned"]
+        validate_scenarios(planned)
+        require(isinstance(batch["runIDs"], list) and 0 < len(batch["runIDs"]) <= len(planned),
+                "Invalid batch run list")
+        ids = {identifier(item) for item in batch["runIDs"]}
+        require(len(ids) == len(batch["runIDs"]), "Duplicate batch run")
+        paths = {f"run-{item}.zip": identifier(item) for item in batch["runIDs"]}
+        require(set(archive.namelist()) == set(paths) | {"batch.json"}, "Batch archive membership mismatch")
+        reports = []
+        seen = set()
+        for name, run_id in paths.items():
+            manifest, events = load_report(io.BytesIO(archive.read(name)))
+            run = manifest.get("acceptanceRun")
+            require(run is not None and identifier(run["id"]) == run_id and "batch" in run, "Wrong nested run")
+            context = run["batch"]
+            require(identifier(context["id"]) == batch_id and context["planned"] == planned
+                    and context["scenario"] not in seen, "Batch context mismatch")
+            seen.add(context["scenario"])
+            reports.append((manifest, events))
+    return planned, seen, reports
+
+
+def retests(run):
+    results = run["results"]
+    selected = set()
+    for result in results:
+        if result["kind"] in ("local", "remoteRead") and (
+                result["outcome"] == "FAIL" or selected.intersection(result["blockingTests"])):
+            selected.add(result["testID"])
+    return sorted(selected)
 
 
 def describe(manifest, events):
@@ -189,6 +256,11 @@ def describe(manifest, events):
         lines.append(f"Journal: {warning}")
     if run := manifest.get("acceptanceRun"):
         lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")}')
+        if context := run.get("batch"):
+            tests = ", ".join(context["authorizedTests"]) or "none"
+            lines.append(f'Scenario: {context["scenario"]} · authorized tests: {tests}')
+        if retry := retests(run):
+            lines.append(f'Safe retest candidates: {", ".join(retry)} · requires applicable prerequisites and fresh authorization')
         for result in run["results"]:
             reason = f' ({result["reason"]})' if "reason" in result else ""
             blocked = f' · blocked by {", ".join(result["blockingTests"])}' if result["blockingTests"] else ""
@@ -232,14 +304,22 @@ def main():
                         help="Require complete, distinct success and rejected-domain preview traces")
     args = parser.parse_args()
     try:
+        require(args.archive.stat().st_size <= 16 * LIMIT, "Report exceeds the size limit")
+        with zipfile.ZipFile(args.archive) as archive:
+            batch_report = "batch.json" in archive.namelist()
+        if batch_report:
+            require(not args.expect_cookie_preview, "Cookie fixture flag expects a single report")
+            planned, seen, reports = load_batch(args.archive)
+            missing = [item for item in planned if item not in seen]
+            print(f'Batch: {len(reports)}/{len(planned)} exported scenarios')
+            print(f'Unrecorded scenarios: {", ".join(missing) or "none"}')
+            for manifest, events in reports:
+                verify_sha(manifest, events, args.require_sha)
+                print()
+                print(describe(manifest, events))
+            return 0
         manifest, events = load_report(args.archive)
-        if args.require_sha:
-            matches(args.require_sha, r"[0-9a-f]{40}")
-            builds = [manifest["build"], *(event["build"] for event in events)]
-            if "acceptanceRun" in manifest:
-                builds.append(manifest["acceptanceRun"]["build"])
-            require(all(info.get("gitSHA") == args.require_sha for info in builds),
-                    "Build SHA mismatch")
+        verify_sha(manifest, events, args.require_sha)
         if args.expect_cookie_preview:
             traces = {}
             for event in events:
@@ -262,6 +342,15 @@ def main():
         print("Invalid diagnostic report: cannot read or validate archive", file=sys.stderr)
         return 1
     return 0
+
+
+def verify_sha(manifest, events, sha):
+    if sha:
+        matches(sha, r"[0-9a-f]{40}")
+        builds = [manifest["build"], *(event["build"] for event in events)]
+        if "acceptanceRun" in manifest:
+            builds.append(manifest["acceptanceRun"]["build"])
+        require(all(info.get("gitSHA") == sha for info in builds), "Build SHA mismatch")
 
 
 if __name__ == "__main__":

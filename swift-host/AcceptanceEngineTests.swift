@@ -2,6 +2,33 @@ import XCTest
 @testable import DiehaoManager
 
 final class AcceptanceEngineTests: XCTestCase {
+    func testBatchPreservesRunScopeAndExportsSwiftArchive() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recorder = DiagnosticRecorder(directory: root.appending(path: "events"))
+        let store = AcceptanceStore(directory: root.appending(path: "runs"))
+        let case1 = test("BATCH-LOCAL") { _ in .init(.pass) }
+        let case2 = test("BATCH-GATED", kind: .remoteRead) { _ in .init(.pass) }
+        let catalog = try AcceptanceCatalog([case1, case2])
+        let engine = AcceptanceEngine(catalog: catalog, store: store, recorder: recorder)
+        let ordered = try await engine.runBatch([
+            AcceptancePlan(scenario: .localOnly, catalog: catalog, selected: [case1.id]),
+            AcceptancePlan(scenario: .proxyHTTP, catalog: catalog, selected: [case2.id], authorized: [case2.id])
+        ], rehearsals: [.engineInterruption])
+        XCTAssertEqual(ordered.count, 2)
+        XCTAssertNotEqual(ordered[0].id, ordered[1].id)
+        XCTAssertEqual(ordered[0].batch?.id, ordered[1].batch?.id)
+        XCTAssertEqual(ordered[0].batch?.authorizedTests, [])
+        XCTAssertEqual(ordered[1].batch?.authorizedTests, [case2.id])
+        let report = try DiagnosticReport.exportBatch(ordered, snapshot: await recorder.snapshot(),
+                                                      deviceModel: "Fixture", systemVersion: "26.2")
+        defer { try? FileManager.default.removeItem(at: report) }
+        let attachment = XCTAttachment(contentsOfFile: report)
+        attachment.name = "diehao-batch-swift-fixture"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     @MainActor
     func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
         let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)

@@ -47,6 +47,24 @@ enum AcceptanceEngineError: Error {
     case invalidCatalog, unknownSelection, alreadyRunning, missingRun
 }
 
+enum AcceptanceScenario: String, Codable, Sendable {
+    case localOnly, proxyHTTP, proxyHTTPS, proxySOCKS5, engineIsolation, engineRetest, engineCancellation, engineInterruption
+}
+
+struct AcceptanceBatchContext: Codable, Sendable {
+    let id: UUID
+    let scenario: AcceptanceScenario
+    let planned: [AcceptanceScenario]
+    let authorizedTests: [String]
+}
+
+struct AcceptancePlan: Sendable {
+    let scenario: AcceptanceScenario
+    let catalog: AcceptanceCatalog
+    let selected: Set<String>
+    var authorized: Set<String> = []
+}
+
 struct AcceptanceCatalog: Sendable {
     let cases: [AcceptanceCase]
 
@@ -105,22 +123,25 @@ struct AcceptanceRun: Codable, Sendable, Identifiable {
     let startedAt: Date
     var finishedAt: Date?
     var results: [AcceptanceResult]
+    let batch: AcceptanceBatchContext?
 
     private enum CodingKeys: String, CodingKey {
-        case id, schemaVersion, build, startedAt, finishedAt, results
+        case id, schemaVersion, build, startedAt, finishedAt, results, batch
     }
 
-    init(id: UUID = UUID(), build: DiagnosticBuild, startedAt: Date = .now, results: [AcceptanceResult]) {
+    init(id: UUID = UUID(), build: DiagnosticBuild, startedAt: Date = .now, results: [AcceptanceResult],
+         batch: AcceptanceBatchContext? = nil) {
         self.id = id
         self.schemaVersion = 1
         self.build = build
         self.startedAt = startedAt
         self.results = results
+        self.batch = batch
     }
 }
 
 // Only immutable metadata and verdicts are written. Executable closures, resource
-// identities and authorizations are never serialized.
+// identities and executable authorizations are never serialized. Batch scope stores only test IDs.
 struct AcceptanceStore: Sendable {
     let directory: URL
 
@@ -156,7 +177,7 @@ actor AcceptanceEngine {
     private let store: AcceptanceStore
     private let recorder: DiagnosticRecorder
     private let build: DiagnosticBuild
-    private var active: Task<AcceptanceRun, Error>?
+    private var active: Task<[AcceptanceRun], Error>?
 
     init(catalog: AcceptanceCatalog, store: AcceptanceStore,
          recorder: DiagnosticRecorder = .shared, build: DiagnosticBuild = .current) {
@@ -168,10 +189,51 @@ actor AcceptanceEngine {
 
     func run(selecting ids: Set<String>? = nil,
              authorized: Set<String> = [], catalog override: AcceptanceCatalog? = nil) async throws -> AcceptanceRun {
+        let selection = try (override ?? catalog).selecting(ids)
+        let result = try await schedule { [try await self.execute(selection, authorized: authorized)] }
+        guard let run = result.first else { throw AcceptanceEngineError.missingRun }
+        return run
+    }
+
+    func runBatch(_ plans: [AcceptancePlan], rehearsals: Set<AcceptanceScenario> = []) async throws -> [AcceptanceRun] {
+        let scenarios = plans.map(\.scenario)
+        let allowed: [AcceptanceScenario] = [.engineCancellation, .engineInterruption]
+        guard !plans.isEmpty, scenarios.count <= 6, Set(scenarios).count == scenarios.count,
+              rehearsals.isSubset(of: allowed), rehearsals.isDisjoint(with: scenarios) else {
+            throw AcceptanceEngineError.invalidCatalog
+        }
+        let planned = scenarios + allowed.filter(rehearsals.contains)
+        let selections = try plans.map { try $0.catalog.selecting($0.selected) }
+        let id = UUID()
+        return try await schedule {
+            var runs: [AcceptanceRun] = []
+            for (plan, selected) in zip(plans, selections) {
+                if Task.isCancelled { break }
+                let authorized = plan.authorized.intersection(selected.map(\.id))
+                let context = AcceptanceBatchContext(id: id, scenario: plan.scenario, planned: planned,
+                                                     authorizedTests: authorized.sorted())
+                runs.append(try await self.execute(selected, authorized: authorized, batch: context))
+            }
+            return runs
+        }
+    }
+
+    func rehearse(_ plan: AcceptancePlan, in batch: AcceptanceBatchContext) async throws {
+        guard active == nil else { throw AcceptanceEngineError.alreadyRunning }
+        guard [.engineCancellation, .engineInterruption].contains(plan.scenario),
+              batch.planned.contains(plan.scenario),
+              !(try store.history()).contains(where: { $0.batch?.id == batch.id && $0.batch?.scenario == plan.scenario })
+        else { throw AcceptanceEngineError.invalidCatalog }
+        let selection = try plan.catalog.selecting(plan.selected)
+        let context = AcceptanceBatchContext(id: batch.id, scenario: plan.scenario, planned: batch.planned,
+                                             authorizedTests: plan.authorized.sorted())
+        _ = try await schedule { [try await self.execute(selection, authorized: plan.authorized, batch: context)] }
+    }
+
+    private func schedule(_ body: @escaping @Sendable () async throws -> [AcceptanceRun]) async throws -> [AcceptanceRun] {
         guard active == nil else { throw AcceptanceEngineError.alreadyRunning }
         _ = try recoverInterruptedRuns()
-        let selection = try (override ?? catalog).selecting(ids)
-        let task = Task { try await execute(selection, authorized: authorized) }
+        let task = Task { try await body() }
         active = task
         defer { active = nil }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
@@ -200,11 +262,12 @@ actor AcceptanceEngine {
         }
     }
 
-    private func execute(_ selection: [AcceptanceCase], authorized: Set<String>) async throws -> AcceptanceRun {
+    private func execute(_ selection: [AcceptanceCase], authorized: Set<String>,
+                         batch: AcceptanceBatchContext? = nil) async throws -> AcceptanceRun {
         var run = AcceptanceRun(build: build, results: selection.map {
             AcceptanceResult(testID: $0.id, feature: $0.feature, issue: $0.issue, version: $0.version,
                              kind: $0.kind, traceID: UUID())
-        })
+        }, batch: batch)
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]

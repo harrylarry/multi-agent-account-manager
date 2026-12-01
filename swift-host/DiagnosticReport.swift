@@ -41,7 +41,10 @@ struct DiagnosticReport {
         }
         var gaps = ["networkMetrics", "protocolEvents", "businessState", "installationSignature"]
         if run == nil { gaps.insert("automatedRun", at: 0) }
-        if let run, Set(events.map(\.traceID)).count < run.results.count { gaps.append("incompleteRunEvents") }
+        if let run, run.results.contains(where: { result in
+            let trace = events.filter { $0.traceID == result.traceID && $0.stage == .acceptanceCase }
+            return trace.isEmpty || (result.reason != .interruption && !trace.contains { $0.kind != .started })
+        }) { gaps.append("incompleteRunEvents") }
         if build.gitSHA == nil { gaps.append("buildGitSHA") }
         if events.isEmpty { gaps.append("matchingEvents") }
         #if targetEnvironment(simulator)
@@ -76,6 +79,10 @@ struct DiagnosticReport {
     }
 
     func export() throws -> URL {
+        try Self.saveArchive(archive(), prefix: "diehao-diagnostic", id: manifest.reportID)
+    }
+
+    private func archive() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .secondsSince1970
@@ -90,18 +97,45 @@ struct DiagnosticReport {
             ("events.jsonl", lines)
         ]
         if let run { entries.append(("test-results.json", try encoder.encode(run))) }
-        let archive = DiagnosticZIP.make(entries, date: manifest.exportedAt)
+        return DiagnosticZIP.make(entries, date: manifest.exportedAt)
+    }
+
+    static func exportBatch(_ runs: [AcceptanceRun], snapshot: DiagnosticRecorder.Snapshot,
+                            deviceModel: String, systemVersion: String) throws -> URL {
+        guard let batch = runs.first?.batch, !runs.isEmpty, runs.count <= 8,
+              runs.allSatisfy({ $0.batch?.id == batch.id && $0.finishedAt != nil }) else {
+            throw AcceptanceEngineError.missingRun
+        }
+        struct Index: Encodable {
+            let schemaVersion = 1
+            let batchID: UUID
+            let planned: [AcceptanceScenario]
+            let runIDs: [UUID]
+        }
+        let through = Date()
+        let index = Index(batchID: batch.id, planned: batch.planned, runIDs: runs.map(\.id))
+        var entries = [("batch.json", try JSONEncoder().encode(index))]
+        for run in runs {
+            let scope = Scope(from: run.startedAt, through: through, feature: nil, latestFailure: false)
+            let report = Self(snapshot: snapshot, scope: scope, deviceModel: deviceModel, systemVersion: systemVersion, run: run)
+            entries.append(("run-\(run.id.uuidString).zip", try report.archive()))
+        }
+        return try saveArchive(DiagnosticZIP.make(entries, date: through), prefix: "diehao-batch", id: UUID())
+    }
+
+    private static func saveArchive(_ archive: Data, prefix: String, id: UUID) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: "DiehaoDiagnosticExports")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: directory,
                       includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where file.lastPathComponent.hasPrefix("diehao-diagnostic-") && file.pathExtension == "zip" {
+        for file in files where (file.lastPathComponent.hasPrefix("diehao-diagnostic-") ||
+            file.lastPathComponent.hasPrefix("diehao-batch-")) && file.pathExtension == "zip" {
             if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                modified < Date().addingTimeInterval(-86_400) {
                 try? FileManager.default.removeItem(at: file)
             }
         }
-        let url = directory.appending(path: "diehao-diagnostic-\(manifest.reportID.uuidString).zip")
+        let url = directory.appending(path: "\(prefix)-\(id.uuidString).zip")
         try archive.write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }

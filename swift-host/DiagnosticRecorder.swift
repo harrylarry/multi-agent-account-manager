@@ -8,21 +8,24 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case museAuth = "DH-MUSE-AUTH"
     case noise = "DH-NOISE"
     case quota = "DH-QUOTA"
+    case proxy = "DH-PROXY-DNS"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
-    case acceptanceCase
+    case acceptanceCase, acceptanceSentinel
     case accountRouting, sessionCookies, vmLease, gatewayToken, noiseHandshake, gatewayPing, quotaResponse
+    case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
-        case .acceptanceCase: return .acceptance
+        case .acceptanceCase, .acceptanceSentinel: return .acceptance
         case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
         case .noiseHandshake, .gatewayPing: return .noise
         case .quotaResponse: return .quota
+        case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         default: return .platform
         }
     }

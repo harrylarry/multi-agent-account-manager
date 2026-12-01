@@ -1,0 +1,160 @@
+import Darwin
+import SwiftUI
+import UIKit
+
+@MainActor
+struct AcceptanceBatchView: View {
+    @ObservedObject var manager: NativeManager
+    @State private var accounts: [AcceptanceProxyProtocol: String] = [:]
+    @State private var expected: [AcceptanceProxyProtocol: String] = [:]
+    @State private var history: [AcceptanceRun] = []
+    @State private var running = false
+    @State private var showConfirmation = false
+    @State private var notice: String?
+    @State private var export: Export?
+
+    private struct Export: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    private var batches: [[AcceptanceRun]] {
+        Dictionary(grouping: history.filter { $0.batch != nil }, by: { $0.batch?.id })
+            .values.sorted { ($0.first?.startedAt ?? .distantPast) > ($1.first?.startedAt ?? .distantPast) }
+    }
+
+    var body: some View {
+        List {
+            Section("已获授权的测试账号") {
+                ForEach(AcceptanceProxyProtocol.allCases) { kind in
+                    Picker(kind.rawValue.uppercased(), selection: Binding(
+                        get: { accounts[kind] ?? "" }, set: { accounts[kind] = $0 })) {
+                        Text("跳过").tag("")
+                        ForEach(manager.accounts, id: \.key) { account in
+                            Text(account.alias).tag(account.key)
+                        }
+                    }
+                    if let key = accounts[kind], !key.isEmpty {
+                        TextField("已知出口 IP（可选）", text: Binding(
+                            get: { expected[kind] ?? "" }, set: { expected[kind] = $0 }))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+                Button("运行批次验收") {
+                    if accounts.values.contains(where: { !$0.isEmpty }) { showConfirmation = true }
+                    else { start() }
+                }
+            }
+            .disabled(running)
+            if running {
+                Section {
+                    ProgressView("验收运行中")
+                    Button("取消当前运行") { Task { await AcceptanceCenter.engine?.cancel() } }
+                }
+            }
+            if let notice { Text(notice) }
+            ForEach(batches, id: \.first?.id) { runs in
+                if let batch = runs.first?.batch {
+                    Section(runs.last?.startedAt.formatted(date: .abbreviated, time: .shortened) ?? "批次") {
+                        Text("完成 \(runs.filter { $0.finishedAt != nil }.count) / \(batch.planned.count) 个场景")
+                        ForEach(runs) { run in
+                            LabeledContent(run.batch?.scenario.rawValue ?? "", value: run.finishedAt == nil ? "运行中" : "已记录")
+                        }
+                        if let active = runs.first(where: { $0.finishedAt == nil }),
+                           active.results.contains(where: { $0.testID == AcceptanceRehearsal.sentinelID && $0.startedAt != nil }) {
+                            Text(active.batch?.scenario == .engineInterruption
+                                 ? "本机演练已启动。现在可强退并重开 App。"
+                                 : "本机演练已启动。现在可点取消当前运行。")
+                        }
+                        if !running && runs.allSatisfy({ $0.finishedAt != nil }) {
+                            if !runs.contains(where: { $0.batch?.scenario == .engineCancellation }) {
+                                Button("演练运行中取消") { rehearse(.engineCancellation, batch: batch) }
+                            }
+                            if !runs.contains(where: { $0.batch?.scenario == .engineInterruption }) {
+                                Button("演练强退与恢复") { rehearse(.engineInterruption, batch: batch) }
+                            }
+                            Button("导出整个批次 ZIP") { prepare(runs) }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("代理与批次验收")
+        .confirmationDialog("授权本批次代理探测", isPresented: $showConfirmation, titleVisibility: .visible) {
+            Button("授权已选测试账号的探测") { start() }
+        } message: {
+            Text("在所选代理上探测服务 HTTPS。填写已知出口时，原生和无登录态 WebView 还会访问 api.ipquery.io 比对出口。请只使用获准的非主力账号和代理。")
+        }
+        .task(id: running) {
+            await refresh()
+            while running && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { await refresh() }
+            }
+        }
+        .sheet(item: $export) { file in
+            DiagnosticShareSheet(url: file.url)
+                .onDisappear { try? FileManager.default.removeItem(at: file.url) }
+        }
+    }
+
+    private func start() {
+        guard let engine = AcceptanceCenter.engine else { notice = "无法加载验收引擎。"; return }
+        do {
+            let independent = AcceptanceCenter.cookieTests
+            var plans = [try AcceptanceRehearsal.isolation(independent: independent),
+                         try AcceptanceRehearsal.isolation(independent: independent, retest: true)]
+            for kind in AcceptanceProxyProtocol.allCases {
+                guard let key = accounts[kind], !key.isEmpty else { continue }
+                guard let account = manager.accounts.first(where: { $0.key == key }),
+                      let uuid = UUID(uuidString: account.id) else {
+                    notice = "找不到所选测试账号。"; return
+                }
+                let raw = expected[kind, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+                let ip = ManagerProxyMeasurement.exitReport(["ip": raw])?["ip"] as? String
+                guard raw.isEmpty || ip != nil else { notice = "请输入有效的出口 IP，或留空。"; return }
+                plans.append(try ProxyAcceptance.plan(sessions: manager.sessions, account: uuid,
+                    provider: account.provider, protocol: kind, expectedIP: ip))
+            }
+            let selection = plans
+            perform { _ = try await engine.runBatch(selection, rehearsals: [.engineCancellation, .engineInterruption]) }
+        } catch { notice = "无法加载批次用例。" }
+    }
+
+    private func rehearse(_ scenario: AcceptanceScenario, batch: AcceptanceBatchContext) {
+        guard let engine = AcceptanceCenter.engine else { return }
+        perform { try await engine.rehearse(AcceptanceRehearsal.pause(scenario), in: batch) }
+    }
+
+    private func perform(_ work: @escaping @MainActor () async throws -> Void) {
+        running = true
+        notice = nil
+        Task {
+            do { try await work() }
+            catch { notice = "未能完成批次。已保存的场景仍可导出。" }
+            running = false
+            await refresh()
+        }
+    }
+
+    private func refresh() async {
+        do { history = try await AcceptanceCenter.engine?.history() ?? [] }
+        catch { notice = "无法读取批次历史。" }
+    }
+
+    private func prepare(_ runs: [AcceptanceRun]) {
+        let system = UIDevice.current.systemVersion
+        var info = utsname()
+        _ = uname(&info)
+        let model = withUnsafeBytes(of: info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        Task {
+            do {
+                let snapshot = await DiagnosticRecorder.shared.snapshot()
+                let url = try await Task.detached(priority: .utility) {
+                    try DiagnosticReport.exportBatch(runs, snapshot: snapshot, deviceModel: model, systemVersion: system)
+                }.value
+                export = Export(url: url)
+            } catch { notice = "无法导出批次 ZIP。" }
+        }
+    }
+}

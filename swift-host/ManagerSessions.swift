@@ -170,12 +170,13 @@ final class ManagerSessions {
         quotaRequests[uuid]?.cancel()
     }
 
-    func measureAccountProxy(_ route: ProxyConfiguration, provider: String, uuid: String) async throws -> [String: Any] {
+    func measureAccountProxy(_ route: ProxyConfiguration, provider: String, uuid: String,
+                             inspect: Bool = false) async throws -> [String: Any] {
         let token = UUID()
         let cancellation = QueryCancellation()
         accountQueries[uuid, default: [:]][token] = cancellation
         defer { accountQueries[uuid]?[token] = nil }
-        return try await ManagerProxyMeasurement.run(route: route, provider: provider, inspect: false, cancellation: cancellation)
+        return try await ManagerProxyMeasurement.run(route: route, provider: provider, inspect: inspect, cancellation: cancellation)
     }
 
     func proxyPoolChanged(missing: Int) {

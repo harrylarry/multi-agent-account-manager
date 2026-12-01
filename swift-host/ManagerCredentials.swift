@@ -61,7 +61,8 @@ extension ManagerSessions {
             guard let route = AccountProxyApplier.buildConfiguration(cfg: proxy, uuid: account.uuid).0 else {
                 throw SessionError(message: "账号代理配置或凭据不可用，已阻止直连")
             }
-            return try await measureAccountProxy(route, provider: account.provider, uuid: account.uuid)
+            return try await measureAccountProxy(route, provider: account.provider, uuid: account.uuid,
+                                                 inspect: args["inspectExit"] as? Bool == true)
         default:
             throw SessionError(message: "无效的代理或 Cookie 操作。")
         }

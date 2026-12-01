@@ -8,7 +8,7 @@ enum AcceptanceCenter {
     static let quotaID = "DH-QUOTA-NATIVE-01"
     static let gatewayID = "DH-NOISE-01"
 
-    private static var cookieTests: [AcceptanceCase] {
+    static var cookieTests: [AcceptanceCase] {
         let cookie = AcceptanceCase(id: "DH-COOKIE-PREVIEW-01", feature: "DH-COOKIE", issue: 54,
                                     version: 1, kind: .local, operation: { context in
             let input = "sample=synthetic"
@@ -102,6 +102,7 @@ struct AcceptanceCenterView: View {
                         }
                     }.disabled(running)
                     Button("运行核心验收") { requestRun() }.disabled(running)
+                    NavigationLink("代理与批次验收") { AcceptanceBatchView(manager: manager) }.disabled(running)
                     if running {
                         ProgressView("正在执行")
                         Button("取消") { Task { await AcceptanceCenter.engine?.cancel() } }
