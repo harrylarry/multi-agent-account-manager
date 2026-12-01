@@ -20,6 +20,7 @@ on:
       - 'scripts/build-swift-preview.sh'
       - 'scripts/parse-diagnostics.py'
       - 'tests/diagnostics_parser_test.py'
+      - 'tests/swift-sync-regression.swift'
       - 'vite.config.ts'
       - 'package*.json'
       - '.github/workflows/ios.yml'
@@ -42,6 +43,20 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/diagnostics_parser_test.py
+  sync-state-regression:
+    if: ${{ github.ref_name == 'feat/issue-52-m3c-sync' || github.head_ref == 'feat/issue-52-m3c-sync' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exercise Muse and Hark sync state without a device
+        run: |
+          swiftc swift-host/MuseWatch.swift swift-host/HarkReplyTracker.swift \
+            tests/swift-sync-regression.swift -o "$RUNNER_TEMP/swift-sync-regression"
+          "$RUNNER_TEMP/swift-sync-regression"
   diagnostics-device-compile:
     if: github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics'
     runs-on: macos-15-intel

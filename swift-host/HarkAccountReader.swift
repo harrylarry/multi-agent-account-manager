@@ -178,7 +178,7 @@ struct HarkAccountReader {
                     for frame in pollResult.frames { pollTracker.apply(Data(frame.utf8), polling: true) }
                 }
                 return (frames: pollResult.frames, status: pollResult.status,
-                        snapshot: pollTracker.sawSnapshot && !pollTracker.rejectedFrame)
+                        snapshot: pollTracker.sawMessageSnapshot && !pollTracker.rejectedFrame)
             }
             output["pollStatus"] = result.status
             if diagnostic {

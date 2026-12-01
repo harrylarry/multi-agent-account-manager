@@ -26,6 +26,7 @@ struct HarkReplyTracker {
     var collectsReplies = true
     private(set) var rejectedFrame = false
     private(set) var sawSnapshot = false
+    private(set) var sawMessageSnapshot = false
     private(set) var completed: [String] = []
     private var states: [String: State] = [:]
     private var order: [String] = []
@@ -67,9 +68,11 @@ struct HarkReplyTracker {
             let baseline = !sawSnapshot
             sawSnapshot = true
             if let rows = data["messages"] as? [String: [String: Any]] {
+                sawMessageSnapshot = true
                 for id in rows.keys.sorted() { observe(id, fields: rows[id] ?? [:], patch: false, polling: polling, baseline: baseline) }
-            } else {
-                for row in (data["messages"] ?? data["items"]) as? [[String: Any]] ?? [] {
+            } else if let rows = (data["messages"] ?? data["items"]) as? [[String: Any]] {
+                sawMessageSnapshot = true
+                for row in rows {
                     if let id = row["id"] as? String ?? row["messageId"] as? String {
                         observe(id, fields: row, patch: false, polling: polling, baseline: baseline)
                     }
@@ -99,8 +102,8 @@ struct HarkReplyTracker {
     }
 
     private func belongs(_ fields: [String: Any], contents: [String: Any]? = nil) -> Bool {
-        !["conversationId", "conversation_id"].contains { key in
-            ((fields[key] as? String) ?? (contents?[key] as? String)).map { $0 != conversation } == true
+        ["conversationId", "conversation_id"].allSatisfy { key in
+            [fields[key], contents?[key]].compactMap { $0 }.allSatisfy { ($0 as? String) == conversation }
         }
     }
 

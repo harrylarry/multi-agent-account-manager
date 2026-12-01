@@ -26,7 +26,7 @@ struct MuseWatchTracker {
         case "delta.message_start", "delta.text_append", "delta.placeholder":
             if let id { started.insert(id) }
         case "delta.message_done", "message.assistant":
-            guard let id, finished.insert(id).inserted, started.contains(id) else { return }
+            guard let id, started.contains(id), finished.insert(id).inserted else { return }
             let status = (row["status"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
             if status.isEmpty || ["complete", "completed", "done", "success", "succeeded"].contains(status) {
                 completed.insert(id)
