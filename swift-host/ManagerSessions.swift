@@ -261,7 +261,8 @@ final class ManagerSessions {
     }
 
     private func query(
-        _ request: [String: Any], provider: String, uuid: String, probe: DiagnosticProbe? = nil
+        _ request: [String: Any], provider: String, uuid: String, probe: DiagnosticProbe? = nil,
+        requiredProxy: AccountProxyConfig? = nil
     ) async throws -> [String: Any] {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         let env = ProcessInfo.processInfo.environment
@@ -437,6 +438,9 @@ final class ManagerSessions {
             }
             let spec = try file.openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+            if let requiredProxy, account.proxy != requiredProxy {
+                throw SessionError(message: "验收代理绑定已变更，查询已停止。")
+            }
             let initial = try queryRequest(kind: kind, provider: provider, uuid: uuid)
             guard let context = request["context"] as? String, initial["context"] as? String == context else {
                 throw SessionError(message: "账号设置有变化，会话读取已停止。")
@@ -1157,13 +1161,14 @@ final class ManagerSessions {
     }
 
     func diagnose(provider: String, uuid: String, timezone: String,
-                  acceptance: AcceptanceContext? = nil) async throws -> [String: Any] {
+                  acceptance: AcceptanceContext? = nil,
+                  requiredProxy: AccountProxyConfig? = nil) async throws -> [String: Any] {
         let probe = provider == "muse" ? DiagnosticProbe(accountID: UUID(uuidString: uuid), context: acceptance) : nil
         var request = try await DiagnosticProbe.step(probe, .accountRouting) {
             try queryRequest(kind: provider == "hark" ? "harkDiagnostic" : "museDiagnostic", provider: provider, uuid: uuid)
         }
         request["timezone"] = timezone
-        return try await query(request, provider: provider, uuid: uuid, probe: probe)
+        return try await query(request, provider: provider, uuid: uuid, probe: probe, requiredProxy: requiredProxy)
     }
 
     func checkMuseAcceptanceAccount(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
@@ -1180,19 +1185,21 @@ final class ManagerSessions {
         }
     }
 
-    func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
+    func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext,
+                                 requiredProxy: AccountProxyConfig? = nil) async throws -> AcceptanceVerdict {
         let uuid = id.uuidString.lowercased()
         let probe = DiagnosticProbe(accountID: id, context: context)
         let request = try await probe.step(.accountRouting) {
             try queryRequest(kind: "nativeQuota", provider: "muse", uuid: uuid)
         }
-        let response = try await query(request, provider: "muse", uuid: uuid, probe: probe)
+        let response = try await query(request, provider: "muse", uuid: uuid, probe: probe, requiredProxy: requiredProxy)
         return Self.nativeQuotaVerdict(response)
     }
 
-    func acceptanceMuseGateway(_ id: UUID, context: AcceptanceContext) async throws -> Bool {
+    func acceptanceMuseGateway(_ id: UUID, context: AcceptanceContext,
+                               requiredProxy: AccountProxyConfig? = nil) async throws -> Bool {
         let response = try await diagnose(provider: "muse", uuid: id.uuidString.lowercased(), timezone: "UTC",
-                                          acceptance: context)
+                                          acceptance: context, requiredProxy: requiredProxy)
         guard let status = response["status"] as? Int, response["noise"] as? Bool == true else { return false }
         return (200..<300).contains(status)
     }

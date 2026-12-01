@@ -98,5 +98,35 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertNotEqual(self.parse().returncode, 0)
 
 
+    def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):
+        run_id = str(uuid.uuid4()).upper()
+        batch_id = str(uuid.uuid4())
+        event = self.events[0]
+        event.update(runID=run_id, testID="DH-LOCAL")
+        self.events = [event]
+        self.manifest["schemaVersion"] = 2
+        result = {"testID": event["testID"], "traceID": event["traceID"], "feature": "DH-COOKIE",
+                  "issue": 54, "version": 1, "kind": "local", "outcome": "PASS",
+                  "startedAt": 1000, "finishedAt": 1100, "blockingTests": [], "cleanupFailed": False}
+        planned = ["localOnly", "engineInterruption"]
+        run = {"id": run_id, "schemaVersion": 1, "build": self.manifest["build"],
+               "startedAt": 999, "finishedAt": 1100, "results": [result],
+               "batch": {"id": batch_id, "scenario": "localOnly", "planned": planned, "authorizedTests": []}}
+        self.write_zip(run=run)
+        payload = self.archive.read_bytes()
+        for wrong_id in (False, True):
+            index_id = str(uuid.uuid4()) if wrong_id else run_id
+            index = {"schemaVersion": 1, "batchID": batch_id, "planned": planned, "runIDs": [index_id]}
+            with zipfile.ZipFile(self.archive, "w") as archive:
+                archive.writestr("batch.json", json.dumps(index))
+                archive.writestr(f"run-{index_id}.zip", payload)
+            result = self.parse("--require-sha", SHA)
+            if wrong_id:
+                self.assertNotEqual(result.returncode, 0)
+            else:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Unrecorded scenarios: engineInterruption", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

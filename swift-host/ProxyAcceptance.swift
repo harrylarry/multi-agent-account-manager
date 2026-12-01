@@ -1,7 +1,7 @@
 import Foundation
 import WebKit
 
-enum AcceptanceProxyProtocol: String, CaseIterable, Identifiable {
+enum AcceptanceProxyProtocol: String, CaseIterable, Identifiable, Sendable {
     case http, https, socks5
     var id: String { rawValue }
     var scenario: AcceptanceScenario {
@@ -20,10 +20,12 @@ enum ProxyAcceptance {
     static let web = "DH-PROXY-WEBVIEW-EXIT-01"
     static let dns = "DH-PROXY-DNS-01"
     static let malformed = "DH-PROXY-INVALID-CONFIG-01"
+    static let quota = "DH-PROXY-NATIVE-QUOTA-01"
+    static let gateway = "DH-PROXY-GATEWAY-01"
 
     static func plan(sessions: ManagerSessions, account: UUID, provider: String,
-                     protocol expected: AcceptanceProxyProtocol, expectedIP: String?) throws -> AcceptancePlan {
-        let selected = [binding, native, web, dns, malformed]
+                     protocol expected: AcceptanceProxyProtocol, expectedIP: String?,
+                     authorizeGateway: Bool = false) throws -> AcceptancePlan {
         let resources: Set<AcceptanceResource> = [.account(account)]
         let check = AcceptanceCase(id: binding, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
             resources: resources, operation: { context in
@@ -43,9 +45,29 @@ enum ProxyAcceptance {
             dependencies: [binding], operation: { _ in .init(.unverified, .evidenceMissing) })
         let reject = AcceptanceCase(id: malformed, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
             operation: { context in await rejectInvalidConfiguration(context) })
-        return AcceptancePlan(scenario: expected.scenario,
-            catalog: try AcceptanceCatalog([check, transport, webView, independentDNS, reject]),
-            selected: Set(selected), authorized: [native, web])
+        var cases = [check, transport, webView, independentDNS, reject]
+        var authorized: Set<String> = [native, web]
+        if provider == "muse" {
+            let accountCheck = AcceptanceCase(id: "DH-PROXY-MUSE-ACCOUNT-01", feature: "DH-MUSE-AUTH", issue: 41,
+                version: 1, kind: .local, dependencies: [binding], resources: resources,
+                operation: { context in try await sessions.checkMuseAcceptanceAccount(account, context: context) })
+            let readQuota = AcceptanceCase(id: quota, feature: "DH-QUOTA", issue: 41, version: 1, kind: .remoteRead,
+                dependencies: [accountCheck.id], resources: resources, timeout: .seconds(65), operation: { context in
+                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected)
+                    return try await sessions.readMuseAcceptanceQuota(account, context: context, requiredProxy: config)
+                })
+            let reachGateway = AcceptanceCase(id: gateway, feature: "DH-NOISE", issue: 41, version: 1, kind: .sideEffect,
+                dependencies: [accountCheck.id], resources: resources, timeout: .seconds(40), operation: { context in
+                    let config = try await bindingSpec(sessions, account: account, provider: provider, expected: expected)
+                    let ping = try await sessions.acceptanceMuseGateway(account, context: context, requiredProxy: config)
+                    return ping ? .init(.pass) : .init(.fail, .assertion)
+                })
+            cases += [accountCheck, readQuota, reachGateway]
+            authorized.insert(quota)
+            if authorizeGateway { authorized.insert(gateway) }
+        }
+        return AcceptancePlan(scenario: expected.scenario, catalog: try AcceptanceCatalog(cases),
+                              selected: Set(cases.map(\.id)), authorized: authorized)
     }
 
     private static func bindingSpec(_ sessions: ManagerSessions, account: UUID, provider: String,
@@ -93,9 +115,11 @@ enum ProxyAcceptance {
         guard try bindingSpec(sessions, account: account, provider: provider, expected: expected) == initial else {
             return .init(.unverified, .evidenceMissing)
         }
+        let exit = (values["exit"] as? [String: Any])?["ip"] as? String
+        let attestation = compareExit(exit, expectedIP: expectedIP, stage: .proxyExit, probe: probe)
+        if attestation.outcome == .fail { return attestation }
         if let status = values["status"] as? Int, (200..<500).contains(status), status != 407 {
-            let exit = (values["exit"] as? [String: Any])?["ip"] as? String
-            return compareExit(exit, expectedIP: expectedIP, stage: .proxyExit, probe: probe)
+            return attestation
         }
         // A failed request alone supplies no independent evidence of blocked egress.
         return .init(.unverified, .evidenceMissing)

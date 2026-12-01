@@ -10,6 +10,7 @@ struct AcceptanceBatchView: View {
     @State private var history: [AcceptanceRun] = []
     @State private var running = false
     @State private var showConfirmation = false
+    @State private var gatewayProtocol = ""
     @State private var notice: String?
     @State private var export: Export?
 
@@ -38,6 +39,14 @@ struct AcceptanceBatchView: View {
                         TextField("已知出口 IP（可选）", text: Binding(
                             get: { expected[kind] ?? "" }, set: { expected[kind] = $0 }))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                }
+                Picker("允许一次 Muse VM 与网关检测", selection: $gatewayProtocol) {
+                    Text("不授权").tag("")
+                    ForEach(AcceptanceProxyProtocol.allCases) { kind in
+                        if manager.accounts.contains(where: { $0.key == accounts[kind] && $0.provider == "muse" }) {
+                            Text(kind.rawValue.uppercased()).tag(kind.rawValue)
+                        }
                     }
                 }
                 Button("运行批次验收") {
@@ -83,7 +92,7 @@ struct AcceptanceBatchView: View {
         .confirmationDialog("授权本批次代理探测", isPresented: $showConfirmation, titleVisibility: .visible) {
             Button("授权已选测试账号的探测") { start() }
         } message: {
-            Text("在所选代理上探测服务 HTTPS。填写已知出口时，原生和无登录态 WebView 还会访问 api.ipquery.io 比对出口。请只使用获准的非主力账号和代理。")
+            Text("在所选代理上探测服务 HTTPS，并为已登录的 Muse 账号只读查询额度。填写已知出口时访问 api.ipquery.io 比对出口。只有选定的网关场景可提交一次 VM 分配请求和一次 Ping。请只使用获准的非主力账号和代理。")
         }
         .task(id: running) {
             await refresh()
@@ -114,7 +123,8 @@ struct AcceptanceBatchView: View {
                 let ip = ManagerProxyMeasurement.exitReport(["ip": raw])?["ip"] as? String
                 guard raw.isEmpty || ip != nil else { notice = "请输入有效的出口 IP，或留空。"; return }
                 plans.append(try ProxyAcceptance.plan(sessions: manager.sessions, account: uuid,
-                    provider: account.provider, protocol: kind, expectedIP: ip))
+                    provider: account.provider, protocol: kind, expectedIP: ip,
+                    authorizeGateway: gatewayProtocol == kind.rawValue))
             }
             let selection = plans
             perform { _ = try await engine.runBatch(selection, rehearsals: [.engineCancellation, .engineInterruption]) }
