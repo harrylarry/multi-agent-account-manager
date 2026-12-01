@@ -36,10 +36,11 @@ struct DiagnosticBuild: Codable, Equatable {
     static let current: Self = {
         let bundle = Bundle.main
         let sha = bundle.object(forInfoDictionaryKey: "DiehaoGitSHA") as? String
+        let catalog = bundle.object(forInfoDictionaryKey: "DiehaoTestCatalogVersion") as? Int
         return Self(version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
                     number: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                     gitSHA: sha.flatMap { $0.range(of: "^[0-9a-f]{40}$", options: .regularExpression) == nil ? nil : $0 },
-                    bundleID: bundle.bundleIdentifier ?? "unknown", testCatalogVersion: 1)
+                    bundleID: bundle.bundleIdentifier ?? "unknown", testCatalogVersion: catalog ?? 1)
     }()
 }
 

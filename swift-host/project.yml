@@ -12,7 +12,10 @@ targets:
     info:
       path: Info.generated.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         DiehaoGitSHA: "$(DIEHAO_GIT_SHA)"
+        DiehaoTestCatalogVersion: 1
     sources:
       - App.swift
       - DiagnosticRecorder.swift

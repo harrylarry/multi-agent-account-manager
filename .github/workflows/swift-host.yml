@@ -147,6 +147,7 @@ jobs:
           app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
+          plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
           test ! -d "$app/Assets"
           test -z "$(find "$app" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -print -quit)"
           if nm "$app/DiehaoManager" | grep -E 'diehao_manager_|diehao_with_account_write_lock'; then
@@ -178,6 +179,7 @@ jobs:
           app="$RUNNER_TEMP/SwiftUpgrade/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
+          plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
           test "$(lipo -archs "$app/DiehaoManager")" = arm64
           test ! -e "$app/_CodeSignature"
