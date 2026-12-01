@@ -524,6 +524,7 @@ struct NativeManagerView: View {
     @State private var groupFilters: [String: String] = [:]
     @State private var reordering = false
     @State private var showDiagnostics = false
+    @State private var showAcceptance = false
     @State private var removing: NativeManager.Account?
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
@@ -586,6 +587,7 @@ struct NativeManagerView: View {
         .sheet(isPresented: $reordering) { NativeAccountOrderView(manager: manager) }
         #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
         .sheet(isPresented: $showDiagnostics) { DiagnosticView() }
+        .sheet(isPresented: $showAcceptance) { AcceptanceCenterView() }
         #endif
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("移除", role: .destructive) {
@@ -694,6 +696,7 @@ struct NativeManagerView: View {
         case .manage:
             #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
             row("日常故障诊断", icon: "waveform.path.ecg") { showDiagnostics = true }
+            row("开发者验收", icon: "checklist") { showAcceptance = true }
             #endif
             row("备份与迁移", icon: "externaldrive") { manager.navigate(.backup) }
             row("代理池", icon: "network") { manager.navigate(.proxyPool) }
