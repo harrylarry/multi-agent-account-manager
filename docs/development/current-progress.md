@@ -8,11 +8,17 @@
 - [全仓审计](repository-audit.md)记录三路线关系、发布证据与迁移缺口。[历史开发与验收档案](archive/index.md)保留旧阶段原文和完整 GitHub 取证。
 - 真机只使用[当前指南](../acceptance/swift-iphone-current.md)，按版本分别回填 [#41 覆盖与本机数据](https://github.com/harrylarry/multi-agent-account-manager/issues/41)、[#42 刷新、未读及 Hark 只读](https://github.com/harrylarry/multi-agent-account-manager/issues/42)、[#43 发送、审批及指纹](https://github.com/harrylarry/multi-agent-account-manager/issues/43)。
 
-## 实施顺序
+## 当前优先级
+
+1. 在独立分支推进 [#52 真机自动化验收、结构化诊断与反馈闭环](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。首个闭环将设备运行、功能 ID、提交与 IPA SHA、脱敏诊断和可重跑证据关联起来。
+2. 体系可用后优先用它完成 Swift 迁移回归和遗留问题修复。#41–#49 全部保留，按对应候选和场景回填。暂缓新增产品功能。
+3. [#44](https://github.com/harrylarry/multi-agent-account-manager/issues/44) 的已提交修复继续独立验证。Apple Runner 排队时记录阻断，#52 可以从合入审计文档后的 main 先行开发。
+
+## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
 | --- | --- | --- |
-| P0 | [#44 旧台账和房间资料迁移](https://github.com/harrylarry/multi-agent-account-manager/issues/44) | [草稿 PR #51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) 已提交启动迁移与三项 Swift 回归。保留普通未决发送，房间资料按明确归属清理；损坏/写失败阻断新发送。[首轮 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/1) 的 Windows Rust 和原 Tauri IPA 通过，两个 Apple Silicon 作业等候约 15 分钟后取消，Swift XCTest 未执行。[原生作业重试](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/2) 已排队。#41/#43 覆盖升级待验。 |
+| P0 | [#44 旧台账和房间资料迁移](https://github.com/harrylarry/multi-agent-account-manager/issues/44) | [草稿 PR #51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) 已提交启动迁移与三项 Swift 回归。保留普通未决发送，房间资料按明确归属清理；损坏/写失败阻断新发送。[首轮 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/1) 的 Windows Rust 和原 Tauri IPA 通过，两个 Apple Silicon 作业等候后取消。[原生作业重试](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/2) 同样在分配 Runner 前取消，Swift XCTest 和 Swift iOS 构建未执行，状态为 BLOCKED。#41/#43 覆盖升级待验。 |
 | P0 | [#45 Muse 审批风险控制](https://github.com/harrylarry/multi-agent-account-manager/issues/45) | 逐项迁移硬约束、审计及重启失败测试；开放产品问题按有效规格裁决，真机留 #43。 |
 | P1 | [#46 Muse 指纹实时采集](https://github.com/harrylarry/multi-agent-account-manager/issues/46) | 真实完整流与只读补采都按发送归属验证，#43 回填。 |
 | P1 | [#47 代理订阅自动刷新](https://github.com/harrylarry/multi-agent-account-manager/issues/47) | 安全刷新与失败保留，端到端 DNS/出口及订阅样本在 #41。 |
@@ -20,4 +26,4 @@
 | P1 | [#49 Hark 隔离证明候选](https://github.com/harrylarry/multi-agent-account-manager/issues/49) | 可追溯验证候选，真实完整回复后按 #43 核对。 |
 | 后续 | 原生只读会话预览已在 feat/ios-native-conversation-preview | 沿原分支诊断 CI，已有代码和测试可复用，等范围裁决。 |
 
-测试账号、原签名及设备缺失时继续推进静态与自动化。产品裁决见[规格待决项](product-spec.md#已调整与已取消)。正式功能合入及正式发布需要用户明确授权。
+四项[产品裁决](product-spec.md#已调整与已取消)继续待确认，独立的验收基础设施照常推进。若缺测试账号、原签名或设备，分别记录阻断并保留对应验收标准。正式功能合入及正式发布需要用户明确授权。
