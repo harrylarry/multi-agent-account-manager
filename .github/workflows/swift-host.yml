@@ -85,6 +85,7 @@ jobs:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
       M2_ACCEPTANCE_ENGINE: ${{ github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine' }}
       M3_MUSE_PREVIEW: ${{ startsWith(github.head_ref, 'feat/issue-52-m3') || startsWith(github.ref_name, 'feat/issue-52-m3') }}
+      M3_PROXY_BATCH: ${{ github.head_ref == 'feat/issue-52-m3b-proxy-batch' || github.ref_name == 'feat/issue-52-m3b-proxy-batch' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -120,6 +121,9 @@ jobs:
             ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
             if [[ "$M3_MUSE_PREVIEW" == true ]]; then
               ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases)
+            fi
+            if [[ "$M3_PROXY_BATCH" == true ]]; then
+              ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest)
             fi
           else
             ui+=(
@@ -360,6 +364,7 @@ jobs:
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
             -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
             -skip-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7

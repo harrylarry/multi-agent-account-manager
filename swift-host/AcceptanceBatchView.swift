@@ -68,6 +68,7 @@ struct AcceptanceBatchView: View {
                         Text("完成 \(runs.filter { $0.finishedAt != nil }.count) / \(batch.planned.count) 个场景")
                         ForEach(runs) { run in
                             LabeledContent(run.batch?.scenario.rawValue ?? "", value: run.finishedAt == nil ? "运行中" : "已记录")
+                                .accessibilityIdentifier("batch-scenario-\(run.batch?.scenario.rawValue ?? "")")
                         }
                         if let active = runs.first(where: { $0.finishedAt == nil }),
                            active.results.contains(where: { $0.testID == AcceptanceRehearsal.sentinelID && $0.startedAt != nil }) {

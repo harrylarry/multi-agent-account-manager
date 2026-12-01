@@ -2,6 +2,27 @@ import XCTest
 
 final class ManagerTests: XCTestCase {
     @MainActor
+    func testAcceptanceBatchRunsLocalIsolationAndTargetedRetest() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launch()
+        let manage = app.buttons["管理"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 30))
+        manage.tap()
+        let center = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "开发者验收")).firstMatch
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        center.tap()
+        let batch = app.buttons["代理与批次验收"]
+        XCTAssertTrue(batch.waitForExistence(timeout: 10))
+        batch.tap()
+        app.buttons["运行批次验收"].tap()
+        let results = app.descendants(matching: .any)
+        XCTAssertTrue(results["batch-scenario-engineRetest"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(results["batch-scenario-engineIsolation"].firstMatch.exists)
+    }
+
+    @MainActor
     func testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases() {
         continueAfterFailure = false
         let app = XCUIApplication()
