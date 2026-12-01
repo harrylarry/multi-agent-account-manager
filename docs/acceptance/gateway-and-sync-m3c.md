@@ -1,6 +1,17 @@
 # HTTPS 网关定向复验与 Hark 只读同步
 
-候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。首轮 Intel 与 Apple Silicon 均在分配 Runner 前取消。后续 Intel 复跑检出相同候选提交，iOS 26.2 核心 XCTest、四项 XCUITest、Swift 生成的日常、单次与批次 ZIP 解析均通过。独立未签名 arm64 IPA 已构建，包内 SHA 已校验，下载包随附 IPA SHA-256 文件。两项真机复验待回执。[后续 Intel 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951) · [测试 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951/artifacts/15549146488)
+候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。首轮 Intel 与 Apple Silicon 均在分配 Runner 前取消。后续 Intel 复跑检出相同候选提交，iOS 26.2 核心 XCTest、四项 XCUITest、Swift 生成的日常、单次与批次 ZIP 解析均通过。独立未签名 arm64 IPA 已构建，包内 SHA 已校验，下载包随附 IPA SHA-256 文件。[后续 Intel 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951) · [测试 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46764305951/artifacts/15549146488)
+
+## 独立预览真机回执
+
+仓库解析器用 `--require-sha` 核对两份私交 ZIP。两次运行共 60 条事件、7 个用例结果，导出、运行和事件均匹配 `8de674653a4172b4a6df95707fdc1c93334aa7fa`（清单 v5）。
+
+| 验收 | 本轮真机证据 |
+| --- | --- |
+| HTTPS Noise 与 Ping | 3 项 PASS，共 28 条事件。HTTPS 绑定、Muse 账号前置、VM 租约和令牌通过。首次发送 2,198 ms、服务端帧接收与验证 503 ms、最后一帧和密钥派生 1 ms，完整 Noise 握手 2,703 ms。Ping 用时 657 ms，满足 2xx 断言。 |
+| Hark 只读同步 | 4 项 PASS，共 32 条事件。登录前置、会话列表结构和 ID 唯一性、未读计数有效性通过。REST 主会话、SSE 2xx HTTP 响应及 poll 的会话快照断言通过。 |
+
+上述观察标记 `DEVICE_VERIFIED`，范围限本独立预览版和本轮样本。之前的 Noise 10 秒超时未在本轮复现，原超时根因仍未知。SSE 实时业务事件、去重、重连、账号卡片更新、正式同容器和侧载签名仍需各自证据。DNS 泄漏和代理故障后的 fail-closed 缺独立观测，继续 `UNVERIFIED`。
 
 ## HTTPS 网关
 

@@ -38,6 +38,8 @@ M3-C 首批 Hark 只读验收接入会话列表、未读，以及 REST、SSE 响
 
 等待 Apple Runner 期间，M3-C 在后续提交 `d708f07` 修复 Muse 先到的历史结束帧吞掉后续实时完成的问题，补强 Hark 同一事件跨 SSE/poll 去重、帧归属冲突和 poll 消息快照取证。Linux 上直接编译两个生产状态跟踪器，合成 Swift 回归及诊断解析器均通过。线上失效与重连、设备端实时事件、Muse 历史补查仍待对应验收。[同步状态 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46763356393)
 
+`8de6746` 两份真机报告共 60 条事件、7 项 PASS。HTTPS Noise 三个握手阶段与 Ping 均通过。Hark 的会话列表、未读、REST 主会话、SSE HTTP 响应与 poll 快照通过。DNS 泄漏及故障后的 fail-closed 继续 `UNVERIFIED`。[真机回执](../acceptance/gateway-and-sync-m3c.md#独立预览真机回执)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

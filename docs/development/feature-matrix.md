@@ -23,7 +23,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-ENGINE-SENTINEL-01 / DH-ENGINE-CLEANUP-01 / DH-ENGINE-QUARANTINE-01 | M2 | `4c23d28` 独立预览真机验证本机取消、强退后恢复与哨兵未见重放、清理隔离、独立用例继续及定向重测。真实远端副作用另验 |
 | DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、HTTPS、SOCKS5 绑定及本机非法配置拒绝均通过。重启绑定与账号隔离仍需取证 |
 | DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、SOCKS5 及最新 HTTPS 原生和临时 WebKit 出口均匹配预期。HTTPS 首次不匹配原因未知，DNS 与 fail-closed 仍待独立观察 |
-| DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | `79dbccf` 最新 HTTPS 复验原生额度通过，授权网关在 VM 租约和网关令牌后于 `noiseHandshake/requestTimedOut` 失败，各业务出口与 DNS 待独立验证 |
+| DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | `79dbccf` 原生额度通过、网关曾超时。`8de6746` HTTPS 定向复验的租约、令牌、三段 Noise 握手和 Ping 通过。旧超时根因、各业务出口与 DNS 待独立取证 |
 | DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
@@ -35,7 +35,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-QUOTA-NATIVE-01 | M3-A | `e4f706b` 独立预览真机两次授权通过原生额度断言，并证实未授权时未启动 |
 | DH-OVERVIEW-01 | M4 | 前台刷新、部分失败、导航和未读在各入口一致 |
 | DH-SESSIONS-01 | M4 | 隔离缓存验证旧数据迁移、来源优先级、重启与归属 |
-| DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | 已接入正式 Hark REST、列表、未读、SSE HTTP 回执和 poll 快照断言，待真机。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上重复、失效与重连仍待取证 |
+| DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | `8de6746` 独立预览真机通过会话列表、未读、REST 主会话、SSE HTTP 回执和 poll 快照。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上实时事件、重复、失效与重连仍待取证 |
 | DH-APPROVAL-01 | M4 | 授权低风险样本，复查归属、时限、预算、决策收据与禁重放，保留 #45 |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
