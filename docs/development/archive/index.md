@@ -5,6 +5,8 @@
 - [v4 设计](<../../叠号 iOS 借鉴 BotArk 优化设计规划 v4.md>)、[v2.1 执行计划](../../叠号开发计划-严谨执行版-v2.1-2026-11-23.md)、[v2.2 执行计划](../development-plan-v2.2.md)和[决策记录](../../开发决策记录.md)按原文保存。
 - [Tauri / Spike iPhone 回执](../../acceptance/iphone-acceptance.md)、[独立 Swift T1–T10 台账](../../acceptance/swift-parity-ledger.md)和[原 #39 候选对照](../../acceptance/swift-host-parity.md)均按各自版本解释。[#38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)保留阶段表、提交、失败回执和各次 CI。
 
+0.1.24 代理重启退化、0.1.25 两次指纹零样本和 0.1.26 历史补采修复见 b8ffb6b、8eed8ff、034415b，对照 [0.1.25 构建](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45389039398)、[Hark 只读 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45390431182)与 [0.1.26 补采](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/45394618651)。
+
 ## Spike 编号对照
 
 原文局部编号保留。这里的 SP 前缀仅用于引用原实验。正式功能 ID 在[迁移矩阵](../feature-matrix.md)。

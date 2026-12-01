@@ -28,7 +28,7 @@
 | --- | --- |
 | 旧房间迁移清理缺失 | Swift ManagerSendLedger 解码旧 ROOM_MESSAGE 并保留，Swift App 无 Rust retired_data 启动清理。定点清理房间条目和仅属旧房间的资料，并保留普通未决发送与用户备份。 |
 | 审批风险控制不完整 | 正式路径有账户、路由、待决状态、到期和选项校验及持久去重。T6 的 0a45435 独有硬拒绝、任务和工具匹配、预算、待决数据与 HMAC 审计。移植约束和回归时应保留人工审批裁决。 |
-| 实时指纹流回退为历史轮询 | 原 Rust 指纹有实时订阅、解析与历史补采。正式 MuseAccountReader.fingerprintReply 仅轮询历史；历史完成样本曾在 Tauri 真机可用，实时流在既有回执仍未验证。当前 Muse 样本沿用同一隔离会话，独立 T9 要求每条样本独立。定点迁回采集、逐样本隔离与来源证据。 |
+| 实时指纹流回退为历史轮询 | 原 Rust 指纹有实时订阅、解析与历史补采。正式 MuseAccountReader.fingerprintReply 仅轮询历史；历史完成样本曾在 Tauri 真机可用，实时流在既有回执仍未验证。当前 Muse 样本沿用同一隔离会话，独立 T9 要求每条样本独立。Swift 历史解析未检查分页 has_more 或同一轮次的第二个未完成助手结果。Rust collect.rs 明确拒绝截断历史、未完成回复和不唯一结果。#46 定点迁回采集、隔离和历史拒绝条件。 |
 | 代理自动刷新和账号设置退化 | Swift 代理池实现六小时判断，但调用点只有手动刷新；旧 Tauri 管理页有周期触发。账号表单仅提供 IANA 输入，缺已确认的设备／城市预设交互。 |
 | Hark 指纹验证入口受限 | 生成 HARK_VERIFIED_PROBE 需 Spike，正式 IPA 无入口；只有已有合法证明才可进指纹。按 #43 验已绑定的真实样本并保留门禁。 |
 | 需核对的安全差异 | Rust 明确在 SOCKS5 握手传目标域名，并有 no-retry HTTP 客户端。Swift 委托 Apple 网络栈，需用可控出口和故障注入证明 HTTPS/WSS/REST 不直连、DNS 不泄漏且单写。Swift 与 Rust 文件同步后的目录同步均为尽力；故障后必须 fail-closed。旧发送回执没有证明 Muse 服务端键可查。 |
