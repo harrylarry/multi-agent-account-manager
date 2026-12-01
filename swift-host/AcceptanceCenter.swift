@@ -66,6 +66,7 @@ struct AcceptanceCenterView: View {
                     Section(run.startedAt.formatted(date: .abbreviated, time: .shortened)) {
                         ForEach(run.results, id: \.testID) { result in
                             LabeledContent(result.testID, value: result.outcome?.rawValue ?? "等待中")
+                                .accessibilityIdentifier("acceptance-result-\(result.testID)-\(result.outcome?.rawValue ?? "pending")")
                             if let reason = result.reason { Text(reason.rawValue).font(.caption).foregroundStyle(.secondary) }
                         }
                         if run.finishedAt != nil {

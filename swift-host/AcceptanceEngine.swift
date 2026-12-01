@@ -208,6 +208,7 @@ actor AcceptanceEngine {
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]
+            var quarantined: Set<AcceptanceResource> = []
             while run.results.contains(where: { $0.outcome == nil }) {
                 if Task.isCancelled { group.cancelAll() }
                 let recorded = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0.outcome) })
@@ -218,6 +219,7 @@ actor AcceptanceEngine {
                     if Task.isCancelled { immediate = .init(.cancelled, .cancellation) }
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
                     else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
+                    else if !quarantined.isDisjoint(with: test.resources) { immediate = .init(.blocked, .cleanup) }
                     else if test.kind == .sideEffect && !authorized.contains(test.id) { immediate = .init(.blocked, .authorization) }
                     else if test.kind == .manual { immediate = .init(.needsManual) }
                     else { immediate = nil }
@@ -236,7 +238,9 @@ actor AcceptanceEngine {
                     group.addTask { (index, await Self.perform(test, context: context)) }
                 }
                 if !running.isEmpty, let (index, completion) = try await group.next() {
-                    running.removeValue(forKey: index)
+                    if let resources = running.removeValue(forKey: index), completion.cleanupFailed {
+                        quarantined.formUnion(resources)
+                    }
                     try finish(&run, index: index, completion: completion)
                 }
             }

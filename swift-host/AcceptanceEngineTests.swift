@@ -47,6 +47,22 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(run.results[2].outcome, .pass)
     }
 
+    func testFailedCleanupQuarantinesOnlyAffectedResources() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let resource = AcceptanceResource.proxy(UUID())
+        var dirty = test("DIRTY") { _ in .init(.pass) }
+        dirty.resources = [resource]
+        dirty.cleanup = { _ in throw CocoaError(.fileWriteUnknown) }
+        var dependentResource = test("SAME-RESOURCE") { _ in .init(.pass) }
+        dependentResource.resources = [resource]
+        let engine = try engine(root, [dirty, dependentResource, test("OTHER") { _ in .init(.pass) }])
+        let run = try await engine.run()
+        XCTAssertEqual(run.results.map(\.outcome), [.fail, .blocked, .pass])
+        XCTAssertEqual(run.results[1].reason, .cleanup)
+        XCTAssertTrue(run.results[0].cleanupFailed)
+    }
+
     func testCancellationAndInterruptedRunNeverReplay() async throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

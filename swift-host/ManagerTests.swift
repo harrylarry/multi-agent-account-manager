@@ -22,7 +22,9 @@ final class ManagerTests: XCTestCase {
         app.launch()
         openCenter()
         XCTAssertTrue(app.buttons["导出验收 ZIP"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts.matching(identifier: "PASS").count >= 2)
+        let results = app.descendants(matching: .any)
+        XCTAssertTrue(results["acceptance-result-DH-COOKIE-PREVIEW-01-PASS"].firstMatch.exists)
+        XCTAssertTrue(results["acceptance-result-DH-COOKIE-PREVIEW-REJECTION-01-PASS"].firstMatch.exists)
     }
 
     @MainActor
