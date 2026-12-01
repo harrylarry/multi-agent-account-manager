@@ -32,6 +32,8 @@ M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，�
 
 `79dbccf` 后续三份独立代理批次通过 SHA 校验，合计 15 次运行、231 条事件。三种绑定通过。HTTP 与 SOCKS5 的原生及 WebKit 出口均匹配各自输入的预期值。HTTPS 两条出口均不匹配，根因未知。DNS 与 fail-closed 继续 `UNVERIFIED`。[三协议脱敏回执](../acceptance/proxy-batch-m3b.md#httphttpssocks5-分批复验)
 
+`79dbccf` 的 HTTPS 单独复验中，绑定、原生 HTTPS 可达、原生及临时 WebKit 出口比对均通过。首次出口不匹配原因未知。授权网关在 VM 租约和令牌取得后，于 `noiseHandshake/requestTimedOut` 失败，未观测到 Ping。DNS 与 fail-closed 继续 `UNVERIFIED`。[HTTPS 单独复验](../acceptance/proxy-batch-m3b.md#https-单独复验)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

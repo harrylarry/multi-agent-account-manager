@@ -22,8 +22,8 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
 | DH-ENGINE-SENTINEL-01 / DH-ENGINE-CLEANUP-01 / DH-ENGINE-QUARANTINE-01 | M2 | `4c23d28` 独立预览真机验证本机取消、强退后恢复与哨兵未见重放、清理隔离、独立用例继续及定向重测。真实远端副作用另验 |
 | DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、HTTPS、SOCKS5 绑定及本机非法配置拒绝均通过。重启绑定与账号隔离仍需取证 |
-| DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP 和 SOCKS5 原生及 WebKit 出口均匹配预期，HTTPS 两条均不匹配。HTTPS 根因、DNS 与 fail-closed 仍待独立观察 |
-| DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | 重新核对代理绑定后执行正式 Muse 额度及另行授权的有限网关检查，各业务出口与 DNS 待独立验证 |
+| DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、SOCKS5 及最新 HTTPS 原生和临时 WebKit 出口均匹配预期。HTTPS 首次不匹配原因未知，DNS 与 fail-closed 仍待独立观察 |
+| DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | `79dbccf` 最新 HTTPS 复验原生额度通过，授权网关在 VM 租约和网关令牌后于 `noiseHandshake/requestTimedOut` 失败，各业务出口与 DNS 待独立验证 |
 | DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
