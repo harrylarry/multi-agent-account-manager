@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: 467fd82a86a29bc4cfae569f2df3a29067566679
+          ref: d7237eb58e7f3b16dd97b27855ee62aaf89dd923
       - name: Compile exact candidate without signing
         id: build
         shell: bash
