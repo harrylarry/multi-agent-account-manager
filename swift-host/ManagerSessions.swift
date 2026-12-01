@@ -1165,10 +1165,17 @@ final class ManagerSessions {
         return try await query(request, provider: provider, uuid: uuid, probe: probe)
     }
 
-    func checkMuseAcceptanceAccount(_ id: UUID, context: AcceptanceContext) async throws {
+    func checkMuseAcceptanceAccount(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let probe = DiagnosticProbe(accountID: id, context: context)
-        _ = try await probe.step(.accountRouting) {
-            try ManagerAccountFile.load(accountFile).authenticatedRouting(provider: "muse", id: id.uuidString.lowercased())
+        let uuid = id.uuidString.lowercased()
+        return try await probe.step(.accountRouting, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
+            let file = try ManagerAccountFile.load(accountFile)
+            let row = file.accounts[try file.index(provider: "muse", id: uuid)]
+            guard (row["authState"] ?? row["auth_state"]) as? String == "authenticated" else {
+                return .init(.needsManual, .prerequisite)
+            }
+            _ = try file.authenticatedRouting(provider: "muse", id: uuid)
+            return .init(.pass)
         }
     }
 

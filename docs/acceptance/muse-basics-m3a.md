@@ -4,8 +4,8 @@
 
 | 用例 | 正式路径和断言 |
 | --- | --- |
-| DH-MUSE-ACCOUNT-STATE-01 | 正式账号库核对 UUID、服务和本机认证路由。该结果只证明本机配置与登录状态门禁。 |
-| DH-QUOTA-NATIVE-01 | 使用现有 Muse 额度查询及实际账号代理路由，断言返回订阅额度结构。独立预览用例不会回写额度缓存。 |
+| DH-MUSE-ACCOUNT-STATE-01 | 正式账号库核对 UUID、服务和本机认证路由。未选择账号为 BLOCKED。已选择但未登录为 NEEDS_MANUAL，可在原账号入口完成登录。通过只证明本机配置与登录状态门禁。 |
+| DH-QUOTA-NATIVE-01 | 使用现有 Muse 额度查询及实际账号代理路由。必须观测到使用比例或额度状态才通过，只有套餐信息时标为 UNVERIFIED。独立预览用例不会回写额度缓存。 |
 | DH-NOISE-01 | 复用正式网关检测、认证令牌、Noise 和 Ping。明确授权后，最多提交一次 standard VM 分配请求，跳过额外唤醒和类型回退。断言握手完成且 Ping 返回 2xx。 |
 | DH-COOKIE-PREVIEW-01、DH-COOKIE-PREVIEW-REJECTION-01 | 两条本机用例独立于 Muse 账号和网络，以正常解析及确切服务域拒绝为断言。 |
 

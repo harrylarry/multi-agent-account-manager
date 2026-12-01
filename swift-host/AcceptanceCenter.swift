@@ -52,8 +52,7 @@ enum AcceptanceCenter {
             resources: resources, operation: { context in
                 guard let account else { return .init(.blocked, .prerequisite) }
                 do {
-                    try await sessions.checkMuseAcceptanceAccount(account, context: context)
-                    return .init(.pass)
+                    return try await sessions.checkMuseAcceptanceAccount(account, context: context)
                 } catch is CancellationError { throw CancellationError() }
                 catch { return .init(.blocked, .prerequisite) }
             })
