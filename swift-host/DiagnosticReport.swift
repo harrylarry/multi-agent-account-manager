@@ -104,8 +104,14 @@ enum DiagnosticZIP {
     static func make(_ entries: [(String, Data)], date: Date) -> Data {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         let year = min(2107, max(1980, parts.year ?? 1980))
-        let zipDate = UInt16((year - 1980) << 9 | (parts.month ?? 1) << 5 | (parts.day ?? 1))
-        let zipTime = UInt16((parts.hour ?? 0) << 11 | (parts.minute ?? 0) << 5 | (parts.second ?? 0) / 2)
+        let yearBits = UInt16(year - 1980) << 9
+        let monthBits = UInt16(parts.month ?? 1) << 5
+        let dayBits = UInt16(parts.day ?? 1)
+        let hourBits = UInt16(parts.hour ?? 0) << 11
+        let minuteBits = UInt16(parts.minute ?? 0) << 5
+        let secondBits = UInt16(parts.second ?? 0) / 2
+        let zipDate = yearBits | monthBits | dayBits
+        let zipTime = hourBits | minuteBits | secondBits
         var data = Data()
         var index = Data()
         for (name, bytes) in entries {
