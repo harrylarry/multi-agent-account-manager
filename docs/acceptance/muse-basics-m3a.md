@@ -2,6 +2,20 @@
 
 当前独立 arm64 预览版来自 `e4f706b006c7dbe7269f906a0f73db053a508fa4`，CI 已验证内嵌 Git SHA 并随包生成 IPA SHA-256 文件。在产物区下载 `diehao-swift-preview-unsigned`。[原生 CI 和 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46676437136#artifacts)
 
+## 真机回执（2026-12-02）
+
+Swift 0.2.1 (2)，测试清单 v2，独立预览 Bundle ID `com.ldjx.accountmanager.migration-preview`，iOS 27.0.1。六份 v2 ZIP 对应六次不同运行，共 157 条事件。仓库解析器校验导出构建、运行构建和全部事件均匹配上述 Git SHA，且运行、用例与 trace 关联通过。
+
+| 场景 | 真机结论 |
+| --- | --- |
+| 未选账号 | 本机账号门禁为 `BLOCKED/prerequisite`。额度与 Noise 网关为 `BLOCKED/dependency`，阻断项为 `DH-MUSE-ACCOUNT-STATE-01`，且两个远端用例均没有启动。两个独立 Cookie 用例照常通过。 |
+| 已选账号，未授权远端 | 本机账号通过，额度及网关均为 `BLOCKED/authorization`，没有启动远端业务阶段。 |
+| 仅授权额度 | 本机账号及额度通过，额度路径记录账号路由、Cookie 读取和额度响应成功。网关仍为 `BLOCKED/authorization`，没有启动。 |
+| 已授权额度与网关 | 五个用例全部通过。额度路径再次验证成功。网关路径记录账号路由、Cookie 读取、VM 分配请求获确认、网关令牌、Noise 握手及 Ping 逐步成功。Ping 的 2xx 由构建内断言确认。 |
+| 两次 Cookie 专项 | 两个用例均通过。六次运行中外域拒绝均发生于 `validateInput/domainOutsideProvider`，这是负例的预期结果。 |
+
+上述场景、结果历史和私有文件交接记为 `DEVICE_VERIFIED`。重启后导出由设备操作者确认，包内记录了运行完成后仍可导出的完整结果。验收 ZIP 按 run ID 裁剪事件，未包含新进程的启动记录。运行中取消、强退恢复及定向重测仍待独立设备证据。侧载签名、独立网络或代理出口、WebView 额度回退、主界面刷新回写、未读和后台同步、Hark 及正式同容器版本仍按对应场景验收。原始 ZIP 留在私有路径。
+
 在独立预览 App 中使用已授权的非主力 Muse 测试账号。登录需要浏览器或 WebView 的正常交互时，由用户操作。从「管理 → 开发者验收」选择测试账号，点「运行核心验收」。也可以保留未选择账号，验证依赖阻断后两条独立 Cookie 用例仍能运行。
 
 | 用例 | 正式路径和断言 |
