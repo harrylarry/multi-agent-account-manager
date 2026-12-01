@@ -2,7 +2,21 @@
 
 本阶段复用现行 Swift 账号代理配置、Keychain、网络探测和原生 Muse 服务。v4 的 fail-closed 及按账号隔离要求继续生效。旧 Tauri 的连接与远端解析证据仅作为对照，当前 Swift 应独立核验。参见 [v4 代理设计](<../叠号 iOS 借鉴 BotArk 优化设计规划 v4.md#24-代理每账号代理完全可行v2-错误纠正>)、[有效产品规格](../development/product-spec.md)及 [功能矩阵](../development/feature-matrix.md)。
 
-当前未签名独立 arm64 候选为 `4c23d287a8769ffa79b83c2808a18f564a43ecf8`，清单 v3。设备作业核对包体 Git SHA 和独立 Bundle ID，并生成 IPA 的 SHA-256 文件。该 SHA 的模拟器通过核心 XCTest、批次界面回归及 Swift 生成的三种 ZIP 解析。设备侧载签名及实际代理与中断场景保持 UNVERIFIED。[下载 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233/artifacts/15521666043) · [Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233)
+未签名独立 arm64 候选为 `4c23d287a8769ffa79b83c2808a18f564a43ecf8`，清单 v3。设备作业核对包体 Git SHA 和独立 Bundle ID，并生成 IPA 的 SHA-256 文件。该 SHA 的模拟器通过核心 XCTest、批次界面回归及 Swift 生成的三种 ZIP 解析。设备侧载签名保持 UNVERIFIED。[下载 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233/artifacts/15521666043) · [Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233)
+
+## 独立预览真机回执（2026-12-02）
+
+仓库解析器使用 `--require-sha` 校验了一份私有交接的批次 ZIP。导出、7 个独立运行和 73 条事件均匹配上述 SHA。共 36 条用例结果，7 个计划场景均已记录。
+
+| 场景 | 真机记录 |
+| --- | --- |
+| 运行中取消 | 本机哨兵实际启动并记录一次事件，随后返回 `CANCELLED/cancellation`。下游未启动，同样取消。 |
+| 强退恢复 | 按操作者报告强退并重启后，导出保留原批次中的中断运行。已启动哨兵为 `UNVERIFIED/interruption`，未启动下游为 `CANCELLED/interruption`。仅有一次哨兵启动和一次哨兵记录，批次未显示重放。中断运行缺终态事件，也未包含新进程启动事件。 |
+| 清理失败与隔离 | 受控清理失败为 `FAIL/cleanup`，同资源用例未启动并被该清理项明确阻断，两个独立 Cookie 用例均通过。 |
+| 定向重测 | `retestOf` 指向实际隔离运行。只纳入必要前置、失败的清理项和同资源受影响项，得到预期的 PASS、FAIL、BLOCKED，独立 Cookie 用例未重跑。 |
+| HTTP、HTTPS、SOCKS5 | 三组均在 `proxyBinding/operationFailed` 返回 `BLOCKED/prerequisite`。三组的原生出口、WebKit 出口、DNS 和 Muse 账号门禁均未启动，额度和网关亦未启动。仅独立的本机非法配置拒绝在三组通过。 |
+
+M2 的上述本机演练及批次交接记为 `DEVICE_VERIFIED`，范围限该独立预览和本机哨兵。M3-B 的本机绑定门禁、依赖阻断与非法配置拒绝有真机证据，三种代理的真实出口仍为 `UNVERIFIED`。当前通用错误码无法区分缺少或禁用绑定、协议不匹配、配置读解失败、凭据不可用等原因。DNS、请求后的 fail-closed、正式同容器及真实远端副作用操作仍各自待验。
 
 ## 一次配置和授权
 
