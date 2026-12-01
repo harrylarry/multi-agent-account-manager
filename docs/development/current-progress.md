@@ -34,6 +34,8 @@ M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，�
 
 `79dbccf` 的 HTTPS 单独复验中，绑定、原生 HTTPS 可达、原生及临时 WebKit 出口比对均通过。首次出口不匹配原因未知。授权网关在 VM 租约和令牌取得后，于 `noiseHandshake/requestTimedOut` 失败，未观测到 Ping。DNS 与 fail-closed 继续 `UNVERIFIED`。[HTTPS 单独复验](../acceptance/proxy-batch-m3b.md#https-单独复验)
 
+M3-C 首批 Hark 只读验收接入会话列表、未读，以及 REST、SSE 响应与 poll 快照。HTTPS 网关增加单次定向复验和三段 Noise 取证。`79dbccf` 的超时留在历史回执，约 10.002 秒与原请求配置吻合，根因待真机复验。DNS 与 fail-closed 仍为 `UNVERIFIED`。[复验入口和范围](../acceptance/gateway-and-sync-m3c.md)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

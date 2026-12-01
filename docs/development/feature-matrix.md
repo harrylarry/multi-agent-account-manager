@@ -35,7 +35,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-QUOTA-NATIVE-01 | M3-A | `e4f706b` 独立预览真机两次授权通过原生额度断言，并证实未授权时未启动 |
 | DH-OVERVIEW-01 | M4 | 前台刷新、部分失败、导航和未读在各入口一致 |
 | DH-SESSIONS-01 | M4 | 隔离缓存验证旧数据迁移、来源优先级、重启与归属 |
-| DH-HARK-REST-01 | M3 | 授权样本验证 REST、SSE 与 poll 去重、失效和只读补查 |
+| DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | 已接入正式 Hark REST、列表、未读、SSE HTTP 回执和 poll 快照断言，待真机。实时事件、跨传输去重、失效和重连继续保留 |
 | DH-APPROVAL-01 | M4 | 授权低风险样本，复查归属、时限、预算、决策收据与禁重放，保留 #45 |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
