@@ -479,7 +479,9 @@ final class ManagerSessions {
                 case "listApprovals":
                     result = try await reader.approvals(cancellation: cancellation)
                 case "nativeQuota":
-                    result = try await DiagnosticProbe.step(probe, .quotaResponse, validates: Self.hasNativeQuota) {
+                    result = try await DiagnosticProbe.step(probe, .quotaResponse, validates: {
+                        Self.nativeQuotaVerdict($0).outcome == .pass
+                    }) {
                         try await reader.quota(cancellation: cancellation)
                     }
                 case "museDiagnostic":
@@ -1170,14 +1172,14 @@ final class ManagerSessions {
         }
     }
 
-    func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext) async throws -> Bool {
+    func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
         let uuid = id.uuidString.lowercased()
         let probe = DiagnosticProbe(accountID: id, context: context)
         let request = try await probe.step(.accountRouting) {
             try queryRequest(kind: "nativeQuota", provider: "muse", uuid: uuid)
         }
         let response = try await query(request, provider: "muse", uuid: uuid, probe: probe)
-        return Self.hasNativeQuota(response)
+        return Self.nativeQuotaVerdict(response)
     }
 
     func acceptanceMuseGateway(_ id: UUID, context: AcceptanceContext) async throws -> Bool {
@@ -1187,8 +1189,13 @@ final class ManagerSessions {
         return (200..<300).contains(status)
     }
 
-    private static func hasNativeQuota(_ response: [String: Any]) -> Bool {
-        response["ok"] as? Bool == true && (response["quota"] as? [String: Any])?.isEmpty == false
+    static func nativeQuotaVerdict(_ response: [String: Any]) -> AcceptanceVerdict {
+        guard response["ok"] as? Bool == true, let quota = response["quota"] as? [String: Any],
+              quota["source"] as? String == "action" else { return .init(.fail, .assertion) }
+        let hasUsage = quota["usageObserved"] as? Bool == true &&
+            (quota["percentUsed"] as? NSNumber).map { (0...100).contains($0.doubleValue) } == true
+        let hasState = (quota["state"] as? String)?.isEmpty == false
+        return hasUsage || hasState ? .init(.pass) : .init(.unverified, .evidenceMissing)
     }
 
     func refreshUnread(provider: String, uuid: String, timezone: String) async throws -> NSNumber {

@@ -60,8 +60,7 @@ enum AcceptanceCenter {
         let quota = AcceptanceCase(id: quotaID, feature: "DH-QUOTA", issue: 42, version: 1, kind: .remoteRead,
             dependencies: [accountID], resources: resources, timeout: .seconds(65), operation: { context in
                 guard let account else { return .init(.blocked, .prerequisite) }
-                let observed = try await sessions.readMuseAcceptanceQuota(account, context: context)
-                return observed ? .init(.pass) : .init(.fail, .assertion)
+                return try await sessions.readMuseAcceptanceQuota(account, context: context)
             })
         let gateway = AcceptanceCase(id: gatewayID, feature: "DH-NOISE", issue: 42, version: 1, kind: .sideEffect,
             dependencies: [accountID], resources: resources, timeout: .seconds(40), operation: { context in

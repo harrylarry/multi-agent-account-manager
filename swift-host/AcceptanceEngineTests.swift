@@ -2,6 +2,15 @@ import XCTest
 @testable import DiehaoManager
 
 final class AcceptanceEngineTests: XCTestCase {
+    @MainActor
+    func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
+        let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)
+        let tierOnly = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"tier":{"name":"Fixture"}}}}"#)
+        XCTAssertEqual(ManagerSessions.nativeQuotaVerdict(["ok": true, "quota": zero ?? [:]]).outcome, .pass)
+        XCTAssertEqual(ManagerSessions.nativeQuotaVerdict(["ok": true, "quota": tierOnly ?? [:]]).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.nativeQuotaVerdict(["ok": false]).outcome, .fail)
+    }
+
     func testDependencyFailureIsIsolatedAndGatesSideEffects() async throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

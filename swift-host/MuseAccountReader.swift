@@ -80,8 +80,8 @@ struct MuseAccountReader {
             let start = ProcessInfo.processInfo.systemUptime
             let headers = [("Content-Type", "application/json"), ("x-request-id", UUID().uuidString.lowercased()),
                            ("x-app-id", "hatch-web"), ("Accept-Language", "en-US")]
-            let response = try await DiagnosticProbe.step(probe, .gatewayPing,
-                                                          validates: { (200..<300).contains($0.status) }) {
+            let response: (status: Int, body: Data) = try await DiagnosticProbe.step(
+                probe, .gatewayPing, validates: { (200..<300).contains($0.status) }) {
                 try await gateway.requestRaw("/api/ping", verb: "POST", headers: headers,
                     body: Data(#"{"presence":"visible"}"#.utf8))
             }
