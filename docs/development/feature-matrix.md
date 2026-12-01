@@ -20,6 +20,9 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-SEND-LEDGER-01 | M3 | 隔离台账验证写前失败、重启 UNKNOWN、未决禁重发，真机覆盖受 #51 门禁 |
 | DH-RECONCILE-01 | M3 | 丢 ACK 后仅只读对账，验证错账号、错会话与 26 秒核对窗口 |
 | DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
+| DH-PROXY-BINDING-01 | M3-B | 当前 Swift 文件和 Keychain 的协议绑定门禁。跨重启匹配、切换与多账号隔离仍需设备证据 |
+| DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | 原生及无登录态 WebKit 的独立预期出口比对。缺独立预期或仅请求失败时保留 UNVERIFIED |
+| DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | 重新核对代理绑定后执行正式 Muse 额度及另行授权的有限网关检查，各业务出口与 DNS 待独立验证 |
 | DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
