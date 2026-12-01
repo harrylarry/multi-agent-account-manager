@@ -73,6 +73,11 @@ final class ManagerController: UIViewController {
             showError("无法读取原版账号资料。资料未修改。")
             return
         }
+        do {
+            try sessions.migrateRetiredRoomData()
+        } catch {
+            snapshot?.setNotice("无法清理旧房间资料或迁移发送台账")
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {

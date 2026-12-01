@@ -19,7 +19,7 @@ final class ManagerSendLedger {
         case hark = "HARK_MESSAGE"
         case harkVerified = "HARK_VERIFIED_PROBE"
         case harkFingerprint = "HARK_FINGERPRINT_PROBE"
-        case room = "ROOM_MESSAGE" // Decode existing journals that still contain retired room entries.
+        case room = "ROOM_MESSAGE" // Read older journals before dropping retired room entries.
     }
 
     enum Failure: String, Error {
@@ -64,10 +64,12 @@ final class ManagerSendLedger {
         do {
             let data = try Data(contentsOf: file)
             journal = try JSONDecoder().decode(Journal.self, from: data)
+            let originalCount = journal.attempts.count
+            journal.attempts.removeAll { $0.kind == .room }
             guard journal.version == 1, Set(journal.attempts.map(\.sendID)).count == journal.attempts.count else {
                 throw SessionError(message: "发送台账版本或标识无效")
             }
-            var restored = false
+            var restored = journal.attempts.count != originalCount
             for index in journal.attempts.indices where [.prepared, .inFlight].contains(journal.attempts[index].status) {
                 journal.attempts[index].status = .unknown
                 journal.attempts[index].error = "进程中断，发送结果待核对"
