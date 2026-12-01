@@ -1,0 +1,88 @@
+name: M3-C alternate Apple runner
+
+on:
+  push:
+    branches: ['verify/issue-52-m3c-apple']
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: ${{ matrix.check }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [device-preview, simulator]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 8de674653a4172b4a6df95707fdc1c93334aa7fa
+          persist-credentials: false
+      - name: Generate Xcode project
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+      - name: Build the exact arm64 preview IPA
+        if: matrix.check == 'device-preview'
+        run: bash scripts/build-swift-preview.sh --diagnostics
+      - uses: actions/upload-artifact@v7
+        if: matrix.check == 'device-preview'
+        with:
+          name: diehao-swift-preview-unsigned
+          path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
+          if-no-files-found: error
+      - name: Test native manager and UIKit navigation
+        if: matrix.check == 'simulator'
+        run: |
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              if ".iOS-26-" not in runtime:
+                  continue
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("No iOS 26 iPhone simulator")
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases \
+            -only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest \
+            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+      - name: Parse Swift-generated diagnostic reports
+        if: matrix.check == 'simulator'
+        run: |
+          output="$RUNNER_TEMP/DiagnosticFixture"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
+          python3 - "$output" "$(git rev-parse HEAD)" <<'PY'
+          import pathlib, subprocess, sys, zipfile
+          reports = set()
+          for path in pathlib.Path(sys.argv[1]).rglob("*"):
+              if path.is_file() and zipfile.is_zipfile(path):
+                  with zipfile.ZipFile(path) as archive:
+                      names = set(archive.namelist())
+                  if "batch.json" in names:
+                      reports.add("batch")
+                  elif "manifest.json" in names:
+                      reports.add("run" if "test-results.json" in names else "daily")
+                  else:
+                      continue
+                  subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(path), "--require-sha", sys.argv[2]], check=True)
+          if reports != {"batch", "daily", "run"}:
+              sys.exit("Missing Swift-generated diagnostic ZIPs")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.check == 'simulator'
+        with:
+          name: m3c-native-xcresult
+          path: ${{ runner.temp }}/NativeManager.xcresult
+          if-no-files-found: ignore
