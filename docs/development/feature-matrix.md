@@ -21,7 +21,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-RECONCILE-01 | M3 | 丢 ACK 后仅只读对账，验证错账号、错会话与 26 秒核对窗口 |
 | DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
 | DH-ENGINE-SENTINEL-01 / DH-ENGINE-CLEANUP-01 / DH-ENGINE-QUARANTINE-01 | M2 | `4c23d28` 独立预览真机验证本机取消、强退后恢复与哨兵未见重放、清理隔离、独立用例继续及定向重测。真实远端副作用另验 |
-| DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `4c23d28` 上三组均在 `proxyBinding/operationFailed` 阻断，非法配置拒绝通过。具体阻断原因、有效绑定、重启及账号隔离待验 |
+| DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `4c23d28` 三组在 `proxyBinding/operationFailed` 阻断。`79dbccf` 的 CI 验证正式代理池应用、三种协议保存与读取及脱敏原因码。iPhone 有效绑定、重启及账号隔离待验 |
 | DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `4c23d28` 三组均因绑定阻断而未启动。实际原生与 WebKit 出口均为 UNVERIFIED |
 | DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | 重新核对代理绑定后执行正式 Muse 额度及另行授权的有限网关检查，各业务出口与 DNS 待独立验证 |
 | DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |

@@ -18,7 +18,13 @@
 
 M2 的上述本机演练及批次交接记为 `DEVICE_VERIFIED`，范围限该独立预览和本机哨兵。M3-B 的本机绑定门禁、依赖阻断与非法配置拒绝有真机证据，三种代理的真实出口仍为 `UNVERIFIED`。当前通用错误码无法区分缺少或禁用绑定、协议不匹配、配置读解失败、凭据不可用等原因。DNS、请求后的 fail-closed、正式同容器及真实远端副作用操作仍各自待验。
 
+## 代理绑定修订候选
+
+`79dbccfabe21f50144af7fdea72c232a568b9077`（清单 v4）验证正式保存的代理池条目、三种协议的保存与本机读回、绑定原因分类及 Swift ZIP 解析。设备作业核对了包内 Git SHA 并生成 IPA SHA-256 文件。该独立预览版等待三种代理的原生和 WebKit 真实出口回执。[下载未签名 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015/artifacts/15528621120) · [Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015)
+
 ## 一次配置和授权
+
+代理池保存可选条目，账号绑定保存实际出站路由。先为每个已获授权的非主力账号打开「账号详情 → 账号代理」，选择池条目并点「应用」，或保存手工配置。返回「代理与批次验收」，在「查看账号代理绑定状态」检查每个账号的绑定。协议选择栏只列出匹配该协议并且可在本机构建代理配置的账号。构建配置时可以核对 Keychain 口令能否读取，认证结果仍由实际连接决定。
 
 在独立预览 App 中打开「管理 → 开发者验收 → 代理与批次验收」。为可用的 HTTP、HTTPS、SOCKS5 各选择一个已经配置好、获准使用的非主力测试账号。缺少的协议留为「跳过」。只有在知道对应代理的独立预期出口且它与直连出口可区别时，才填写出口 IP。该值只用于设备内存比对。批次确认会说明向服务发 HTTPS 请求、向既有出口探测服务发请求，以及 Muse 额度查询。若选择一个 Muse 网关场景，另授权最多一次 VM 分配请求与一次 Ping。
 
@@ -31,6 +37,17 @@ M2 的上述本机演练及批次交接记为 `DEVICE_VERIFIED`，范围限该�
 ```sh
 python scripts/parse-diagnostics.py REPORT.zip --require-sha COMMIT_SHA
 ```
+
+## 绑定阻断原因码
+
+| 原因码 | 本机证据 |
+| --- | --- |
+| `proxyAccountStoreUnreadable` / `proxyAccountUnavailable` | 无法读取账号库，或该服务的账号找不到、不可用、正在清理。 |
+| `proxyBindingMissing` / `proxyBindingDisabled` | 缺少绑定，或保存的有效代理配置已停用。 |
+| `proxyBindingInvalid` / `proxyProtocolMismatch` | 配置不符合正式会话路由格式，或账号所绑定的协议与所选验收场景不一致。 |
+| `proxyCredentialUnavailable` / `proxyConfigurationUnsupported` | 认证凭据无法读取，或系统代理配置无法构建。 |
+
+原因码将新报告的绑定失败定位到本机阶段。原 `4c23d28` 回执只有 `operationFailed`，仍按当时的证据范围解释。真实出口结论仍依据原生与 WebKit 对独立预期出口的比对。DNS 和失败后无直连回退继续要求独立观测。
 
 ## 结论范围
 

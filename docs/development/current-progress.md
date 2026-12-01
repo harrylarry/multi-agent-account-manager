@@ -26,6 +26,8 @@
 
 M3-B 首批代理与 M2 中断演练纳入同一批次。报告格式支持批次索引、独立 run ID、授权范围和一键导出。HTTP、HTTPS、SOCKS5、原生和非持久 WebKit 探测、授权后的 Muse 额度与网关已接入。实际设备结果、正式账号 WebView、网页额度回退、DNS 泄漏与故障出站、重启和代理切换留独立证据。候选功能提交 `3a54f5d` 的 Swift 模拟器作业退出 65，`cc92c76` 再现，未产出 IPA。`467fd82` 的设备编译也失败，独立作业确认为诊断包初始化在 manifest 赋值前捕获 self。`d7237eb` 修正后通过独立 arm64 编译，完整模拟器作业随后取消。`4c23d28` 已通过独立设备作业，构建了未签名的 arm64 IPA 并生成 SHA-256 文件。相同 SHA 的 Swift 模拟器 XCTest、XCUITest 与真实 Swift 生成的日常、单次、批次 ZIP 解析通过。独立预览真机已验证 M2 本机取消、强退恢复及哨兵未见重放、清理隔离和定向重测。三种代理在绑定阶段阻断，实际出口未验证。[脱敏真机回执](../acceptance/proxy-batch-m3b.md#独立预览真机回执2026-12-02)#53 原版管理页首次复跑失败，二次整套复跑取消，拆分为三组后全部通过。#51 临时集成树的旧版对照二次复跑通过。[M3-B 批次指南](../acceptance/proxy-batch-m3b.md) · [当前 Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233) · [独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233/artifacts/15521666043) · [已定位的编译错误](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46707314589/job/142858289868) · [旧版管理页首次复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46693276137) · [#53 旧版分组复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710233447)
 
+M3-B 绑定修订候选 `79dbccf` 只列出已保存同协议绑定的账号，并显示账号当前绑定状态。Swift CI 通过正式保存路径和脱敏原因分类回归。旧报告锁定在 `proxyBinding/operationFailed`，历史具体根因仍未知。下一次使用同一批次复验三种代理的原生及 WebKit 出口。DNS 和网络 fail-closed 继续等待独立观测。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015) · [独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46723401015/artifacts/15528621120)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
