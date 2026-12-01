@@ -1,12 +1,8 @@
 # AGENTS.md — 叠号项目开发约定
 
-> 本文件约束**开发这个仓库的 AI Agent**，不改变 App 内协作房间的指挥者、执行者、审核者等产品角色。
-> 产品需求与设计决策基线：[《叠号 iOS 借鉴 BotArk 优化设计规划 v4》](<docs/叠号 iOS 借鉴 BotArk 优化设计规划 v4.md>)。
-> 开发执行与验收基线：[《叠号开发计划·严谨执行版 v2.1》](docs/叠号开发计划-严谨执行版-v2.1-2026-11-23.md)。
-> 历史开发批次与上游适配：[执行计划 v2.2](docs/development/development-plan-v2.2.md)。
-> 实际开发进度与验收状态以最新 GitHub Issue、PR、提交、Actions 和真机验收记录为准。两份基线保留原始日期与内容。历史进度需要复核，已确认的功能需求继续适用。实质性需求冲突提交用户裁决，其他切片继续推进。
-> 已确认的差异裁决见[开发决策记录](docs/开发决策记录.md)。
-> 接续工作先看[当前进度](docs/development/current-progress.md)。同容器 Swift 迁移由 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 承载，候选及真机结果进 [Issue #38](https://github.com/harrylarry/multi-agent-account-manager/issues/38)。[旧 Tauri／Spike 验收](docs/acceptance/iphone-acceptance.md)保留历史证据。
+> 本文件约束仓库开发。接续工作先读[有效产品规格](docs/development/product-spec.md)、[当前进度](docs/development/current-progress.md)、[技术架构](docs/development/architecture.md)及[迁移矩阵](docs/development/feature-matrix.md)。
+> [历史档案](docs/development/archive/index.md)保留 v4、v2.1/v2.2、已确认决策、Tauri Spike 和独立 Swift 证据。实质需求冲突提交用户裁决，其他独立切片继续。
+> 同容器 Swift 已通过 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 合入。真机使用[当前指南](docs/acceptance/swift-iphone-current.md)并回填 Issue #41–#43。新功能编号使用 DH- 前缀，历史 Spike 局部编号写为 SP-，GitHub 引用保留 Issue # 或 PR #。
 
 ## 一、优先一个 Agent 连续开发
 
@@ -43,18 +39,18 @@
 | iOS IPA | Swift 发布在最终 `main` 上手动运行 `Swift manager and original comparison`，产物 `diehao-swift-release-unsigned`。`Build unsigned Tauri iOS IPA` 产出对照包 `ios-unsigned-ipa` |
 | 快速检查 | `main`、`spike/**` 的 push 触发 [Quick checks](.github/workflows/checks.yml)；其他分支按各工作流触发条件核对 |
 
-开发中的 iPhone 构建使用 Xcode 26，最低 iOS 26.0。Rust 的 iOS target 检查在 macOS 上执行。已发布旧包的系统要求以对应 Release 为准。Swift 迁移候选的构建与验收见 [Swift 覆盖验收指南](https://github.com/harrylarry/multi-agent-account-manager/blob/1e2e7fb0de7aa260432c10beb212fe9212c3600f/docs/acceptance/swift-host-parity.md)。
+正式 Swift iPhone 构建使用 Xcode 26，最低 iOS 26.0。Rust 的 iOS target 检查在 macOS 上执行。已发布旧包的系统要求以对应 Release 为准。Swift 迁移候选的构建与验收见 [当前 Swift 验收指南](docs/acceptance/swift-iphone-current.md)。
 
 ## 五、测试、安全和权限
 
-- 认证、发送、审批、代理 fail-closed、备份恢复、房间编排等高风险改动必须遵守开发计划中的失败路径测试、真机验证和回滚门禁。当前 Agent 负责自检，必要时按风险另请复核，**但复核不是某个固定 Agent 的独占职责**。
+- 认证、发送、审批、代理 fail-closed、备份恢复、同容器升级等高风险改动必须遵守开发计划中的失败路径测试、真机验证和回滚门禁。当前 Agent 负责自检，必要时按风险另请复核，**但复核不是某个固定 Agent 的独占职责**。
 - 不得向公开仓库、Issue、PR、Actions 日志或构建产物泄漏 Cookie、token、代理密码及真实账号隐私；不要随意 force-push 已公开提交。
-- 保留 iPhone App、Muse 与 Hark、WebView 会话及本机多账号隔离、切换、代理和额度同步。协作房间已移除。已发布版使用 Tauri；原生 Swift 同容器迁移仍在草稿和真机验收阶段。
+- 保留 iPhone App、Muse 与 Hark、WebView 会话及本机多账号隔离、切换、代理和额度同步。协作房间已取消。现行 iPhone 正式路线为同容器 Swift，逐版本设备结果独立记录。
 - `main` 的版本号、Bundle ID（`com.ldjx.accountmanager`）、签名与发布流程不随开发分支改动；Spike 版独立的 bundle id 只在 Spike 分支使用。
 
 ## 六、每次开始的动作
 
 1. `git fetch`，确认 `main`、当前 Issue、关联 PR、最近 Checks 与工作树状态。
 2. 读 Issue 的验收清单与最近一条进度评论；有分支/PR 就在原上下文续做。
-3. 只推进一个主任务，按 `核对 → 实现 → 测试 → 更新 Issue/PR → 必要真机验收 → 合入 → 下一项` 闭环。
+3. 只推进一个主任务。正式功能 PR 合入、正式发布、删除历史成果和改写公开历史须取得明确授权。按 `核对 → 实现 → 测试 → 更新 Issue/PR → 必要真机验收 → 合入 → 下一项` 闭环。
 4. 阻塞时记录原因、证据和可行方案，继续处理不受阻的部分，不擅自简化目标。
