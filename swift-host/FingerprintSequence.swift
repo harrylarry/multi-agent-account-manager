@@ -121,7 +121,11 @@ enum FingerprintSequence {
         for lag in [1, 2, 3, 5, 8, 13, 21, 34] {
             let count = values.count - lag
             let change = (0..<count).map { values[$0 + lag] - values[$0] }
-            let correlation = (0..<count).reduce(0.0) { $0 + normalized[$1 + lag] * normalized[$1] } / Double(count)
+            let correlationSum = (0..<count).reduce(0.0) { (sum: Double, index: Int) in
+                let product = normalized[index + lag] * normalized[index]
+                return sum + product
+            }
+            let correlation = correlationSum / Double(count)
             output += [correlation, mean(change.map(abs)) / 355,
                 fraction(count) { change[$0] > 0 }, fraction(count) { change[$0] == 0 },
                 fraction(count) { abs(change[$0]) <= 5 }, fraction(count) { abs(change[$0]) <= 20 }]

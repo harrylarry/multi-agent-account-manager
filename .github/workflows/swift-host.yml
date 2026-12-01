@@ -76,7 +76,7 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-26' || 'macos-15' }}
+    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     env:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
@@ -89,7 +89,14 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --spec swift-host/project.yml
+          spec=swift-host/project.yml
+          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true ]]; then
+            spec=swift-host/project-intel-simulator.yml
+            sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              swift-host/project.yml > "$spec"
+            grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          fi
+          xcodegen generate --spec "$spec"
       - name: Test native manager and UIKit navigation
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
@@ -114,7 +121,7 @@ jobs:
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
       - name: Parse the synthetic Swift diagnostic ZIP
         run: |
           output="$RUNNER_TEMP/DiagnosticFixture"
