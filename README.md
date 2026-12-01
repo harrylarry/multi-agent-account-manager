@@ -54,7 +54,7 @@
 ### 构建与发版
 
 - **Swift iOS 发布入口**。合入后在最终 `main` 提交手动运行 [Swift manager and original comparison](.github/workflows/swift-host.yml)。确认运行的 SHA 对应待打的 `ios-v*` 标签。使用 `diehao-swift-release-unsigned` 中的未签名 IPA、SHA-256 校验文件和配套 `latest.json`。公开 Release 设为 Latest 之前，核对标签、版本、构建号、包标识与三个附件。应用内更新读取 [Latest 清单](https://github.com/harrylarry/multi-agent-account-manager/releases/latest/download/latest.json)。
-- **对照构建**。[Tauri iOS 工作流](.github/workflows/ios.yml)产出旧版对照包 `ios-unsigned-ipa`，[T1 工作流](.github/workflows/swift-ios.yml)产出独立原型，`v*` 标签用于[跨平台安装包工作流](.github/workflows/release.yml)。Swift 同容器包使用 Apple Silicon、Xcode 26 和 XcodeGen，步骤见 [Swift 真机验收指南](docs/acceptance/swift-iphone-current.md)。
+- **对照构建**。[Tauri iOS 工作流](.github/workflows/ios.yml)产出旧版对照包 `ios-unsigned-ipa`，[T1 工作流](.github/workflows/swift-ios.yml)产出独立原型，`v*` 标签用于[跨平台安装包工作流](.github/workflows/release.yml)。Swift 同容器包使用 Apple Silicon、Xcode 26 和 XcodeGen，本地入口见[技术架构](docs/development/architecture.md#构建与证据入口)。
 
 ## 社区与开源协议
 

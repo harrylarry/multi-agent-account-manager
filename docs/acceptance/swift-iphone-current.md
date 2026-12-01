@@ -2,13 +2,13 @@
 
 公开候选为 [Swift iOS 0.2.1 (2)](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1)，提交 6fef3051b40df5934ef0653b440b4caa370f5a0e，iOS 26.0+、arm64、com.ldjx.accountmanager。IPA SHA-256 为 7dc22802d037261f9be6039e0c5eb6910b355f24cbdda8160cdf7deb8e5115e6。
 
-用可恢复环境与非主力 Muse/Hark 账号。先记录旧 IPA、构建和脱敏数据清单，留备份。覆盖时保留原 App，使用与现有安装一致的侧载签名身份、Team、设备上实际 App ID、Keychain 访问组。首次覆盖异常时保留原安装和系统错误。测试结束可恢复备份。独立标识预览只能验证自己的容器。
+用可恢复环境与非主力 Muse/Hark 账号。先记录旧 IPA、构建和脱敏数据清单，留备份。覆盖时保留原 App，使用与现有安装一致的侧载签名身份、Team、设备上实际 App ID、Keychain 访问组。首次覆盖异常时保留原安装和系统错误。测试结束可恢复备份。独立标识预览只验证自己的容器。覆盖结果按来源包独立记录，公开 Tauri 0.1.21 和 0.1.26 CI 日常候选不可代用。
 
 | 回填入口 | 设备场景 | 通过条件 |
 | --- | --- | --- |
 | [Issue #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41) | 同签名覆盖、首次启动、离线、冷重启和切号 | 账号 UUID、分组、排序、头像、登录状态及原 WebKit 槽一致。已保存原生缓存优先，旧会话缓存可复用，普通未决发送仍可核对。两个同服务测试槽和跨服务均独立。 |
 | [Issue #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41) | 三种代理，正确／错误／修复后的凭据，池引用和重启 | 原生 HTTPS/WSS/REST、官网和登录弹窗分别走对应代理。使用受控出口及 DNS 观察证明失败阻断；目标域名不泄漏到直连路径。错误订阅保留原池。 |
-| [Issue #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41) | Muse/Meta Cookie、两个 WebKit 槽、备份往返 | 预览、有效期和双域计数准确，外域与错归属拒绝，写中断后可恢复旧 Cookie。错口令、坏密文、过期、合并/覆盖按范围预览。恢复失败保持原文件、Keychain、Cookie 与池引用。用合成资料验证旧房间专属清理及普通记录保存。 |
+| [Issue #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41) | Muse/Meta Cookie、两个 WebKit 槽、备份往返 | 预览、有效期和双域计数准确，外域与错归属拒绝，写中断后可恢复旧 Cookie。错口令、坏密文、过期、合并/覆盖按范围预览。恢复失败保持原文件、Keychain、Cookie 与池引用。当前发布版的旧房间清理缺口见 #44。用记录了 SHA 的修复候选和合成资料另验清理及普通记录保存。 |
 | [Issue #42](https://github.com/harrylarry/multi-agent-account-manager/issues/42) | 下拉、额度、未读、回前台及重启；Hark REST/SSE/poll | 正常/离线/部分失败均有明确进度和结束状态。0% 与未观测可区分，失败保留旧时间与读数。重复与乱序事件不重亮，读后清除，另一个账号不受影响；Hark 鉴权异常与官网状态一致。 |
 | [Issue #42](https://github.com/harrylarry/multi-agent-account-manager/issues/42) | 原生导航、会话、搜索、头像与视频、浅深色、辅助功能和更新 | 结果归属、返回状态与已确认交互一致；显示对应版本及下载入口。报告各服务的已知页面限制。 |
 | [Issue #43](https://github.com/harrylarry/multi-agent-account-manager/issues/43) | Muse 和 Hark 单发、双击、写前失败及写后丢 ACK | 每账号同一目标只提交一次，写前台账已存在；丢 ACK 或过程退出后保留 UNKNOWN，按原绑定做只读核对，错会话无效。 |

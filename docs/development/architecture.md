@@ -18,3 +18,14 @@
 - native-ios 保留已合入的 T1 独立目标，T2–T10 递进实现留在原分支。跨路线共享功能从当前正式源改动，移植历史测试或安全规则时引用源提交。
 - 版本以 Swift XcodeGen 配置、实际 plist 和发布标签为准。package.json 及 Tauri 0.2.0 配置属于旧对照链路，静态版本值不能用来识别 Swift 包。
 - 发布前分别记录完整 PR 回归、最终提交打包、真机设备结果。工作流的原管理页对照测试和 Swift 核心测试分别归档，测试数量也随分支变化。
+
+## 构建与证据入口
+
+在 Apple Silicon Mac 上使用 Xcode 26 / iOS 26 Simulator 与 XcodeGen：
+
+~~~sh
+xcodegen generate --spec swift-host/project.yml
+open swift-host/DiehaoManager.xcodeproj
+~~~
+
+在 DiehaoManager scheme 运行核心与 UI 测试。[Swift 对照与原生工作流](../../.github/workflows/swift-host.yml)定义与 CI 一致的设备选择、测试分组、预览包和同标识构建。[当前真机指南](../acceptance/swift-iphone-current.md)列出签名、构建绑定和设备回执步骤。
