@@ -1,0 +1,75 @@
+name: Issue 52 and PR 51 original manager comparison
+
+on:
+  push:
+    branches: ['verify/issue-52-legacy-comparison']
+
+permissions:
+  contents: read
+
+jobs:
+  original-manager-regression:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: M1-PR53
+            sha: 90a35c5c508dc34ff237f5c055402de86063bf31
+          - label: PR51-M1-M2-integration
+            sha: 684c4a34fd2accef3f3dc7cb6ddf8df4e079b48e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test && npm run build:swift-manager
+      - name: Build and exercise the original manager comparison
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("swift-host/project.yml")
+          spec = path.read_text()
+          entry = "      - App.swift\n"
+          assert spec.count(entry) == 1
+          spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
+          spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
+          spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
+          path.with_name("project-original-test.yml").write_text(spec)
+          PY
+          xcodegen generate --spec swift-host/project-original-test.yml
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          device = next((d["udid"] for v in devices if v.endswith(".iOS-26-2")
+                         for d in devices[v] if d["name"].startswith("iPhone")), None)
+          if not device:
+              sys.exit("No available iOS 26 iPhone simulator.")
+          print(device)
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerTests \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
+            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: original-manager-${{ matrix.label }}
+          path: ${{ runner.temp }}/OriginalManager.xcresult
+          if-no-files-found: ignore
