@@ -10,7 +10,7 @@ permissions:
 jobs:
   apple:
     name: ${{ matrix.check }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -42,20 +42,22 @@ jobs:
           import json, sys
           devices = json.load(sys.stdin)["devices"]
           for runtime in sorted(devices, reverse=True):
-              if ".iOS-26-" not in runtime:
+              if not runtime.endswith(".iOS-26-2"):
                   continue
               for device in devices[runtime]:
                   if device["name"].startswith("iPhone"):
                       print(device["udid"])
                       sys.exit(0)
-          sys.exit("No iOS 26 iPhone simulator")
+          sys.exit("No iOS 26.2 iPhone simulator for Xcode 26.3")
           ')
           xcrun simctl bootstatus "$device" -b
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
             -only-testing:DiehaoManagerTests/ManagerTests/testCoreAcceptanceBlocksMuseWithoutAccountAndRunsCookieCases \
             -only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES test
       - name: Parse Swift-generated diagnostic reports
