@@ -15,15 +15,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: M1-PR53
-            sha: 90a35c5c508dc34ff237f5c055402de86063bf31
-          - label: PR51-M1-M2-integration
-            sha: 684c4a34fd2accef3f3dc7cb6ddf8df4e079b48e
+          - label: storage-and-sync
+            tests: >-
+              testManagerLocalStorageSurvivesProcessRestart
+              testMuseAndHarkSwitchPreservesOnlyTheirOriginalStore
+              testOriginalSessionsCacheAndForegroundUnread
+              testHarkUnreadUsesOriginalAccountRefresh
+          - label: conversations-and-approvals
+            tests: >-
+              testNewConversationUsesReceiptAndReadOnlyReconciliation
+              testQuotaSourcesAndApprovalFailureUseOriginalManager
+              testTaskMonitoringAndNotificationApprovalUseOriginalManager
+          - label: proxy-and-navigation
+            tests: >-
+              testOriginalProxyAndDualDomainCookieRecovery
+              testNativeManagerEditsOriginalAccountFile
+              testOriginalManagerAndNativeNavigation
+    name: "PR #53 original manager · ${{ matrix.label }}"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: ${{ matrix.sha }}
+          ref: 90a35c5c508dc34ff237f5c055402de86063bf31
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -31,6 +44,8 @@ jobs:
       - run: npm ci
       - run: npm test && npm run build:swift-manager
       - name: Build and exercise the original manager comparison
+        env:
+          LEGACY_TESTS: ${{ matrix.tests }}
         run: |
           set -o pipefail
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -57,16 +72,14 @@ jobs:
           print(device)
           ')
           xcrun simctl bootstatus "$device" -b
+          read -r -a methods <<< "$LEGACY_TESTS"
+          tests=()
+          for method in "${methods[@]}"; do
+            tests+=("-only-testing:DiehaoManagerTests/ManagerTests/$method")
+          done
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerTests \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
-            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
+            "${tests[@]}" \
             -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
             2>&1 | tee "$RUNNER_TEMP/OriginalManager.log"
       - name: Annotate the original manager failures
