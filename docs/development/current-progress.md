@@ -24,7 +24,7 @@
 | M4 全功能验收 | 待推进。账号、凭据、迁移、备份、通知、后台、审批和人工辅助取证。 |
 | M5 CI 与维护 | 待推进。变更影响、定向回归、真机 Runner 接口、稳定错误指纹、故障归属和 Issue 联动。 |
 
-M3-B 首批代理与 M2 中断演练纳入同一批次。报告格式支持批次索引、独立 run ID、授权范围和一键导出。HTTP、HTTPS、SOCKS5、原生和非持久 WebKit 探测、授权后的 Muse 额度与网关已接入。实际设备结果、正式账号 WebView、网页额度回退、DNS 泄漏与故障出站、重启和代理切换留独立证据。候选代码 `3a54f5dcb81427be21fa467a15e36fbec5be8be7`。[M3-B 批次指南](../acceptance/proxy-batch-m3b.md) · [候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46696285744) · [#53 与 #51 临时集成旧版管理页对照](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46693276137)
+M3-B 首批代理与 M2 中断演练纳入同一批次。报告格式支持批次索引、独立 run ID、授权范围和一键导出。HTTP、HTTPS、SOCKS5、原生和非持久 WebKit 探测、授权后的 Muse 额度与网关已接入。实际设备结果、正式账号 WebView、网页额度回退、DNS 泄漏与故障出站、重启和代理切换留独立证据。候选功能提交 `3a54f5d` 的 Swift 模拟器作业退出 65，`cc92c76` 再现，未产出 IPA。`467fd82` 将继续取证并单独验证设备打包。#53 原版管理页对照失败，#51 临时集成的旧版对照取消，脱敏复跑已启动。[M3-B 批次指南](../acceptance/proxy-batch-m3b.md) · [Swift 作业](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46699929138) · [旧版管理页首次复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46693276137) · [旧版诊断复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46700652405)
 
 ## 迁移回归与遗留问题
 
