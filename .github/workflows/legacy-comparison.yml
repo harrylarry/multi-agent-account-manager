@@ -32,6 +32,7 @@ jobs:
       - run: npm test && npm run build:swift-manager
       - name: Build and exercise the original manager comparison
         run: |
+          set -o pipefail
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           python3 - <<'PY'
@@ -66,7 +67,29 @@ jobs:
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
             -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
+            2>&1 | tee "$RUNNER_TEMP/OriginalManager.log"
+      - name: Annotate the original manager failures
+        if: failure()
+        run: |
+          result="$RUNNER_TEMP/OriginalManager.xcresult"
+          xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/original-summary.json" || true
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          summary = root / "original-summary.json"
+          failures = json.loads(summary.read_text()).get("testFailures", []) if summary.exists() and summary.stat().st_size else []
+          for failure in failures[:12]:
+              text = f'{failure.get("testIdentifier", "Test")}: {failure.get("failureText", "failed")}'
+              message = " ".join(text.splitlines())[:300].replace("%", "%25")
+              print(f"::error::{message}")
+          log = root / "OriginalManager.log"
+          if not failures and log.exists():
+              lines = (line for line in log.read_text(errors="replace").splitlines()
+                       if re.search(r"\.swift:\d+:(?:\d+:)?\s*error:|^xcodebuild: error:", line))
+              for line in list(dict.fromkeys(lines))[:12]:
+                  print("::error::" + line[:300].replace("%", "%25"))
+          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
