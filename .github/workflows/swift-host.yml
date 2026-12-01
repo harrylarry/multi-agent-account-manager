@@ -146,7 +146,19 @@ jobs:
         run: |
           result="$RUNNER_TEMP/NativeManager.xcresult"
           test -d "$result" || exit 0
-          xcrun xcresulttool get test-results summary --path "$result" || true
+          summary="$RUNNER_TEMP/NativeManager-summary.json"
+          if xcrun xcresulttool get test-results summary --path "$result" > "$summary"; then
+            cat "$summary"
+            python3 - "$summary" <<'PY'
+          import json, re, sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              summary = json.load(stream)
+          for failure in summary.get("testFailures", []):
+              name = failure.get("testName")
+              if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_./() :\[\]-]{1,180}", name):
+                  print(f"::error title=Simulator test failed::{name}")
+          PY
+          fi
           find "$HOME/Library/Logs/DiagnosticReports" -name 'DiehaoManager*.ips' -mmin -20 \
             -exec head -c 48000 {} \; || true
       - name: Compare Swift fingerprint scoring with the original Rust reference vector
