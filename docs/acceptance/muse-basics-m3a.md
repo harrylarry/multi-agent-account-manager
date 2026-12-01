@@ -1,5 +1,7 @@
 # M3-A Muse 基础验收
 
+当前独立 arm64 预览版来自 `e4f706b006c7dbe7269f906a0f73db053a508fa4`，CI 已验证内嵌 Git SHA 并随包生成 IPA SHA-256 文件。在产物区下载 `diehao-swift-preview-unsigned`。[原生 CI 和 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46676437136#artifacts)
+
 在独立预览 App 中使用已授权的非主力 Muse 测试账号。登录需要浏览器或 WebView 的正常交互时，由用户操作。从「管理 → 开发者验收」选择测试账号，点「运行核心验收」。也可以保留未选择账号，验证依赖阻断后两条独立 Cookie 用例仍能运行。
 
 | 用例 | 正式路径和断言 |
