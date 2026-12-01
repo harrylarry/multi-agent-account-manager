@@ -2,6 +2,8 @@
 
 本阶段复用现行 Swift 账号代理配置、Keychain、网络探测和原生 Muse 服务。v4 的 fail-closed 及按账号隔离要求继续生效。旧 Tauri 的连接与远端解析证据仅作为对照，当前 Swift 应独立核验。参见 [v4 代理设计](<../叠号 iOS 借鉴 BotArk 优化设计规划 v4.md#24-代理每账号代理完全可行v2-错误纠正>)、[有效产品规格](../development/product-spec.md)及 [功能矩阵](../development/feature-matrix.md)。
 
+当前未签名独立 arm64 候选为 `4c23d287a8769ffa79b83c2808a18f564a43ecf8`，清单 v3。设备作业核对包体 Git SHA 和独立 Bundle ID，并生成 IPA 的 SHA-256 文件。该 SHA 的模拟器通过核心 XCTest、批次界面回归及 Swift 生成的三种 ZIP 解析。设备侧载签名及实际代理与中断场景保持 UNVERIFIED。[下载 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233/artifacts/15521666043) · [Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233)
+
 ## 一次配置和授权
 
 在独立预览 App 中打开「管理 → 开发者验收 → 代理与批次验收」。为可用的 HTTP、HTTPS、SOCKS5 各选择一个已经配置好、获准使用的非主力测试账号。缺少的协议留为「跳过」。只有在知道对应代理的独立预期出口且它与直连出口可区别时，才填写出口 IP。该值只用于设备内存比对。批次确认会说明向服务发 HTTPS 请求、向既有出口探测服务发请求，以及 Muse 额度查询。若选择一个 Muse 网关场景，另授权最多一次 VM 分配请求与一次 Ping。
