@@ -1,6 +1,6 @@
 # HTTPS 网关定向复验与 Hark 只读同步
 
-候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。运行记录关联同一 SHA。[Swift CI 与测试 IPA 工件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46755659968)
+候选代码 `8de674653a4172b4a6df95707fdc1c93334aa7fa`，验收清单 v5。解析器 CI 通过，本地解析器 7 项及 JavaScript 14 项通过。Intel 与替代 Apple Silicon 作业均在分配 Runner 前取消，Swift 回归和 IPA 为 `BLOCKED`。替代流水线配置检出同一候选 SHA。[Intel CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46755659968) · [Apple Silicon CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46758555156)
 
 ## HTTPS 网关
 
