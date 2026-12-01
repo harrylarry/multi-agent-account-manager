@@ -144,9 +144,10 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"; then
             python3 - "$RUNNER_TEMP/NativeManager.log" <<'PY'
-          import pathlib, re, sys
+          import os, pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
           seen = set()
-          for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines():
+          for line in lines:
               match = re.search(r"(?:^|/)((?:swift-host|src-tauri)/[\w./-]+\.swift):(\d+):\s*(?:\d+:\s*)?error: (.*)", line)
               if not match:
                   continue
@@ -158,6 +159,23 @@ jobs:
               print(f"::error file={path},line={lineno}::{message[:300].replace('%', '%25')}")
               if len(seen) == 12:
                   break
+          if not seen:
+              findings = list(dict.fromkeys(line.strip() for line in lines if re.search(
+                  r"error:|\bfail(?:ed|ure)\b|tim(?:ed|e) out|could not|unable to|\*\* TEST", line, re.I)))
+              findings = findings[-16:] or lines[-12:]
+              workspace = os.environ.get("GITHUB_WORKSPACE", "")
+              home = os.environ.get("HOME", "")
+              def redact(line):
+                  if workspace:
+                      line = line.replace(workspace + "/", "")
+                  if home:
+                      line = line.replace(home + "/", "<runner>/")
+                  return line[:400].replace("`", "'")
+              evidence = "\n".join(redact(line) for line in findings)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  summary.write("### Native simulator diagnostic\n\n```text\n" + evidence + "\n```\n")
+              for line in evidence.splitlines():
+                  print("::error::" + line.replace("%", "%25"))
           PY
             exit 65
           fi
@@ -214,7 +232,8 @@ jobs:
             swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
           "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - name: Build unsigned Swift preview IPA
-        if: env.M3_MUSE_PREVIEW == 'true' || (github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true')
+        id: preview-ipa
+        if: ${{ !cancelled() && (env.M3_PROXY_BATCH == 'true' || (success() && (env.M3_MUSE_PREVIEW == 'true' || (github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true')))) }}
         run: |
           extra=()
           if [[ "$M1_DIAGNOSTICS_PREVIEW" == true || "$M3_MUSE_PREVIEW" == true ]]; then
@@ -243,7 +262,7 @@ jobs:
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
-        if: env.M3_MUSE_PREVIEW == 'true' || (github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true')
+        if: ${{ !cancelled() && steps.preview-ipa.outcome == 'success' }}
         with:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
