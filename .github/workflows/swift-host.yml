@@ -136,12 +136,31 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
             )
           fi
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+          set -o pipefail
+          if ! xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
             "${ui[@]}" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"; then
+            python3 - "$RUNNER_TEMP/NativeManager.log" <<'PY'
+          import pathlib, re, sys
+          seen = set()
+          for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines():
+              match = re.search(r"(?:^|/)((?:swift-host|src-tauri)/[\w./-]+\.swift):(\d+):\s*(?:\d+:\s*)?error: (.*)", line)
+              if not match:
+                  continue
+              path, lineno, message = match.groups()
+              key = (path, lineno, message)
+              if key in seen:
+                  continue
+              seen.add(key)
+              print(f"::error file={path},line={lineno}::{message[:300].replace('%', '%25')}")
+              if len(seen) == 12:
+                  break
+          PY
+            exit 65
+          fi
       - name: Parse the synthetic Swift diagnostic ZIP
         run: |
           output="$RUNNER_TEMP/DiagnosticFixture"
@@ -171,7 +190,16 @@ jobs:
         run: |
           result="$RUNNER_TEMP/NativeManager.xcresult"
           test -d "$result" || exit 0
-          xcrun xcresulttool get test-results summary --path "$result" || true
+          if xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/native-test-summary.json"; then
+            python3 - "$RUNNER_TEMP/native-test-summary.json" <<'PY'
+          import json, pathlib, sys
+          summary = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          for failure in summary.get("testFailures", [])[:12]:
+              text = f'{failure.get("testIdentifier", "Test")}: {failure.get("failureText", "failed")}'
+              message = " ".join(text.splitlines())[:300].replace("%", "%25")
+              print(f"::error::{message}")
+          PY
+          fi
           find "$HOME/Library/Logs/DiagnosticReports" -name 'DiehaoManager*.ips' -mmin -20 \
             -exec head -c 48000 {} \; || true
       - name: Compare Swift fingerprint scoring with the original Rust reference vector
