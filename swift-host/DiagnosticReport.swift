@@ -33,12 +33,14 @@ struct DiagnosticReport {
             scope.from <= $0.timestamp && $0.timestamp <= scope.through &&
             (scope.feature == nil || scope.feature == $0.feature) && $0.runID == run?.id
         }
+        let events: [DiagnosticEvent]
         if scope.latestFailure {
             let id = selected.last(where: { $0.kind == .failed })?.traceID
             events = snapshot.events.filter { $0.traceID == id }
         } else {
             events = selected
         }
+        self.events = events
         var gaps = ["networkMetrics", "protocolEvents", "businessState", "installationSignature"]
         if run == nil { gaps.insert("automatedRun", at: 0) }
         if let run, run.results.contains(where: { result in
