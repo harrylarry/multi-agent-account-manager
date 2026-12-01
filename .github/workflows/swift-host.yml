@@ -37,6 +37,26 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/diagnostics_parser_test.py
+  diagnostics-device-compile:
+    # Independent compile evidence if the Apple Silicon simulator runners are unavailable.
+    # The target stays arm64/iPhoneOS; the simulator job still owns tests and IPA delivery.
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Compile the Swift diagnostics candidate for iPhoneOS
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DiagnosticsCompile" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS build
   original-tauri-ipa:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/ios.yml
