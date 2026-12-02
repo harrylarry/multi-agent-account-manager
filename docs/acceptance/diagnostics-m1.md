@@ -6,6 +6,8 @@
 
 设备诊断闭环 `DEVICE_VERIFIED`，覆盖 `DH-COOKIE-PREVIEW-01` 与 `DH-PLATFORM-DIAGNOSTICS-01`。未签名 IPA SHA-256 为 `2e5cee7c954f76ca84015fa6a5cd7d5b6ea66a44b61aab2f787241019e61eda9`，已与随包校验文件复核。实际侧载签名仍待核验，同容器升级、启动迁移、真实发送和其他网络、协议及业务模块的设备验收各自按对应任务验证。[原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/job/142662350857) · [预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/artifacts/15492223053) · [真机验收 #54](https://github.com/harrylarry/multi-agent-account-manager/issues/54)
 
+PR #53 的回执提交 `237a571` 只改三份 Markdown。该提交的原生 Swift 模拟器作业返回 Xcode 退出码 65，公开注解未给出用例名。合并准备须复核回归，设备结论仍绑定实际安装的 `ea301907`。[失败作业](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46666531071/job/142709885206)
+
 ## iPhone 操作
 
 1. CI 通过后下载 `diehao-swift-preview-unsigned`，核对随附 SHA-256。签名后安装独立预览 App `com.ldjx.accountmanager.migration-preview`。如果侧载工具会覆盖已有 App，先停止。记录实际安装及签名方式，省略签名账号和标识。
