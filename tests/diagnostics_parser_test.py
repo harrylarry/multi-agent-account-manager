@@ -53,11 +53,15 @@ class DiagnosticParserTest(unittest.TestCase):
 
     def test_links_success_with_precise_rejection_and_omits_summary_text(self):
         self.write_zip()
-        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        result = self.parse("--require-sha", SHA, "--require-catalog", "1", "--expect-cookie-preview")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("last successful stage: decodeInput", result.stdout)
         self.assertIn("validateInput/domainOutsideProvider", result.stdout)
         self.assertNotIn("PRIVATE MARKER", result.stdout)
+        self.assertNotIn("failure key", result.stdout)
+        self.events[0]["build"]["testCatalogVersion"] = 2
+        self.write_zip()
+        self.assertIn("Test catalog version mismatch", self.parse("--require-catalog", "1").stderr)
 
     def test_partial_trace_reports_gap(self):
         self.events.pop()
@@ -117,6 +121,7 @@ class DiagnosticParserTest(unittest.TestCase):
         completed = self.parse("--require-sha", SHA)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("FAIL (timeout)", completed.stdout)
+        self.assertIn("failure key: DH-COOKIE-PREVIEW-01/v1/timeout · Issue #54", completed.stdout)
         event["runID"] = str(uuid.uuid4())
         self.write_zip(run=run)
         self.assertNotEqual(self.parse().returncode, 0)
@@ -132,7 +137,7 @@ class DiagnosticParserTest(unittest.TestCase):
         result = {"testID": event["testID"], "traceID": event["traceID"], "feature": "DH-COOKIE",
                   "issue": 54, "version": 1, "kind": "local", "outcome": "PASS",
                   "startedAt": 1000, "finishedAt": 1100, "blockingTests": [], "cleanupFailed": False}
-        planned = ["localOnly", "engineInterruption"]
+        planned = ["localOnly", "providerSync", "engineInterruption"]
         run = {"id": run_id, "schemaVersion": 1, "build": self.manifest["build"],
                "startedAt": 999, "finishedAt": 1100, "results": [result],
                "batch": {"id": batch_id, "scenario": "localOnly", "planned": planned, "authorizedTests": []}}
@@ -149,7 +154,7 @@ class DiagnosticParserTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("Unrecorded scenarios: engineInterruption", result.stdout)
+                self.assertIn("Unrecorded scenarios: providerSync, engineInterruption", result.stdout)
 
 
 if __name__ == "__main__":

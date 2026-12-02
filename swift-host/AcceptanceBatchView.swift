@@ -13,6 +13,10 @@ struct AcceptanceBatchView: View {
     @State private var showConfirmation = false
     @State private var showGatewayRetest = false
     @State private var gatewayProtocol = ""
+    @State private var harkSyncAccount = ""
+    @State private var museSyncAccount = ""
+    @State private var includeOutage = false
+    @State private var syncHint: String?
     @State private var notice: String?
     @State private var export: Export?
 
@@ -51,10 +55,6 @@ struct AcceptanceBatchView: View {
                         }
                     }
                 }
-                Button("运行批次验收") {
-                    if accounts.values.contains(where: { !$0.isEmpty }) { showConfirmation = true }
-                    else { start() }
-                }
                 if let httpsMuseAccount {
                     Button("定向复验 HTTPS Noise 网关") { showGatewayRetest = true }
                         .confirmationDialog("授权一次 HTTPS 网关复验", isPresented: $showGatewayRetest, titleVisibility: .visible) {
@@ -77,9 +77,27 @@ struct AcceptanceBatchView: View {
                 }
             }
             .disabled(running)
+            Section("同步与本机安全回归") {
+                Picker("Hark 测试账号", selection: $harkSyncAccount) {
+                    Text("跳过").tag("")
+                    ForEach(manager.accounts.filter { $0.provider == "hark" }, id: \.key) { Text($0.alias).tag($0.id) }
+                }
+                if !harkSyncAccount.isEmpty { Toggle("同时检查实际断网恢复", isOn: $includeOutage) }
+                Picker("Muse 测试账号", selection: $museSyncAccount) {
+                    Text("跳过").tag("")
+                    ForEach(manager.accounts.filter { $0.provider == "muse" }, id: \.key) { Text($0.alias).tag($0.id) }
+                }
+                Button("运行批次验收") {
+                    if accounts.values.contains(where: { !$0.isEmpty }) || !harkSyncAccount.isEmpty || !museSyncAccount.isEmpty {
+                        showConfirmation = true
+                    } else { start() }
+                }
+            }
+            .disabled(running)
             if running {
                 Section {
                     ProgressView("验收运行中")
+                    if let syncHint { Text(syncHint).font(.callout) }
                     Button("取消当前运行") { Task { await AcceptanceCenter.engine?.cancel() } }
                 }
             }
@@ -114,14 +132,18 @@ struct AcceptanceBatchView: View {
         .navigationTitle("代理与批次验收")
         .task { refreshBindings() }
         .onChange(of: manager.accounts.map(\.key)) { refreshBindings() }
-        .confirmationDialog("授权本批次代理探测", isPresented: $showConfirmation, titleVisibility: .visible) {
-            Button("授权已选测试账号的探测") { start() }
+        .confirmationDialog("授权本批次所选操作", isPresented: $showConfirmation, titleVisibility: .visible) {
+            Button("授权并运行已选场景") { start() }
         } message: {
-            Text("在所选代理上探测服务 HTTPS，并为已登录的 Muse 账号只读查询额度。填写已知出口时访问 api.ipquery.io 比对出口。只有选定的网关场景可提交一次 VM 分配请求和一次 Ping。请只使用获准的非主力账号和代理。")
+            Text(authorizationSummary)
         }
         .task(id: running) {
             await refresh()
             while running && !Task.isCancelled {
+                if let active = history.first(where: { $0.finishedAt == nil && $0.batch?.scenario == .providerSync }) {
+                    let events = await DiagnosticRecorder.shared.snapshot().events
+                    syncHint = AcceptanceCenter.syncPrompt(events.filter { $0.runID == active.id })
+                } else { syncHint = nil }
                 try? await Task.sleep(for: .seconds(1))
                 if !Task.isCancelled { await refresh() }
             }
@@ -130,6 +152,18 @@ struct AcceptanceBatchView: View {
             DiagnosticShareSheet(url: file.url)
                 .onDisappear { try? FileManager.default.removeItem(at: file.url) }
         }
+    }
+
+    private var authorizationSummary: String {
+        var details = ["只使用获准的非主力账号和代理。"]
+        if accounts.values.contains(where: { !$0.isEmpty }) {
+            details.append("所选代理将探测服务 HTTPS，并只读查询 Muse 额度。填入已知出口时访问 api.ipquery.io 比对。")
+        }
+        if !gatewayProtocol.isEmpty { details.append("代理网关最多请求一次 VM 租约并发送一次 Ping。") }
+        if !harkSyncAccount.isEmpty { details.append("Hark 只读取实时与 poll 事件。") }
+        if !harkSyncAccount.isEmpty && includeOutage { details.append("Hark 会提示短暂断网并恢复。") }
+        if !museSyncAccount.isEmpty { details.append("Muse 同步最多请求一次 VM 租约，观察完成事件、补查历史并回写该账号的本机未读。") }
+        return details.joined(separator: "\n")
     }
 
     private func eligible(_ account: NativeManager.Account, for kind: AcceptanceProxyProtocol) -> Bool {
@@ -183,7 +217,8 @@ struct AcceptanceBatchView: View {
         do {
             let independent = AcceptanceCenter.cookieTests
             var plans = [try AcceptanceRehearsal.isolation(independent: independent),
-                         try AcceptanceRehearsal.isolation(independent: independent, retest: true)]
+                         try AcceptanceRehearsal.isolation(independent: independent, retest: true),
+                         try AcceptanceLocalSafety.plan()]
             for kind in AcceptanceProxyProtocol.allCases {
                 guard let key = accounts[kind], !key.isEmpty else { continue }
                 guard let account = manager.accounts.first(where: { $0.key == key }),
@@ -196,6 +231,23 @@ struct AcceptanceBatchView: View {
                 plans.append(try ProxyAcceptance.plan(sessions: manager.sessions, account: uuid,
                     provider: account.provider, protocol: kind, expectedIP: ip,
                     authorizeGateway: gatewayProtocol == kind.rawValue))
+            }
+            if !harkSyncAccount.isEmpty || !museSyncAccount.isEmpty {
+                let hark = manager.accounts.first { $0.provider == "hark" && $0.id == harkSyncAccount }
+                    .flatMap { UUID(uuidString: $0.id) }
+                let muse = manager.accounts.first { $0.provider == "muse" && $0.id == museSyncAccount }
+                    .flatMap { UUID(uuidString: $0.id) }
+                guard (harkSyncAccount.isEmpty || hark != nil), (museSyncAccount.isEmpty || muse != nil) else {
+                    notice = "找不到所选同步测试账号。"; return
+                }
+                var selected: Set<String> = []
+                if hark != nil {
+                    selected.insert(AcceptanceCenter.harkLiveID)
+                    if includeOutage { selected.insert(AcceptanceCenter.harkOutageID) }
+                }
+                if muse != nil { selected.insert(AcceptanceCenter.museSyncID) }
+                let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: muse, hark: hark)
+                plans.append(AcceptancePlan(scenario: .providerSync, catalog: catalog, selected: selected, authorized: selected))
             }
             let selection = plans
             perform { _ = try await engine.runBatch(selection, rehearsals: [.engineCancellation, .engineInterruption]) }

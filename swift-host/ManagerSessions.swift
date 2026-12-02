@@ -426,7 +426,7 @@ final class ManagerSessions {
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         let readKinds = provider == "hark" ?
-            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "harkLiveAcceptance", "observeTasks"] :
+            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "harkLiveAcceptance", "harkOutageAcceptance", "observeTasks"] :
             ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic", "museSyncAcceptance"]
         if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
@@ -448,7 +448,7 @@ final class ManagerSessions {
             }
             let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30,
                 "harkRecovery": 44, "harkDiagnostic": 44, "observeTasks": 32, "history": 18, "listApprovals": 60,
-                "decideApproval": 60, "nativeQuota": 60, "harkLiveAcceptance": 125, "museSyncAcceptance": 110]
+                "decideApproval": 60, "nativeQuota": 60, "harkLiveAcceptance": 125, "harkOutageAcceptance": 125, "museSyncAcceptance": 110]
             let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
@@ -1204,9 +1204,9 @@ final class ManagerSessions {
         let request = try await probe.step(.harkRouting) {
             try queryRequest(kind: kind, provider: "hark", uuid: uuid)
         }
-        if kind == "harkDiagnostic" || kind == "harkLiveAcceptance" {
+        if ["harkDiagnostic", "harkLiveAcceptance", "harkOutageAcceptance"].contains(kind) {
             let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
-            return Self.harkSyncVerdict(response, requireLive: kind == "harkLiveAcceptance")
+            return Self.harkSyncVerdict(response, requireLive: kind == "harkLiveAcceptance", requireOutage: kind == "harkOutageAcceptance")
         }
         return try await probe.step(stage, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
             let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
@@ -1219,7 +1219,7 @@ final class ManagerSessions {
         }
     }
 
-    static func harkSyncVerdict(_ response: [String: Any], requireLive: Bool = false) -> AcceptanceVerdict {
+    static func harkSyncVerdict(_ response: [String: Any], requireLive: Bool = false, requireOutage: Bool = false) -> AcceptanceVerdict {
         let statuses = [response["restStatus"], response["sseStatus"], response["pollStatus"]].map { $0 as? Int }
         if response["error"] != nil || statuses.compactMap({ $0 }).contains(where: { !(200..<300).contains($0) }) {
             return .init(.fail, .assertion)
@@ -1228,10 +1228,14 @@ final class ManagerSessions {
             return .init(.unverified, .evidenceMissing)
         }
         if requireLive {
-            if response["mergedValid"] as? Bool == false || response["reconnected"] as? Bool == false {
-                return .init(.fail, .assertion)
+            if response["mergedValid"] as? Bool == false { return .init(.fail, .assertion) }
+            guard ["liveObserved", "overlapObserved", "mergedValid"].allSatisfy({ response[$0] as? Bool == true }) else {
+                return .init(.unverified, .evidenceMissing)
             }
-            guard ["liveObserved", "overlapObserved", "interrupted", "reconnected"].allSatisfy({ response[$0] as? Bool == true }) else {
+        }
+        if requireOutage {
+            if response["reconnected"] as? Bool == false { return .init(.fail, .assertion) }
+            guard response["interrupted"] as? Bool == true, response["reconnected"] as? Bool == true else {
                 return .init(.unverified, .evidenceMissing)
             }
         }

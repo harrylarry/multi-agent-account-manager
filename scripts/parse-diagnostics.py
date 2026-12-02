@@ -41,7 +41,7 @@ REASONS = {"assertion", "dependency", "prerequisite", "authorization", "timeout"
            "interruption", "cleanup", "evidenceMissing"}
 LIMIT = 1024 * 1024
 SCENARIOS = ("localOnly", "proxyHTTP", "proxyHTTPS", "proxySOCKS5", "engineIsolation",
-             "engineRetest", "engineCancellation", "engineInterruption")
+             "engineRetest", "engineCancellation", "engineInterruption", "providerSync")
 
 
 def require(condition, reason):
@@ -213,7 +213,7 @@ def load_batch(path):
     require(path.stat().st_size <= 16 * LIMIT, "Batch exceeds the size limit")
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
-        require(len(members) <= 9 and len({m.filename for m in members}) == len(members)
+        require(len(members) <= len(SCENARIOS) + 1 and len({m.filename for m in members}) == len(members)
                 and all(m.file_size <= 2 * LIMIT for m in members), "Invalid batch archive entries")
         require("batch.json" in archive.namelist() and archive.getinfo("batch.json").file_size <= 4096,
                 "Invalid batch index")
@@ -260,6 +260,18 @@ def retests(run):
         selected = expanded
 
 
+def failure_key(result, events):
+    if result["outcome"] != "FAIL":
+        return None
+    parts = [result["testID"], f'v{result["version"]}', result.get("reason", "unspecified")]
+    for event in events:
+        if (event["traceID"].lower() == result["traceID"].lower() and
+                event["kind"] == "failed" and event["stage"] != "acceptanceCase"):
+            parts.extend((event["feature"], event["stage"], event["code"]))
+            break
+    return "/".join(parts)
+
+
 def describe(manifest, events):
     build = manifest["build"]
     lines = [
@@ -284,6 +296,8 @@ def describe(manifest, events):
             blocked = f' · blocked by {", ".join(result["blockingTests"])}' if result["blockingTests"] else ""
             cleanup = " · cleanup failed" if result["cleanupFailed"] else ""
             lines.append(f'{result["testID"]}: {result["outcome"]}{reason}{blocked}{cleanup}')
+            if key := failure_key(result, events):
+                lines.append(f'  failure key: {key} · Issue #{result["issue"]}')
     traces = {}
     for event in events:
         traces.setdefault(event["traceID"], []).append(event)
@@ -318,6 +332,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--require-sha", help="Require the exporter and every recorded event to match this commit")
+    parser.add_argument("--require-catalog", type=int, help="Require the same test catalog version throughout the report")
     parser.add_argument("--expect-cookie-preview", action="store_true",
                         help="Require complete, distinct success and rejected-domain preview traces")
     args = parser.parse_args()
@@ -332,12 +347,12 @@ def main():
             print(f'Batch: {len(reports)}/{len(planned)} exported scenarios')
             print(f'Unrecorded scenarios: {", ".join(missing) or "none"}')
             for manifest, events in reports:
-                verify_sha(manifest, events, args.require_sha)
+                verify_build(manifest, events, args.require_sha, args.require_catalog)
                 print()
                 print(describe(manifest, events))
             return 0
         manifest, events = load_report(args.archive)
-        verify_sha(manifest, events, args.require_sha)
+        verify_build(manifest, events, args.require_sha, args.require_catalog)
         if args.expect_cookie_preview:
             traces = {}
             for event in events:
@@ -362,13 +377,15 @@ def main():
     return 0
 
 
-def verify_sha(manifest, events, sha):
+def verify_build(manifest, events, sha, catalog):
+    builds = [manifest["build"], *(event["build"] for event in events)]
+    if "acceptanceRun" in manifest:
+        builds.append(manifest["acceptanceRun"]["build"])
     if sha:
         matches(sha, r"[0-9a-f]{40}")
-        builds = [manifest["build"], *(event["build"] for event in events)]
-        if "acceptanceRun" in manifest:
-            builds.append(manifest["acceptanceRun"]["build"])
         require(all(info.get("gitSHA") == sha for info in builds), "Build SHA mismatch")
+    if catalog is not None:
+        require(all(info["testCatalogVersion"] == catalog for info in builds), "Test catalog version mismatch")
 
 
 if __name__ == "__main__":

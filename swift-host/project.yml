@@ -15,13 +15,14 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         DiehaoGitSHA: "$(DIEHAO_GIT_SHA)"
-        DiehaoTestCatalogVersion: 7
+        DiehaoTestCatalogVersion: 8
     sources:
       - App.swift
       - AcceptanceEngine.swift
       - AcceptanceCenter.swift
       - ProxyAcceptance.swift
       - AcceptanceRehearsal.swift
+      - AcceptanceLocalSafety.swift
       - AcceptanceBatchView.swift
       - DiagnosticRecorder.swift
       - DiagnosticReport.swift

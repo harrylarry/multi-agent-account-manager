@@ -32,11 +32,27 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["pollSnapshot": false]) { _, new in new }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["sseStatus": 403]) { _, new in new }).outcome, .fail)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete, requireLive: true).outcome, .unverified)
-        let live = complete.merging(["liveObserved": true, "overlapObserved": true, "mergedValid": true,
-                                     "interrupted": true, "reconnected": true]) { _, new in new }
+        let live = complete.merging(["liveObserved": true, "overlapObserved": true, "mergedValid": true]) { _, new in new }
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(live, requireLive: true).outcome, .pass)
-        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live.merging(["interrupted": false]) { _, new in new }, requireLive: true).outcome, .unverified)
-        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live.merging(["reconnected": false]) { _, new in new }, requireLive: true).outcome, .fail)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live, requireOutage: true).outcome, .unverified)
+        let restored = complete.merging(["interrupted": true, "reconnected": true]) { _, new in new }
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(restored, requireOutage: true).outcome, .pass)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(restored, requireLive: true).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(restored.merging(["reconnected": false]) { _, new in new }, requireOutage: true).outcome, .fail)
+    }
+
+    func testIntegratedLocalSafetyUsesOnlyIsolatedFixtures() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let plan = try AcceptanceLocalSafety.plan()
+        XCTAssertTrue(plan.catalog.cases.allSatisfy { $0.kind == .local })
+        let engine = try engine(root, plan.catalog.cases)
+        let runs = try await engine.runBatch([plan])
+        let run = try XCTUnwrap(runs.first)
+        XCTAssertEqual(Set(run.results.map(\.testID)), plan.selected)
+        XCTAssertEqual(run.results.map(\.outcome), [.pass, .pass, .pass])
+        XCTAssertTrue(run.results.allSatisfy { !$0.cleanupFailed })
+        XCTAssertEqual(run.batch?.authorizedTests, [])
     }
 
     func testMuseHistoryAcceptanceRequiresValidatedHistoryResponse() {

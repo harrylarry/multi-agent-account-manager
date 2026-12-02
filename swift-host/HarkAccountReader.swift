@@ -109,6 +109,8 @@ struct HarkAccountReader {
             return try await observeReplies(tier: nil, diagnostic: true, probe: probe)
         case "harkLiveAcceptance":
             return try await observeReplies(tier: nil, diagnostic: true, probe: probe, verifyLive: true)
+        case "harkOutageAcceptance":
+            return try await observeReplies(tier: nil, diagnostic: true, probe: probe, verifyOutage: true)
         case "observeTasks":
             let tier = tier ?? "watch"
             guard ["idle", "watch", "live"].contains(tier) else { throw SessionError(message: "任务监听档位无效") }
@@ -145,16 +147,16 @@ struct HarkAccountReader {
     }
 
     private func observeReplies(tier: String?, diagnostic: Bool = false, probe: DiagnosticProbe? = nil,
-                                verifyLive: Bool = false) async throws -> [String: Any] {
+                                verifyLive: Bool = false, verifyOutage: Bool = false) async throws -> [String: Any] {
         let thread = try await DiagnosticProbe.step(probe, .harkMain) { try await mainID() }
-        let interruption = verifyLive ? NetworkInterruption(probe: probe) : nil
+        let interruption = verifyOutage ? NetworkInterruption(probe: probe) : nil
         defer { interruption?.stop() }
         let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic,
-                                   probe: verifyLive ? probe : nil, interruption: interruption)
+                                   probe: verifyLive || verifyOutage ? probe : nil, interruption: interruption)
         let stream = try await DiagnosticProbe.step(probe, .harkSSE, validates: { (value: (String, Int?)) in
             value.1.map { (200..<300).contains($0) } == true
         }) {
-            let end = await observeStream(thread, collector: captured, seconds: verifyLive ? 60 : 12)
+            let end = await observeStream(thread, collector: captured, seconds: verifyLive || verifyOutage ? 60 : 12)
             return (end, await captured.status)
         }
         let streamEnd = stream.0
@@ -194,7 +196,6 @@ struct HarkAccountReader {
         }
         try Task.checkCancellation()
         if verifyLive {
-            let initialOK = stream.1.map { (200..<300).contains($0) } == true
             let deduplicated = duplicates.allSatisfy { id in tracker.completed.filter { $0 == id }.count == 1 }
             let validFrames = !tracker.rejectedFrame
             probe?.record(.harkLiveEvent, validFrames ? (liveCompletions.isEmpty ? .observed : .succeeded) : .failed,
@@ -204,10 +205,13 @@ struct HarkAccountReader {
             output["liveObserved"] = !liveCompletions.isEmpty
             output["overlapObserved"] = !duplicates.isEmpty
             output["mergedValid"] = validFrames && deduplicated
+        }
+        if verifyOutage {
+            let initialOK = stream.1.map { (200..<300).contains($0) } == true
             let interrupted = interruption?.restored == true && streamEnd == "network_interruption"
             output["interrupted"] = interrupted
             probe?.record(.harkTransportInterrupted, interrupted ? .succeeded : .observed)
-            if initialOK, output["error"] == nil {
+            if initialOK, interrupted, output["error"] == nil {
                 let reconnected = ReplyStream(conversation: thread, collectsReplies: false)
                 probe?.record(.harkReconnect, .started)
                 _ = await observeStream(thread, collector: reconnected, seconds: 6)
@@ -243,7 +247,7 @@ struct HarkAccountReader {
         private let lock = NSLock()
         private let probe: DiagnosticProbe?
         private var connected = false
-        // The outage window starts only after a real completion on this SSE connection.
+        private var receivedResponse = false
         private var armed = false
         private var sawDrop = false
         private var sawRestoration = false
@@ -254,13 +258,19 @@ struct HarkAccountReader {
             monitor.start(queue: DispatchQueue(label: "com.ldjx.hark.acceptance-network"))
         }
 
-        func arm() { lock.withLock { if connected { armed = true } } }
+        func arm() {
+            lock.withLock {
+                receivedResponse = true
+                armed = connected
+            }
+        }
         var restored: Bool { lock.withLock { sawRestoration } }
         func stop() { monitor.cancel() }
 
         private func update(connected: Bool) {
             lock.withLock {
                 self.connected = connected
+                if receivedResponse, connected, !sawDrop { armed = true }
                 guard armed, !sawRestoration else { return }
                 if !connected && !sawDrop {
                     sawDrop = true
@@ -308,14 +318,16 @@ struct HarkAccountReader {
         }
         func response(_ status: Int) {
             self.status = status
-            if (200..<300).contains(status) { probe?.record(.harkListening, .succeeded) }
+            if (200..<300).contains(status) {
+                interruption?.arm()
+                probe?.record(.harkListening, .succeeded)
+            }
         }
         func consume(_ frame: Data) {
             let hadCompletion = !tracker.completed.isEmpty
             tracker.apply(frame, polling: false)
             frames += 1
             if !hadCompletion && !tracker.completed.isEmpty {
-                interruption?.arm()
                 probe?.record(.harkCompletionSeen, .succeeded)
             }
         }

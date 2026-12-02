@@ -49,7 +49,7 @@ enum AcceptanceEngineError: Error {
 }
 
 enum AcceptanceScenario: String, Codable, Sendable {
-    case localOnly, proxyHTTP, proxyHTTPS, proxySOCKS5, engineIsolation, engineRetest, engineCancellation, engineInterruption
+    case localOnly, proxyHTTP, proxyHTTPS, proxySOCKS5, engineIsolation, engineRetest, engineCancellation, engineInterruption, providerSync
 }
 
 struct AcceptanceBatchContext: Codable, Sendable {
@@ -212,7 +212,7 @@ actor AcceptanceEngine {
     func runBatch(_ plans: [AcceptancePlan], rehearsals: Set<AcceptanceScenario> = []) async throws -> [AcceptanceRun] {
         let scenarios = plans.map(\.scenario)
         let allowed: [AcceptanceScenario] = [.engineCancellation, .engineInterruption]
-        guard !plans.isEmpty, scenarios.count <= 6, Set(scenarios).count == scenarios.count,
+        guard !plans.isEmpty, scenarios.count <= 7, Set(scenarios).count == scenarios.count,
               rehearsals.isSubset(of: allowed), rehearsals.isDisjoint(with: scenarios) else {
             throw AcceptanceEngineError.invalidCatalog
         }

@@ -104,7 +104,7 @@ struct DiagnosticReport {
 
     static func exportBatch(_ runs: [AcceptanceRun], snapshot: DiagnosticRecorder.Snapshot,
                             deviceModel: String, systemVersion: String) throws -> URL {
-        guard let batch = runs.first?.batch, !runs.isEmpty, runs.count <= 8,
+        guard let batch = runs.first?.batch, !runs.isEmpty, runs.count <= 9,
               runs.allSatisfy({ $0.batch?.id == batch.id && $0.finishedAt != nil }) else {
             throw AcceptanceEngineError.missingRun
         }
