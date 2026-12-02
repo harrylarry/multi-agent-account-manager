@@ -37,6 +37,16 @@ class AcceptanceImpactTest(unittest.TestCase):
                                                "DH-HARK-APPROVAL-01", "DH-NOTIFY-01", "DH-PLATFORM-UI-01",
                                                "DH-PROXY-DNS-01", "DH-PROXY-WEBVIEW-EXIT-01"])
 
+    def test_background_quota_changes_require_device_egress_evidence(self):
+        sources = "src-tauri/plugins/account-session/ios/Sources/"
+        for filename in ("QuotaSyncRunner.swift", "RecentAccountPages.swift"):
+            with self.subTest(filename=filename):
+                result = RECOMMEND([sources + filename])
+                self.assertEqual(result["unmappedPaths"], [])
+                self.assertEqual(result["localFixtures"], [])
+                self.assertEqual(result["gatedCases"], ["DH-ACCOUNT-ISOLATION-01", "DH-PROXY-DNS-01",
+                                                       "DH-PROXY-WEBVIEW-EXIT-01", "DH-QUOTA-01"])
+
 
 if __name__ == "__main__":
     unittest.main()
