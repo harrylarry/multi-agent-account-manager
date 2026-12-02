@@ -49,6 +49,7 @@
 - 不得向公开仓库、Issue、PR、Actions 日志或构建产物泄漏 Cookie、token、代理密码及真实账号隐私；不要随意 force-push 已公开提交。
 - 保留 iPhone App、Muse 与 Hark、WebView 会话及本机多账号隔离、切换、代理和额度同步。协作房间已取消。现行 iPhone 正式路线为同容器 Swift，逐版本设备结果独立记录。
 - `main` 的版本号、Bundle ID（`com.ldjx.accountmanager`）、签名与发布流程不随开发分支改动；Spike 版独立的 bundle id 只在 Spike 分支使用。
+- 新增或修改业务功能时随改动补齐适用的诊断事件、验收用例与回归测试。诊断采用允许列表和关联 ID。由用户主动导出并私下交接设备报告，按实际构建回填。[M1 诊断操作与格式](docs/acceptance/diagnostics-m1.md)
 
 ## 六、每次开始的动作
 

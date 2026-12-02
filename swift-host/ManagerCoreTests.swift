@@ -3,6 +3,58 @@ import CryptoKit
 @testable import DiehaoManager
 
 final class ManagerCoreTests: XCTestCase {
+    @MainActor
+    func testDiagnosticsExportUsesRealPreviewAndExcludesSensitiveInputs() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recorder = DiagnosticRecorder(directory: root)
+        let account = UUID()
+        let marker = "never-export-this-fixture-value"
+        let invalid = """
+        [{"name":"test","value":"\(marker)","domain":"invalid.example","path":"/"}]
+        """
+        XCTAssertEqual(try ManagerCookieCodec.observedPreview("sample=\(marker)", provider: "muse", accountID: account,
+                                                              recorder: recorder)["count"] as? Int, 1)
+        XCTAssertThrowsError(try ManagerCookieCodec.observedPreview(invalid, provider: "muse", accountID: account,
+                                                                   recorder: recorder))
+        let initial = await recorder.snapshot()
+        XCTAssertNil(initial.persistenceIssue)
+        let restored = await DiagnosticRecorder(directory: root).snapshot()
+        XCTAssertEqual(initial.events, restored.events)
+        XCTAssertEqual(Set(restored.events.compactMap(\.account)).count, 1)
+        XCTAssertNotEqual(restored.events.first?.account, account)
+        XCTAssertEqual(restored.events.filter { $0.kind == .failed }.map(\.stage), [.validateInput])
+        XCTAssertEqual(restored.events.filter { $0.kind == .failed }.map(\.code), [.domainOutsideProvider])
+        let scope = DiagnosticReport.Scope(from: .distantPast, through: .now, feature: .cookie, latestFailure: false)
+        let report = DiagnosticReport(snapshot: restored, scope: scope, deviceModel: "Fixture", systemVersion: "26.3")
+        let url = try report.export()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let archive = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        for sensitive in [marker, "invalid.example", account.uuidString] {
+            XCTAssertFalse(archive.contains(sensitive))
+        }
+        let attachment = XCTAttachment(contentsOfFile: url)
+        attachment.name = "diehao-diagnostic-swift-fixture"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testDiagnosticsRetainsOnlyConfiguredTailAndResolvesLatestFailureTrace() async {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recorder = DiagnosticRecorder(directory: root, limit: 3)
+        let trace = UUID()
+        recorder.record(.launch, .observed)
+        recorder.record(.decodeInput, .succeeded, traceID: trace)
+        recorder.record(.validateInput, .failed, traceID: trace, code: .inputRejected)
+        recorder.record(.active, .observed)
+        let snapshot = await recorder.snapshot()
+        XCTAssertEqual(snapshot.events.map(\.stage), [.decodeInput, .validateInput, .active])
+        let scope = DiagnosticReport.Scope(from: .now.addingTimeInterval(-60), through: .now,
+                                           feature: .cookie, latestFailure: true)
+        let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.3")
+        XCTAssertEqual(report.events.map(\.traceID), [trace, trace])
+    }
     func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
         XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
         let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }

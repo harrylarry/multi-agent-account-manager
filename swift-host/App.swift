@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import MetricKit
 
 @main
 struct DiehaoManagerApp: App {
@@ -8,15 +9,37 @@ struct DiehaoManagerApp: App {
     var body: some Scene {
         WindowGroup {
             ManagerScreen().ignoresSafeArea()
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                        DiagnosticRecorder.shared.record(.active, .observed)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                        DiagnosticRecorder.shared.record(.background, .observed)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                        DiagnosticRecorder.shared.record(.memoryWarning, .observed)
+                    }
         }
     }
 }
 
 @MainActor
-private final class ManagerAppDelegate: NSObject, UIApplicationDelegate {
+private final class ManagerAppDelegate: NSObject, UIApplicationDelegate, MXMetricManagerSubscriber {
     func application(_ application: UIApplication, willFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         ApprovalNotificationDelegate.configure()
+        DiagnosticRecorder.shared.record(.launch, .observed)
+        MXMetricManager.shared.add(self)
         return true
+    }
+
+    nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for payload in payloads {
+            if let count = payload.crashDiagnostics?.count, count > 0 {
+                DiagnosticRecorder.shared.record(.crashDelivery, .observed, observedCount: count)
+            }
+            if let count = payload.hangDiagnostics?.count, count > 0 {
+                DiagnosticRecorder.shared.record(.hangDelivery, .observed, observedCount: count)
+            }
+        }
     }
 }
 
@@ -68,7 +91,15 @@ final class ManagerController: UIViewController {
                 }
             }
             #endif
-            snapshot = try ManagerSnapshot.load(from: accountFile)
+            let trace = DiagnosticTrace()
+            trace.start(.readAccountSnapshot)
+            do {
+                snapshot = try ManagerSnapshot.load(from: accountFile)
+                trace.finish(.succeeded)
+            } catch {
+                trace.finish(.failed, code: .snapshotUnavailable)
+                throw error
+            }
         } catch {
             showError("无法读取原版账号资料。资料未修改。")
             return
@@ -239,6 +270,17 @@ final class ManagerController: UIViewController {
         view.backgroundColor = .systemBackground
         pin(label)
         startupError = label
+        #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
+        let diagnostics = UIButton(type: .system, primaryAction: UIAction(title: "日常故障诊断") { [weak self] _ in
+            self?.present(UIHostingController(rootView: DiagnosticView()), animated: true)
+        })
+        diagnostics.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(diagnostics)
+        NSLayoutConstraint.activate([
+            diagnostics.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            diagnostics.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32),
+        ])
+        #endif
     }
 
     private func applySession(_ payload: [String: Any]?, spec: IosAccountSessionSpec?, committed: Bool, notice: String?) {

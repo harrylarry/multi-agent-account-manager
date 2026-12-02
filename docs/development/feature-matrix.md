@@ -4,6 +4,49 @@
 
 E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试名或运行。正式包各项设备状态均为 UNVERIFIED，受外部条件阻断的路径用 BLOCKED 描述。历史回执仅对应原包。
 
+#52 M1 的 `DH-COOKIE-PREVIEW-01`（正式预览通过与外域拒绝）和 `DH-PLATFORM-DIAGNOSTICS-01`（重启保留、ZIP 导出和私有交接）在独立预览构建 `ea30190` 上获得 `DEVICE_VERIFIED`。两项由用户操作、仓库解析器取证。该回执对应此构建和场景。[M1 用例与证据约定](../acceptance/diagnostics-m1.md) · [验收进度](current-progress.md#52-里程碑)
+
+## #52 验收用例编号
+
+以下为现有功能预留首个稳定用例 ID。阶段是交付顺序。M1 两项已完成独立预览真机验证，其他用例保留为验收约定，设备结果按实际包独立记录。
+
+| 用例 ID | 阶段 | 预期证据与前置条件 |
+| --- | --- | --- |
+| DH-MUSE-AUTH-01 | M3 | 非主力测试账号的真实认证与失效分流，核对是否分配 VM，涉及分配先授权 |
+| DH-NOISE-01 | M3 | 转录用于 CI，真机核对 TLS/WSS、握手阶段及失败终止 |
+| DH-MUSE-SUB-01 | M3 | 授权会话的订阅、断线、重连与历史补采，核对未读去重 |
+| DH-SEND-01 | M3 | 授权后单账号发送一次，验证 ACK、会话归属与服务端可见结果 |
+| DH-SEND-LEDGER-01 | M3 | 隔离台账验证写前失败、重启 UNKNOWN、未决禁重发，真机覆盖受 #51 门禁 |
+| DH-RECONCILE-01 | M3 | 丢 ACK 后仅只读对账，验证错账号、错会话与 26 秒核对窗口 |
+| DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
+| DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
+| DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
+| DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
+| DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证导入回读、失败回滚、导出确认和剪贴板到期 |
+| DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
+| DH-ACCOUNT-UI-01 | M4 | 账号编辑、分组、时区、语言、搜索与返回，保留 #48 |
+| DH-QUOTA-01 | M3 | 观测原生额度与 WebView 回退，比对来源、未见值、陈旧数据和后台代理 |
+| DH-OVERVIEW-01 | M4 | 前台刷新、部分失败、导航和未读在各入口一致 |
+| DH-SESSIONS-01 | M4 | 隔离缓存验证旧数据迁移、来源优先级、重启与归属 |
+| DH-HARK-REST-01 | M3 | 授权样本验证 REST、SSE 与 poll 去重、失效和只读补查 |
+| DH-APPROVAL-01 | M4 | 授权低风险样本，复查归属、时限、预算、决策收据与禁重放，保留 #45 |
+| DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
+| DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
+| DH-FP-STREAM-01 | M3 | 授权限频探针、每题隔离及完成回复，区分实时流与补采，保留 #46 |
+| DH-FP-SCORE-01 | M3 | CI 对照向量与获授权完整样本评分，保留不足和取消状态 |
+| DH-HARK-PROOF-01 | M3 | 授权隔离单发并取得可独立核对的完整回复，保留 #49 |
+| DH-BACKUP-01 | M4 | 隔离备份资料、坏包、错口令、恢复回滚及人工配对 |
+| DH-UPGRADE-01 | M4 | 用一致签名和可恢复测试容器验证覆盖、迁移和重启，受 #51 门禁 |
+| DH-ROOM-CLEANUP-01 | M4 | 仅核对清理和保留范围，以合成台账及隔离旧容器验证 #44 |
+| DH-ARTIFACTS-01 | M4 | 对照现有会话入口的产物归属，未决预览按规格 |
+| DH-TASK-CANCEL-01 | M4 | 先验证远端入口与回执的可用性，再对已授权任务验收 |
+| DH-VM-CVM-01 | M3 | 等待可用授权样本和 TTL 证据，保留外部阻断，避免采集恢复密钥 |
+| DH-PLATFORM-DIAGNOSTICS-01 | M1 | iPhone 重启、实际 ZIP 分享、私有交接和 Codex 解析 |
+| DH-PLATFORM-UI-01 | M4 | 人工配合验证更新入口、登录弹窗、系统外观与无障碍 |
+| DH-FUTURE-SCOPE-01 | 待裁决 | 仅保留追溯编号，按产品裁决确定后续范围 |
+
+## 迁移与历史证据
+
 | 功能 ID／有效性 | 原 Tauri（#15/#16） | 独立 Swift 原型 | 正式 Swift（#39） | 自动化和 CI | 真机证据及下一步 |
 | --- | --- | --- | --- | --- | --- |
 | DH-MUSE-AUTH／有效 | muse-native/control_plane.rs、cookie.rs、gateway.rs，#15/9f45a8e | T2 MuseCookies、T10 MuseActivityTransport | MuseAccountReader.connect、ManagerSessions.query、共享 AccountSessionCoordinator | Tauri d32511e 构建；Swift E2 用协议转录和合成登录，真实认证属 E1 | d32511e Noise/Ping 实机通过；正式需 #41/#42 真实登录及认证失效 |

@@ -668,6 +668,13 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       }
     }
 
+    #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+    // The parked view retains its store, but fixture controls belong to the new controller.
+    if useSessionFixture, let entryURL = URL(string: spec.entryUrl) {
+      showSessionFixture(webView, spec: spec, entry: entryURL)
+      return
+    }
+    #endif
     if let restoredUrl = cached?.url {
       committedAuthority = authority(of: restoredUrl)
       AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: restoredUrl.absoluteString)
@@ -683,12 +690,6 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       }
       var request = URLRequest(url: entryURL)
       if let language = spec.language { request.setValue(language, forHTTPHeaderField: "Accept-Language") }
-      #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
-      if useSessionFixture {
-        showSessionFixture(webView, spec: spec, entry: entryURL)
-        return
-      }
-      #endif
       webView.load(request)
     }
   }

@@ -52,7 +52,10 @@ enum ManagerCookieCodec {
 
     private static let invalid = SessionError(message: "Cookie 格式或属性无效")
 
-    static func parse(_ raw: String, provider: String, now: Date = .now) throws -> [Entry] {
+    static func parse(_ raw: String, provider: String, now: Date = .now,
+                      stage: ((DiagnosticStage) -> Void)? = nil,
+                      rejection: ((DiagnosticCode) -> Void)? = nil) throws -> [Entry] {
+        stage?(.readInput)
         let scope = try scope(for: provider)
         guard raw.utf8.count <= 256 * 1024 else { throw SessionError(message: "Cookie 输入过大") }
         let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \r\n"))
@@ -60,6 +63,7 @@ enum ManagerCookieCodec {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SessionError(message: "请先粘贴要预览的 Cookie。下方预览只检查输入框里的内容。")
         }
+        stage?(.decodeInput)
         let entries: [Entry]
         if input.hasPrefix("[") || input.hasPrefix("{") {
             entries = try parseJSON(input, provider: provider)
@@ -68,17 +72,40 @@ enum ManagerCookieCodec {
         } else {
             entries = try parseHeader(input, host: scope[0])
         }
+        stage?(.validateInput)
         guard (1...256).contains(entries.count) else { throw invalid }
         var seen = Set<[String]>()
         return try entries.map { entry in
-            let normalized = try validate(entry, scope: scope, now: now)
+            let normalized = try validate(entry, scope: scope, now: now, rejection: rejection)
             guard seen.insert(normalized.key).inserted else { throw invalid }
             return normalized
         }
     }
 
     static func preview(_ raw: String, provider: String) throws -> [String: Any] {
-        let entries = try parse(raw, provider: provider)
+        try preview(raw, provider: provider, stage: nil)
+    }
+
+    @MainActor
+    static func observedPreview(_ raw: String, provider: String, accountID: UUID? = nil,
+                                recorder: DiagnosticRecorder = .shared) throws -> [String: Any] {
+        let trace = DiagnosticTrace(recorder: recorder, accountID: accountID)
+        trace.observed(.previewTapped)
+        var code = DiagnosticCode.inputRejected
+        do {
+            let result = try preview(raw, provider: provider, stage: { trace.start($0) }, rejection: { code = $0 })
+            trace.finish(.succeeded)
+            return result
+        } catch {
+            trace.finish(.failed, code: code)
+            throw error
+        }
+    }
+
+    private static func preview(_ raw: String, provider: String,
+                                stage: ((DiagnosticStage) -> Void)?,
+                                rejection: ((DiagnosticCode) -> Void)? = nil) throws -> [String: Any] {
+        let entries = try parse(raw, provider: provider, stage: stage, rejection: rejection)
         return ["count": entries.count, "domains": Set(entries.map(\.host)).sorted(),
                 "nextExpiry": entries.compactMap(\.expirationDate).min() as Any? ?? NSNull()]
     }
@@ -188,13 +215,15 @@ enum ManagerCookieCodec {
         }
     }
 
-    private static func validate(_ original: Entry, scope: [String], now: Date) throws -> Entry {
+    private static func validate(_ original: Entry, scope: [String], now: Date,
+                                 rejection: ((DiagnosticCode) -> Void)? = nil) throws -> Entry {
         var entry = original
         entry.domain = entry.domain.lowercased()
         let host = entry.host
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard scope.contains(where: { host == $0 || host.hasSuffix("." + $0) }),
               labels.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { isAlphanumeric($0) || $0 == 45 } }) else {
+            rejection?(.domainOutsideProvider)
             throw SessionError(message: "Cookie 包含当前服务范围之外的域名")
         }
         let punctuation = "!#$%&'*+-.^_`|~".utf8
