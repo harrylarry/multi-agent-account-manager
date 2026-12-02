@@ -170,12 +170,17 @@ final class ManagerCoreTests: XCTestCase {
         try store.addProfile(provider: "hark", id: hark, options: ["alias": "Fixture Hark"], route: nil)
         XCTAssertEqual(store.groups["muse"], ["Fixture"])
         XCTAssertNil(store.groups["hark"])
+        try store.edit(provider: "hark", id: hark, alias: "Fixture Hark", group: "Fixture",
+                       timezone: "America/New_York", language: nil)
         XCTAssertEqual(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"] as? String, "Asia/Tokyo")
         XCTAssertThrowsError(try store.deleteGroup(provider: "muse", name: "Fixture"))
         try store.edit(provider: "muse", id: muse, alias: "Fixture Muse", group: "", timezone: "", language: nil)
         try store.deleteGroup(provider: "muse", name: "Fixture")
         XCTAssertEqual(store.groups["muse"], [])
         XCTAssertNil(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"])
+        XCTAssertEqual(store.groups["hark"], ["Fixture"])
+        let harkAccount = store.accounts[try store.index(provider: "hark", id: hark)]
+        XCTAssertEqual(harkAccount["timezone"] as? String, "America/New_York")
     }
 
     func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
