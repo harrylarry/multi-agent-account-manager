@@ -40,6 +40,8 @@ M3-C 首批 Hark 只读验收接入会话列表、未读，以及 REST、SSE 响
 
 `8de6746` 两份真机报告共 60 条事件、7 项 PASS。HTTPS Noise 三个握手阶段与 Ping 均通过。Hark 的会话列表、未读、REST 主会话、SSE HTTP 响应与 poll 快照通过。DNS 泄漏及故障后的 fail-closed 继续 `UNVERIFIED`。[真机回执](../acceptance/gateway-and-sync-m3c.md#独立预览真机回执)
 
+M3-C 集中候选接入 Hark 实时完成、SSE/poll 去重与一次重开订阅，以及 Muse 一次租约内的正式历史、原生未读本机写回和订阅观察。缺失实时样本明确记 `UNVERIFIED`。DNS 和 fail-closed 继续等待独立观测。[实时同步验收步骤](../acceptance/gateway-and-sync-m3c.md#hark-与-muse-实时同步验收) · [候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46777990904)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

@@ -28,3 +28,18 @@
 已打开的 SSE HTTP 响应只覆盖连接入口。实时结束事件、重复帧跨传输去重、断线重连、前台补查后的账号卡片与未读更新、Muse 订阅与历史补采仍需相应样本和真机回执。
 
 使用 `python scripts/parse-diagnostics.py REPORT.zip --require-sha COMMIT_SHA` 核对上述报告。两个入口的新增真机证据均按实际构建和场景记录。
+
+## Hark 与 Muse 实时同步验收
+
+集中候选 `5d8e85a414732eba9dbe1d55ebd4099f4447785f` 使用清单 v6。其 iOS 模拟器、Linux Swift 同步状态回归和 Swift ZIP 解析通过。独立 arm64 未签名 IPA 已校验包内 SHA，并随附 IPA SHA-256 文件。[候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46777990904) · [IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46777990904/artifacts/15553864504)
+
+在「管理 → 开发者验收」选择已授权的非主力 Hark 和 Muse 账号，使用各自已有的测试会话。点「运行实时同步验收」并确认。可运行一个或两个服务，结束后选该次记录的「导出验收 ZIP」，私下交付一次。验收工具本身不发送消息、不审批。要验证实时完成，需要在观察窗口内出现已获授权的测试任务完成。
+
+| 检查 | 通过需要的证据 |
+| --- | --- |
+| Hark 实时与去重 | 先用正式 SSE 观察约 18 秒。至少一条实时完成在随后正式 poll 中再次出现，合并结果中该完成只计一次。报告只记布尔意义对应的阶段状态。没有适用样本时为 `UNVERIFIED`。 |
+| Hark 恢复 | 首轮流结束并完成 poll 后走一次独立 SSE 订阅，窗口约 6 秒，要求 2xx 与可核验快照。这个场景验证重开订阅。网络故障、系统后台和重连期间无丢失仍需要对应实测。 |
+| Muse 历史和订阅 | 最多一次 VM 租约。在正式网关读取最近会话或主会话历史，读取原生未读，并观察约 18 秒的订阅。只有合法历史应答和订阅成功才通过各阶段。未观察到实时完成时，整项保留 `UNVERIFIED`。 |
+| Muse 未读写回 | 使用正式未读保存路径更新所选测试账号，发送本机界面更新，重读账号文件核对字段。同步中账号路由或未读状态变化会阻断覆盖。 |
+
+报告仅记录阶段、允许列表内的错误码和验收状态。DNS 和代理故障后的 fail-closed 继续为 `UNVERIFIED`。
