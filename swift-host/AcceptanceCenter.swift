@@ -71,7 +71,7 @@ enum AcceptanceCenter {
                 return try await sessions.acceptanceMuseGateway(account, context: context)
                     ? .init(.pass) : .init(.fail, .assertion)
             })
-        let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 2, kind: .sideEffect,
+        let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 3, kind: .sideEffect,
             dependencies: [accountID], afterIfSelected: [harkLiveID, harkOutageID], resources: resources.union([.sharedNetwork]),
             timeout: .seconds(115), operation: { context in
                 guard let account else { return .init(.blocked, .prerequisite) }

@@ -15,7 +15,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         DiehaoGitSHA: "$(DIEHAO_GIT_SHA)"
-        DiehaoTestCatalogVersion: 9
+        DiehaoTestCatalogVersion: 10
     sources:
       - App.swift
       - AcceptanceEngine.swift

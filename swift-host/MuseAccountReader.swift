@@ -423,14 +423,20 @@ struct MuseAccountReader {
         }
     }
 
-    private func readForegroundHistory(_ gateway: Gateway, thread: UUID?, primary: Bool, parkedAt: UInt64) async throws -> [String: Any] {
+    private func readForegroundHistory(_ gateway: Gateway, thread: UUID?, primary: Bool, parkedAt: UInt64,
+                                       collectCompletions: Bool = false) async throws -> [String: Any] {
         let hasTarget = thread != nil || primary
         var state = hasTarget ? "history_unavailable" : "no_thread"
         if hasTarget {
             var path = "/chat/history?limit=30&transcript_mode=messages"
             if let thread { path += "&session_id=\(thread.uuidString.lowercased())" }
             if let data = try? await gateway.request(path),
-               let completed = Self.historyCompletion(data, thread: thread, after: parkedAt) {
+               let history = Self.historyEvidence(data, thread: thread, after: parkedAt) {
+                let completed = history.latest
+                if collectCompletions {
+                    return ["state": completed == nil ? "history_no_completion" : "history_completed",
+                            "completionIDs": history.completed]
+                }
                 if let completed { return ["completed": completed, "state": "history_completed"] }
                 state = "history_no_completion"
             }
@@ -461,7 +467,8 @@ struct MuseAccountReader {
             let history = try await DiagnosticProbe.step(probe, .museHistory, validates: {
                 Self.historyObserved($0)
             }) {
-                try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt)
+                try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt,
+                                                collectCompletions: true)
             }
             let unread = try await DiagnosticProbe.step(probe, .museUnreadRead) {
                 let response = try await gateway.request("/chat/unread-count")
@@ -478,13 +485,15 @@ struct MuseAccountReader {
             var observedHistory = history
             if live {
                 observedHistory = try await DiagnosticProbe.step(probe, .museHistory, validates: { Self.historyObserved($0) }) {
-                    try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt)
+                    try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt,
+                                                    collectCompletions: true)
                 }
             }
-            let completion = observedHistory["completed"] as? String
-            let matched = completion.map(evidence.completions.contains) == true
+            let recovered = Self.newHistoryCompletions(before: history["completionIDs"] as? Set<String>,
+                                                       after: observedHistory["completionIDs"] as? Set<String>)
+            let matched = recovered.map { !$0.isDisjoint(with: evidence.completions) } == true
             if Self.historyObserved(observedHistory) {
-                probe?.record(.museHistoryCompletion, completion == nil ? .observed : .succeeded)
+                probe?.record(.museHistoryCompletion, recovered?.isEmpty == false ? .succeeded : .observed)
                 if live { probe?.record(.museHistorySameCompletion, matched ? .succeeded : .observed) }
             }
             return ["historyObserved": Self.historyObserved(observedHistory), "unread": unread,
@@ -603,7 +612,12 @@ struct MuseAccountReader {
         keys.lazy.compactMap { row[$0] as? String }.first { !$0.isEmpty }
     }
 
-    static func historyCompletion(_ data: Data, thread: UUID?, after parkedAt: UInt64) -> String?? {
+    static func newHistoryCompletions(before: Set<String>?, after: Set<String>?) -> Set<String>? {
+        guard let before, let after else { return nil }
+        return after.subtracting(before)
+    }
+
+    static func historyEvidence(_ data: Data, thread: UUID?, after parkedAt: UInt64) -> (latest: String?, completed: Set<String>)? {
         guard let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               raw["ok"] as? Bool != false, raw["error"] == nil || raw["error"] is NSNull,
               let payload = (raw["result"] ?? raw) as? [String: Any],
@@ -613,6 +627,7 @@ struct MuseAccountReader {
         var expected = thread ?? envelope
         var user: String?
         var completion: String?
+        var completed = Set<String>()
         for row in events.sorted(by: { (Self.uint($0["seq"]) ?? 0) < (Self.uint($1["seq"]) ?? 0) }) {
             guard let kind = row["event_name"] as? String, ["message.user", "message.assistant"].contains(kind) else { continue }
             let body = row["payload"] as? [String: Any] ?? [:]
@@ -632,9 +647,10 @@ struct MuseAccountReader {
             if ["completed", "complete", "done", "finished"].contains(status),
                let time = uint(row["occurred_at_ms"]), time >= parkedAt {
                 completion = id
+                completed.insert(id)
             }
         }
-        return .some(completion)
+        return (completion, completed)
     }
 
     private static func uint(_ value: Any?) -> UInt64? {
