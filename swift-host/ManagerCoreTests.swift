@@ -818,6 +818,54 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testEncryptedRestoreRequiresConsentAndKeepsExistingAccount() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        let existing = try ManagerSnapshot.editFile(url) { file in
+            let id = try file.reserveAccount(provider: "hark")
+            try file.addProfile(provider: "hark", id: id, options: ["alias": "Keep fixture"], route: nil)
+            return id
+        }
+        let id = UUID().uuidString.lowercased()
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: url, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let profile = ManagerBackup.Profile(providerId: "muse", uuid: id, alias: "Restore fixture",
+            group: "Fixture", timezone: "Asia/Shanghai", language: "zh-CN", lastMuseThread: nil, createdAtMs: 1,
+            proxyEndpoint: "socks5://127.0.0.1:1", proxyRequiresAuth: true, proxyEnabled: true, proxyPoolEntryId: nil)
+        let secret = UUID().uuidString
+        let credential = ManagerBackup.Credential(uuid: id, cookies: [], proxy: .init(username: "fixture", password: secret))
+        let backup = ManagerBackup(accounts: [profile], includesGroups: true, includesProxyEndpoints: true,
+                                   proxyPool: nil, expiresAtMs: nil, credentials: [credential])
+        let password = UUID().uuidString
+        let encrypted = try ManagerBackupCodec.encrypt(backup, password: password)
+        let preview = try await sessions.backupPreview(encrypted: encrypted, password: password)
+        let checksum = try XCTUnwrap(preview["checksum"] as? String)
+        let original = try Data(contentsOf: url)
+        let reference = "proxy-\(id)"
+        do {
+            _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                                 overwrite: true, confirmedCredentials: false)
+            XCTFail("Restore accepted credentials without confirmation")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "请从文件重新预览并确认本次凭据恢复范围")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        XCTAssertNil(AccountProxyKeychain.read(account: reference))
+
+        _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                             overwrite: true, confirmedCredentials: true)
+        let reopened = try ManagerAccountFile.load(url)
+        let keys = Set(reopened.accounts.compactMap { $0["uuid"] as? String })
+        XCTAssertEqual(keys, [existing, id])
+        XCTAssertTrue(reopened.pendingCleanup.isEmpty)
+        XCTAssertTrue(AccountProxyKeychain.read(account: reference) == secret)
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains(secret))
+        try await sessions.removeAccount(provider: "muse", id: id)
+        XCTAssertNil(AccountProxyKeychain.read(account: reference))
+    }
+
+    @MainActor
     func testBackupRestoreRequiresNewPreviewAfterLocalProxyPoolChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

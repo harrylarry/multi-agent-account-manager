@@ -2,13 +2,14 @@ name: Isolated Swift migration pair
 
 on:
   push:
-    branches: ['verify/issue-52-consolidated-product']
+    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-simulator']
 
 permissions:
   contents: read
 
 jobs:
   isolated-migration-pair:
+    if: github.ref_name == 'verify/issue-52-consolidated-product'
     runs-on: macos-15-intel
     timeout-minutes: 25
     strategy:
@@ -42,3 +43,55 @@ jobs:
           name: diehao-migration-test-${{ matrix.generation }}-unsigned
           path: ${{ runner.temp }}/diehao-migration-test-${{ matrix.generation }}-unsigned.ipa*
           if-no-files-found: error
+  simulator-upgrade:
+    if: github.ref_name == 'verify/issue-52-migration-simulator'
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 6fef3051b40df5934ef0653b440b4caa370f5a0e
+          path: migration-baseline
+      - name: Install both versions in one simulator container and check migrated files
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bash scripts/test-isolated-simulator-upgrade.sh
+  simulator-restore:
+    if: github.ref_name == 'verify/issue-52-migration-simulator'
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check actual encrypted restore, consent and Keychain readback
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+            swift-host/project.yml > swift-host/project-isolated-simulator.yml
+          xcodegen generate --spec swift-host/project-isolated-simulator.yml
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, rows in devices.items() if runtime.endswith(".iOS-26-2")
+                     for d in rows if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testEncryptedRestoreRequiresConsentAndKeepsExistingAccount \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupRestoreRequiresNewPreviewAfterLocalProxyPoolChanges \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testMetadataRestoreWithProviderConflictRollsBackEarlierChanges \
+            -resultBundlePath "$RUNNER_TEMP/IsolatedRestore.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: isolated-restore-xcresult
+          path: ${{ runner.temp }}/IsolatedRestore.xcresult
+          if-no-files-found: ignore
