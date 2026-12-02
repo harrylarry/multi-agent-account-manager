@@ -50,7 +50,7 @@ final class AcceptanceEngineTests: XCTestCase {
         let runs = try await engine.runBatch([plan])
         let run = try XCTUnwrap(runs.first)
         XCTAssertEqual(Set(run.results.map(\.testID)), plan.selected)
-        XCTAssertEqual(run.results.map(\.outcome), [.pass, .pass, .pass])
+        XCTAssertEqual(run.results.map(\.outcome), [.pass, .pass, .pass, .pass])
         XCTAssertTrue(run.results.allSatisfy { !$0.cleanupFailed })
         XCTAssertEqual(run.batch?.authorizedTests, [])
     }

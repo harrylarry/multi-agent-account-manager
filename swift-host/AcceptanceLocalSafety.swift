@@ -6,26 +6,30 @@ enum AcceptanceLocalSafety {
             AcceptanceCase(id: "DH-SEND-LEDGER-01", feature: "DH-SEND-LEDGER", issue: 43, version: 1,
                 kind: .local, operation: { context in
                     try await checkLedger(context)
-                }, cleanup: { context in
-                    let directory = ledgerDirectory(context)
-                    do { try FileManager.default.removeItem(at: directory) }
-                    catch let error as CocoaError where error.code == .fileNoSuchFile { return }
-                }),
+                }, cleanup: { context in try removeFixture(context) }),
             AcceptanceCase(id: "DH-RECONCILE-MATCH-01", feature: "DH-RECONCILE", issue: 43, version: 1,
                 kind: .local, operation: { _ in checkReconciliation() }),
             AcceptanceCase(id: "DH-BACKUP-CODEC-01", feature: "DH-BACKUP", issue: 41, version: 1,
                 kind: .local, operation: { _ in try checkBackup() }),
+            AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
+                kind: .local, operation: { context in try checkAccountRouting(context) },
+                cleanup: { context in try removeFixture(context) }),
         ]
         return AcceptancePlan(scenario: .localOnly, catalog: try AcceptanceCatalog(cases), selected: Set(cases.map(\.id)))
     }
 
-    private static func ledgerDirectory(_ context: AcceptanceContext) -> URL {
+    private static func fixtureDirectory(_ context: AcceptanceContext) -> URL {
         FileManager.default.temporaryDirectory.appending(path: "diehao-acceptance-\(context.traceID.uuidString)")
+    }
+
+    private static func removeFixture(_ context: AcceptanceContext) throws {
+        do { try FileManager.default.removeItem(at: fixtureDirectory(context)) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { return }
     }
 
     @MainActor
     private static func checkLedger(_ context: AcceptanceContext) throws -> AcceptanceVerdict {
-        let accountFile = ledgerDirectory(context).appending(path: "accounts.json")
+        let accountFile = fixtureDirectory(context).appending(path: "accounts.json")
         let account = UUID().uuidString
         let other = UUID().uuidString
         let conversation = UUID().uuidString
@@ -77,6 +81,37 @@ enum AcceptanceLocalSafety {
             restored.accounts.first?.alias == profile.alias && restored.credentials == nil &&
             rejects({ try ManagerBackupCodec.decrypt(encoded, password: password + "wrong") }) &&
             rejects({ try ManagerBackupCodec.decrypt(corrupted, password: password) }))
+    }
+
+    private static func checkAccountRouting(_ context: AcceptanceContext) throws -> AcceptanceVerdict {
+        let file = fixtureDirectory(context).appending(path: "accounts.json")
+        let (muse, hark) = try ManagerSnapshot.editFile(file) { store in
+            let muse = try store.reserveAccount(provider: "muse")
+            let hark = try store.reserveAccount(provider: "hark")
+            try store.addProfile(provider: "muse", id: muse, options: ["alias": "Fixture Muse"], route: nil)
+            try store.addProfile(provider: "hark", id: hark, options: ["alias": "Fixture Hark"], route: nil)
+            for index in store.accounts.indices { store.accounts[index]["authState"] = "authenticated" }
+            return (muse, hark)
+        }
+        let store = try ManagerAccountFile.load(file)
+        let museRoute = try store.authenticatedRouting(provider: "muse", id: muse)
+        try ManagerSnapshot.editFile(file) { store in
+            try store.applyUnread(provider: "muse", id: muse, context: museRoute, count: 7)
+            try store.edit(provider: "muse", id: muse, alias: "Fixture Muse", group: nil, timezone: "Asia/Shanghai", language: nil)
+        }
+        let prior = try Data(contentsOf: file)
+        let crossAccount = rejects {
+            try ManagerSnapshot.editFile(file) { try $0.applyUnread(provider: "hark", id: hark, context: museRoute, count: 7) }
+        }
+        let stale = rejects {
+            try ManagerSnapshot.editFile(file) { try $0.applyUnread(provider: "muse", id: muse, context: museRoute, count: 0) }
+        }
+        let reloaded = try ManagerAccountFile.load(file)
+        let museRow = reloaded.accounts[try reloaded.index(provider: "muse", id: muse)]
+        let harkRow = reloaded.accounts[try reloaded.index(provider: "hark", id: hark)]
+        let unchanged = try Data(contentsOf: file) == prior
+        return verdict(crossAccount && stale && unchanged && museRow["hasUnreadReply"] as? Bool == true &&
+                       harkRow["hasUnreadReply"] as? Bool == false)
     }
 
     private static func rejects<T>(_ operation: () throws -> T) -> Bool {

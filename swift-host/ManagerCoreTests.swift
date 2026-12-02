@@ -119,6 +119,28 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLegacyRoomEntryCannotHideDuplicateSendID() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let account = root.appending(path: "accounts.json")
+        let journal = root.appending(path: "send-ledger.json")
+        let duplicate = Data("""
+        {"version":1,"attempts":[
+            {"send_id":"collision","account_uuid":"account","conversation_id":"room","digest":"retired","started_at_ms":1,
+             "status":"IN_FLIGHT","kind":"ROOM_MESSAGE"},
+            {"send_id":"collision","account_uuid":"account","conversation_id":"thread","digest":"ordinary","started_at_ms":2,
+             "status":"IN_FLIGHT","kind":"NEW_MUSE_CONVERSATION"}
+        ]}
+        """.utf8)
+        try duplicate.write(to: journal)
+        let ledger = ManagerSendLedger(accountFile: account)
+        XCTAssertTrue(ledger.unavailable)
+        XCTAssertThrowsError(try ledger.begin(account: "account", kind: .muse, text: "new", conversation: "thread"))
+        XCTAssertEqual(try Data(contentsOf: journal), duplicate)
+    }
+
+    @MainActor
     func testSendLedgerFailsClosedWhenCorruptOrCannotWrite() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

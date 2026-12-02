@@ -64,11 +64,11 @@ final class ManagerSendLedger {
         do {
             let data = try Data(contentsOf: file)
             journal = try JSONDecoder().decode(Journal.self, from: data)
-            let originalCount = journal.attempts.count
-            journal.attempts.removeAll { $0.kind == .room }
             guard journal.version == 1, Set(journal.attempts.map(\.sendID)).count == journal.attempts.count else {
                 throw SessionError(message: "发送台账版本或标识无效")
             }
+            let originalCount = journal.attempts.count
+            journal.attempts.removeAll { $0.kind == .room }
             var restored = journal.attempts.count != originalCount
             for index in journal.attempts.indices where [.prepared, .inFlight].contains(journal.attempts[index].status) {
                 journal.attempts[index].status = .unknown

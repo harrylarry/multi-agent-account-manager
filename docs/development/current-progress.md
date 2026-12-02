@@ -46,6 +46,12 @@ M3-C 集中候选接入 Hark 实时完成、SSE/poll 去重与一次重开订阅
 
 `d4fab2d` 定向复验将 Hark 和 Muse 顺序放入同一份报告。Hark 要求实际完成与 SSE/poll 重叠、设备网络断开/恢复、原 SSE 网络中断和恢复快照。Muse 在同一租约内比对订阅完成与历史补查，区分历史响应、发现新完成和同一完成。等候真实事件样本，DNS 与 fail-closed 继续 `UNVERIFIED`。[定向复验步骤](../acceptance/gateway-and-sync-m3c.md#有实时完成的定向复验)
 
+v7 真机回执已通过构建 SHA 和清单一致性检查。53 条事件证实账号前置、Hark 启动同步与 Muse 订阅、历史响应及本机未读读回。实时完成样本缺失，旧 Hark 断网窗口未启动。DNS 与 fail-closed 继续 `UNVERIFIED`。[#52 关联回执](https://github.com/harrylarry/multi-agent-account-manager/commit/bef2e250f46c348fe6a2b97e9184c5b535c73123)
+
+清单 v8 的集中候选拆分 Hark 实时去重与实际断网恢复，两者各自取证。批次可同时纳入 M2 演练、既有代理探测、Hark/Muse 同步、M3-D 隔离发送台账与 Muse 对账匹配、M4 备份编解码正反例。同期在临时树 `2f64065` 集成 #51，执行 Swift 测试、隔离历史资料回归和未签名同 Bundle ID 构建。模拟器、合成测试及构建检查各存独立证据。真实发送、指纹、真实备份恢复、正式同容器升级及签名凭据仍需对应授权和安全条件。[集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46856590272)
+
+M5 的解析器输出稳定失败键及对应 Issue，要求清单版本时会核对导出、运行和全部事件。CI 按实际 Git 变更生成 `acceptance-impact.json`，给出本机夹具回归、需门禁的用例以及尚未映射的文件。工具可在仓库中运行 `python3 scripts/recommend-acceptance.py --base <baseline> --head <candidate>`。
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
