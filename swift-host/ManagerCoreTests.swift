@@ -162,6 +162,25 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .muse, text: "fixture", conversation: "new"))
         XCTAssertTrue(initiallyWritable.unavailable)
         XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .hark, text: "another", conversation: "new"))
+
+        // A successful reservation must not permit a send if its IN_FLIGHT write fails.
+        try FileManager.default.removeItem(at: journal)
+        let reserved = ManagerSendLedger(accountFile: file)
+        let entry = try reserved.begin(account: "account", kind: .hark, text: "reserved fixture", conversation: "new")
+        let savedReservation = root.appending(path: "prepared-fixture.json")
+        try FileManager.default.moveItem(at: journal, to: savedReservation)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try reserved.transition(entry.sendID, to: .inFlight, conversation: "target"))
+        XCTAssertTrue(reserved.unavailable)
+        try FileManager.default.removeItem(at: journal)
+        try FileManager.default.moveItem(at: savedReservation, to: journal)
+
+        let restarted = ManagerSendLedger(accountFile: file)
+        XCTAssertFalse(restarted.unavailable)
+        let pending = try XCTUnwrap(restarted.pending(account: "account", kind: .hark, text: "reserved fixture"))
+        XCTAssertEqual(pending.sendID, entry.sendID)
+        XCTAssertEqual(pending.status, .unknown)
+        XCTAssertThrowsError(try restarted.begin(account: "account", kind: .hark, text: "reserved fixture", conversation: "new"))
     }
 
     func testRetiredRoomFilesCleanupDoesNotTouchOrdinaryData() throws {
