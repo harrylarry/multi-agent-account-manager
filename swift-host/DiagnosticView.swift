@@ -106,7 +106,7 @@ struct DiagnosticView: View {
     }
 }
 
-private struct DiagnosticShareSheet: UIViewControllerRepresentable {
+struct DiagnosticShareSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
