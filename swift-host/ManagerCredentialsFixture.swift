@@ -59,8 +59,8 @@ enum ManagerCredentialsFixture {
         let expiry = Int(Date().addingTimeInterval(86_400).timeIntervalSince1970)
         let fixtureUUID = muse["uuid"] as? String ?? ""
         let raw = """
-        [{"name":"diehao_fixture_session","value":"\(fixtureUUID)","domain":"muse.ai","path":"/","secure":true,"expirationDate":\(expiry)},
-         {"name":"fixture_meta","value":"sample","domain":".meta.com","path":"/","secure":true,"expirationDate":\(expiry)}]
+        [{"name":"diehao_fixture_session","value":"\(fixtureUUID)","domain":"muse.ai","path":"/","secure":true,"sameSite":"Strict","expirationDate":\(expiry)},
+         {"name":"fixture_meta","value":"sample","domain":".meta.com","path":"/","secure":true,"sameSite":"Lax","expirationDate":\(expiry)}]
         """
         let preview = try await command("preview_account_cookies", ["providerId": "muse", "raw": raw])
         try verify(Set(preview["domains"] as? [String] ?? []) == ["muse.ai", "meta.com"], "Muse 双域预览")
@@ -75,6 +75,9 @@ enum ManagerCredentialsFixture {
         try verify(exported["count"] as? Int == 2 && exported.count == 2, "导出只回传计数")
         guard let clipboard = UIPasteboard.general.string else { throw SessionError(message: "导出剪贴板为空") }
         defer { UIPasteboard.general.items = [] }
+        let exportedCookies = try ManagerCookieCodec.parse(clipboard, provider: "muse")
+        try verify(exportedCookies.first(where: { $0.host == "muse.ai" })?.sameSite == "Strict" &&
+                   exportedCookies.first(where: { $0.host == "meta.com" })?.sameSite == "Lax", "双域 Cookie 保留 SameSite")
         let reimportPreview = try await command("preview_account_cookies", ["providerId": "muse", "raw": clipboard])
         try verify(Set(reimportPreview["domains"] as? [String] ?? []) == ["muse.ai", "meta.com"], "剪贴板可重新导入双域")
         let reimported = try await command("transfer_account_cookies", muse.merging(["raw": clipboard]) { _, new in new })
