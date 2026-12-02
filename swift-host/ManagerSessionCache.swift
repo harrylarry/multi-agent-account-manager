@@ -171,8 +171,12 @@ final class ManagerSessionCache {
             config.setURLSchemeHandler(self, forURLScheme: "tauri")
             let view = WKWebView(frame: .zero, configuration: config)
             view.navigationDelegate = self
+            var timeout = Duration.seconds(8)
+            #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
+            if ProcessInfo.processInfo.environment["DIEHAO_LEGACY_CACHE_FIXTURE"] != nil { timeout = .seconds(25) }
+            #endif
             let timer = Task {
-                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                do { try await Task.sleep(for: timeout) } catch { return }
                 finish(.unavailable)
             }
             defer {

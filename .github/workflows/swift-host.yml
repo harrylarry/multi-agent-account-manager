@@ -188,6 +188,8 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
       - name: Test native manager and UIKit navigation
+        env:
+          SWIFT_SUITE: ${{ matrix.suite }}
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
@@ -226,6 +228,9 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
             )
+            if [[ "$SWIFT_SUITE" == native-ui ]]; then
+              tests+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
+            fi
           fi
           if [[ "$FORMAL_INTEGRATION" == true ]]; then
             ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceBatchRunsLocalIsolationAndTargetedRetest)
@@ -233,8 +238,7 @@ jobs:
           set -o pipefail
           if ! xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
-            "${ui[@]}" \
+            "${tests[@]}" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"; then
             python3 - "$RUNNER_TEMP/NativeManager.log" <<'PY'
@@ -440,18 +444,18 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-manager-simulator
+          name: native-manager-simulator-${{ matrix.suite }}
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
 
   original-manager-regression:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.head_ref == 'feat/issue-52-m1-diagnostics' && '["storage","conversations","proxy"]' || '["all"]') }}
+        suite: ${{ fromJSON((github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && '["storage","conversations","proxy"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
