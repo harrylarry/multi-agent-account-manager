@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import UIKit
 @testable import DiehaoManager
 
 final class ManagerCoreTests: XCTestCase {
@@ -667,6 +668,44 @@ final class ManagerCoreTests: XCTestCase {
             let pair = String(decoding: bytes[index..<(index + 2)], as: UTF8.self)
             return UInt8(pair, radix: 16) ?? 0
         })
+    }
+
+    @MainActor
+    func testMetadataRestoreWithProviderConflictRollsBackEarlierChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        let (muse, hark) = try ManagerSnapshot.editFile(url) { file in
+            let muse = try file.reserveAccount(provider: "muse")
+            try file.addProfile(provider: "muse", id: muse, options: ["alias": "Existing Muse"], route: nil)
+            let hark = try file.reserveAccount(provider: "hark")
+            try file.addProfile(provider: "hark", id: hark, options: ["alias": "Existing Hark"], route: nil)
+            return (muse, hark)
+        }
+        let untouched = try Data(contentsOf: url)
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: url, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let profiles = [muse, hark].map { id in
+            ManagerBackup.Profile(providerId: "muse", uuid: id, alias: "Restored fixture",
+                group: nil, timezone: nil, language: nil, lastMuseThread: nil, createdAtMs: 1,
+                proxyEndpoint: nil, proxyRequiresAuth: false, proxyEnabled: nil, proxyPoolEntryId: nil)
+        }
+        let backup = ManagerBackup(accounts: profiles, includesGroups: false, includesProxyEndpoints: false,
+                                   proxyPool: nil, expiresAtMs: nil, credentials: nil)
+        let password = UUID().uuidString
+        let encrypted = try ManagerBackupCodec.encrypt(backup, password: password)
+        let preview = try await sessions.backupPreview(encrypted: encrypted, password: password)
+        XCTAssertEqual(preview["existing"] as? Int, 2)
+        let checksum = try XCTUnwrap(preview["checksum"] as? String)
+        do {
+            _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                                 overwrite: true, confirmedCredentials: false)
+            XCTFail("Restore accepted a cross-provider account conflict")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "备份含归属冲突，未修改任何账号")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), untouched)
+        XCTAssertTrue(try ManagerAccountFile.load(url).pendingCleanup.isEmpty)
     }
 
     // Fixed salt and nonce in test vectors only. Production uses SecRandomCopyBytes.
