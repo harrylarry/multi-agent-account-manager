@@ -725,6 +725,33 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(ManagerLanBackupWire.WiFi(address: local, mask: subnet).contains(pairing.address))
     }
 
+    func testDueProxyRefreshPreservesFailedSourceAndKeepsSuccessfulIdentity() async throws {
+        let fixture = Data("""
+        {"sources":[
+          {"id":"bad","url":"https://bad.example.test/sub","refreshed_at":0},
+          {"id":"ok","url":"https://ok.example.test/sub","refreshed_at":0},
+          {"id":"early","url":"https://early.example.test/sub","refreshed_at":1}],
+         "entries":[
+          {"id":"keep-bad","uri":"https://old.example.test:443","source":"bad"},
+          {"id":"keep-ok","uri":"https://good.example.test:443","source":"ok"}]}
+        """.utf8)
+        var pool = try JSONDecoder().decode(ManagerProxyPool.self, from: fixture)
+        var visited: [String] = []
+        let result = try await pool.refreshDue(now: 6 * 60 * 60) { url in
+            let host = try XCTUnwrap(url.host)
+            visited.append(host)
+            if host == "bad.example.test" { throw URLError(.timedOut) }
+            return ["https://good.example.test:443", "socks5://new.example.test:1080"]
+        }
+        XCTAssertEqual(visited, ["bad.example.test", "ok.example.test"])
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(pool.sources.map(\.refreshedAt), [0, 6 * 60 * 60, 1])
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-ok" }?.uri, "https://good.example.test:443")
+        XCTAssertTrue(pool.entries.contains { $0.uri == "socks5://new.example.test:1080" && $0.source == "ok" })
+    }
+
     func testProxyPoolInputAndRedactedRouting() throws {
         let input = "http://example.test; https://example.test:8443；socks5h://user:fixture@example.test:1080"
         let proxies = try ManagerProxyPool.parseLines(input)

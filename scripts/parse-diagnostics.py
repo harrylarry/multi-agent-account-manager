@@ -28,6 +28,7 @@ STAGES = {
     "quotaResponse": "DH-QUOTA",
     **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
                      "proxyConfigurationRejection"), "DH-PROXY-DNS"),
+    "proxySubscriptionRefresh": "DH-PROXY-SUB",
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
