@@ -1,0 +1,42 @@
+name: Verify and bundle the two isolated migration IPAs
+
+on:
+  push:
+    branches: ['verify/issue-52-batch-migration-ipa']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46932379512'
+          artifact-ids: '15633913801'
+          path: ${{ runner.temp }}/migration-pair/baseline
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: '46923437353'
+          artifact-ids: '15629384029'
+          path: ${{ runner.temp }}/migration-pair/candidate
+      - name: Verify both unsigned app identities and CI hashes
+        run: |
+          set -o pipefail
+          python3 scripts/verify-isolated-migration-pair.py \
+            "$RUNNER_TEMP/migration-pair/baseline/diehao-migration-test-baseline-unsigned.ipa" \
+            "$RUNNER_TEMP/migration-pair/candidate/diehao-migration-test-candidate-unsigned.ipa" \
+            --candidate-sha 0db9174ce33848543f2e7d120f2ea58ba98be408 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-isolated-migration-pair-unsigned
+          path: ${{ runner.temp }}/migration-pair
+          if-no-files-found: error
