@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - pr: 56
-            head: 2abdb31be6bb0822b8b2bfde88aaf464647f378c
+            head: 1ed5f6a1fe300037180fa38c93be8877b94a6f13
           - pr: 57
-            head: 621b049b63e5c91e80dccf622fe551f5750550e4
+            head: 4ca9b4b89a1d9ff51f8bc47d71212b0d4d21533b
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,7 +29,7 @@ jobs:
       - name: Verify the exact reviewed head and integration base
         env:
           REVIEW_HEAD: ${{ matrix.head }}
-          REVIEW_BASE: 86ef6205256d9a0b719688e12ba2119b903b23b2
+          REVIEW_BASE: 75c885490a2d264c43a9f14fe46cf08c87610729
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEW_HEAD"
           git merge-base --is-ancestor "$REVIEW_BASE" HEAD
@@ -146,9 +146,9 @@ jobs:
       matrix:
         include:
           - pr: 56
-            head: 2abdb31be6bb0822b8b2bfde88aaf464647f378c
+            head: 1ed5f6a1fe300037180fa38c93be8877b94a6f13
           - pr: 57
-            head: 621b049b63e5c91e80dccf622fe551f5750550e4
+            head: 4ca9b4b89a1d9ff51f8bc47d71212b0d4d21533b
     steps:
       - uses: actions/checkout@v7
         with:
@@ -158,7 +158,7 @@ jobs:
       - name: Verify the exact reviewed head and integration base
         env:
           REVIEW_HEAD: ${{ matrix.head }}
-          REVIEW_BASE: 86ef6205256d9a0b719688e12ba2119b903b23b2
+          REVIEW_BASE: 75c885490a2d264c43a9f14fe46cf08c87610729
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEW_HEAD"
           git merge-base --is-ancestor "$REVIEW_BASE" HEAD
