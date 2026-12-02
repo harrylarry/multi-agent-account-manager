@@ -77,7 +77,7 @@ jobs:
   native-manager:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 45 || 30 }}
     env:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
     steps:
