@@ -624,11 +624,11 @@ final class ManagerSessions {
         var writing = false
         do {
             try verifyRoute()
+            let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
+            entry = prepared
             let confirmed: String?
             var museMessage: String?
             if provider == "muse" {
-                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
-                entry = prepared
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
                 let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread) { conversation in
                     try verifyRoute()
@@ -642,9 +642,7 @@ final class ManagerSessions {
                 defer { reader.close() }
                 let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) { try await reader.allocateConversation() }
                 try verifyRoute()
-                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: target)
-                entry = prepared
-                try sendLedger.transition(prepared.sendID, to: .inFlight)
+                try sendLedger.transition(prepared.sendID, to: .inFlight, conversation: target)
                 writing = true
                 let receipt = try? await reader.sendStage(seconds: 18, cancellation: cancellation) {
                     try await reader.sendMessage(text, conversation: target, sendID: prepared.sendID)

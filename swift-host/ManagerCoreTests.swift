@@ -199,6 +199,26 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
         XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
     }
+
+    @MainActor
+    func testHarkSendJournalPersistsTargetBeforeMessageAndAvoidsAutomaticReplay() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let original = ManagerSendLedger(accountFile: file)
+        let prepared = try original.begin(account: "account", kind: .hark, text: "fixture", conversation: "new")
+        let journal = root.appending(path: "send-ledger.json")
+        let reserved = String(decoding: try Data(contentsOf: journal), as: UTF8.self)
+        XCTAssertTrue(reserved.contains("PREPARED"))
+        let target = UUID().uuidString.lowercased()
+        try original.transition(prepared.sendID, to: .inFlight, conversation: target)
+        let restored = ManagerSendLedger(accountFile: file)
+        let pending = try XCTUnwrap(restored.pending(account: "account", kind: .hark, text: "fixture"))
+        XCTAssertEqual(pending.sendID, prepared.sendID)
+        XCTAssertEqual(pending.conversationID, target)
+        XCTAssertEqual(pending.status, .unknown)
+        XCTAssertThrowsError(try restored.begin(account: "account", kind: .hark, text: "fixture", conversation: "new"))
+    }
     func testCookieValidationMatchesOriginalDomainsAndFormats() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let source = """
