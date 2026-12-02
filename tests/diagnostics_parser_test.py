@@ -36,12 +36,14 @@ class DiagnosticParserTest(unittest.TestCase):
                     event["code"] = "domainOutsideProvider"
                 self.events.append(event)
 
-    def write_zip(self, extra=None):
+    def write_zip(self, extra=None, run=None):
         self.manifest["eventCount"] = len(self.events)
         with zipfile.ZipFile(self.archive, "w") as report:
             report.writestr("manifest.json", json.dumps(self.manifest))
             report.writestr("summary.md", "PRIVATE MARKER")
             report.writestr("events.jsonl", "\n".join(map(json.dumps, self.events)))
+            if run is not None:
+                report.writestr("test-results.json", json.dumps(run))
             if extra:
                 report.writestr(extra, "")
 
@@ -83,6 +85,25 @@ class DiagnosticParserTest(unittest.TestCase):
         self.events[0]["build"]["gitSHA"] = "cd" * 20
         self.write_zip()
         self.assertNotEqual(self.parse("--require-sha", SHA).returncode, 0)
+
+    def test_acceptance_reports_require_linked_verdicts(self):
+        run_id = str(uuid.uuid4())
+        event = self.events[0]
+        event.update(runID=run_id, testID="DH-COOKIE-PREVIEW-01")
+        self.events = [event]
+        self.manifest["schemaVersion"] = 2
+        result = {"testID": event["testID"], "traceID": event["traceID"], "feature": "DH-COOKIE",
+                  "issue": 54, "version": 1, "kind": "local", "outcome": "FAIL", "reason": "timeout",
+                  "startedAt": 1000, "finishedAt": 1100, "blockingTests": [], "cleanupFailed": False}
+        run = {"id": run_id, "schemaVersion": 1, "build": self.manifest["build"],
+               "startedAt": 999, "finishedAt": 1100, "results": [result]}
+        self.write_zip(run=run)
+        completed = self.parse("--require-sha", SHA)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("FAIL (timeout)", completed.stdout)
+        event["runID"] = str(uuid.uuid4())
+        self.write_zip(run=run)
+        self.assertNotEqual(self.parse().returncode, 0)
 
 
 if __name__ == "__main__":

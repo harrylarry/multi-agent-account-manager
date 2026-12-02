@@ -16,11 +16,15 @@ STAGES = {
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
+    "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
-CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "operationFailed"}
+CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed", "operationFailed"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
-        "installationSignature", "buildGitSHA", "matchingEvents"}
+        "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
+OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
+REASONS = {"assertion", "dependency", "prerequisite", "authorization", "timeout", "cancellation",
+           "interruption", "cleanup", "evidenceMissing"}
 LIMIT = 1024 * 1024
 
 
@@ -78,16 +82,20 @@ def load_report(path):
     require(path.stat().st_size <= 2 * LIMIT, "ZIP exceeds the size limit")
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
-        require(len(members) == len(FILES) and {item.filename for item in members} == FILES,
+        names = {item.filename for item in members}
+        require(len(members) == len(names) and names in (FILES, FILES | {"test-results.json"}),
                 "Unexpected archive entries")
         require(sum(item.file_size for item in members) <= LIMIT, "Archive exceeds the uncompressed size limit")
         manifest = decode(archive.read("manifest.json"))
+        results = decode(archive.read("test-results.json")) if "test-results.json" in names else None
         # Check the ZIP CRC for all files, and never display free-form archive text.
         archive.read("summary.md").decode("utf-8")
         events = [decode(line) for line in archive.read("events.jsonl").splitlines()]
     fields(manifest, ("schemaVersion", "reportID", "exportedAt", "build", "deviceModel", "systemVersion",
                       "executionEnvironment", "scope", "eventCount", "missingEvidence"), ("persistenceIssue",))
-    require(integer(manifest["schemaVersion"]) == 1, "Unsupported schema version")
+    version = integer(manifest["schemaVersion"])
+    require(version in (1, 2) and (version == 2) == ("test-results.json" in names),
+            "Unsupported schema version or archive entries")
     identifier(manifest["reportID"])
     number(manifest["exportedAt"])
     validate_build(manifest["build"])
@@ -122,7 +130,48 @@ def load_report(path):
             integer(event["observedCount"], 1)
             require(event["stage"] in ("crashDelivery", "hangDelivery") and event["kind"] == "observed",
                     "Unexpected system diagnostic count")
+    if version == 2:
+        validate_run(results, events)
+        manifest["acceptanceRun"] = results
+    else:
+        require(all("runID" not in event and "testID" not in event and event["stage"] != "acceptanceCase"
+                    for event in events), "Unexpected acceptance event in daily report")
     return manifest, events
+
+
+def validate_run(run, events):
+    fields(run, ("id", "schemaVersion", "build", "startedAt", "finishedAt", "results"))
+    run_id = identifier(run["id"])
+    require(type(run["schemaVersion"]) is int and run["schemaVersion"] == 1, "Unknown run schema")
+    validate_build(run["build"])
+    started, finished = number(run["startedAt"]), number(run["finishedAt"])
+    require(started <= finished and isinstance(run["results"], list)
+            and len(run["results"]) <= 128, "Invalid run range or result count")
+    links = {}
+    ids = set()
+    for result in run["results"]:
+        fields(result, ("testID", "feature", "issue", "version", "kind", "traceID",
+                        "outcome", "finishedAt", "blockingTests", "cleanupFailed"), ("startedAt", "reason"))
+        for field in ("testID", "feature"):
+            matches(result[field], r"DH-[A-Z0-9-]{1,80}")
+        test = result["testID"]
+        trace = identifier(result["traceID"])
+        require(test not in ids and trace not in links, "Duplicate acceptance result")
+        ids.add(test)
+        links[trace] = test
+        integer(result["issue"], 1)
+        integer(result["version"], 1)
+        require(result["kind"] in {"local", "remoteRead", "sideEffect", "manual"} and result["outcome"] in OUTCOMES
+                and (result.get("reason") is None or result["reason"] in REASONS)
+                and type(result["cleanupFailed"]) is bool and isinstance(result["blockingTests"], list),
+                "Invalid acceptance verdict")
+        require(started <= number(result.get("startedAt", started)) <= number(result["finishedAt"]) <= finished,
+                "Invalid result timestamps")
+    require(all(all(isinstance(test, str) and test in ids and test != result["testID"]
+                    for test in result["blockingTests"]) for result in run["results"]), "Unknown blocking test")
+    require(all(event.get("runID") == run_id and links.get(event["traceID"]) == event.get("testID")
+                and event["traceID"] in links and event["build"] == run["build"] for event in events),
+            "Acceptance event linkage mismatch")
 
 
 def describe(manifest, events):
@@ -135,6 +184,13 @@ def describe(manifest, events):
     ]
     if warning := manifest.get("persistenceIssue"):
         lines.append(f"Journal: {warning}")
+    if run := manifest.get("acceptanceRun"):
+        lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")}')
+        for result in run["results"]:
+            reason = f' ({result["reason"]})' if "reason" in result else ""
+            blocked = f' · blocked by {", ".join(result["blockingTests"])}' if result["blockingTests"] else ""
+            cleanup = " · cleanup failed" if result["cleanupFailed"] else ""
+            lines.append(f'{result["testID"]}: {result["outcome"]}{reason}{blocked}{cleanup}')
     traces = {}
     for event in events:
         traces.setdefault(event["traceID"], []).append(event)
@@ -173,8 +229,10 @@ def main():
         manifest, events = load_report(args.archive)
         if args.require_sha:
             matches(args.require_sha, r"[0-9a-f]{40}")
-            require(all(info.get("gitSHA") == args.require_sha
-                        for info in [manifest["build"], *(event["build"] for event in events)]),
+            builds = [manifest["build"], *(event["build"] for event in events)]
+            if "acceptanceRun" in manifest:
+                builds.append(manifest["acceptanceRun"]["build"])
+            require(all(info.get("gitSHA") == args.require_sha for info in builds),
                     "Build SHA mismatch")
         if args.expect_cookie_preview:
             traces = {}

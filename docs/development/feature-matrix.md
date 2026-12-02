@@ -22,6 +22,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
+| DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
 | DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证导入回读、失败回滚、导出确认和剪贴板到期 |
 | DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
 | DH-ACCOUNT-UI-01 | M4 | 账号编辑、分组、时区、语言、搜索与返回，保留 #48 |
