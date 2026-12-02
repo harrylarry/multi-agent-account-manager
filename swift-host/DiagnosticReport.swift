@@ -2,7 +2,7 @@ import Foundation
 
 struct DiagnosticReport {
     struct Manifest: Encodable {
-        let schemaVersion = 1
+        let schemaVersion: Int
         let reportID: UUID
         let exportedAt: Date
         let build: DiagnosticBuild
@@ -24,12 +24,14 @@ struct DiagnosticReport {
 
     let manifest: Manifest
     let events: [DiagnosticEvent]
+    let run: AcceptanceRun?
 
     init(snapshot: DiagnosticRecorder.Snapshot, scope: Scope, build: DiagnosticBuild = .current,
-         deviceModel: String, systemVersion: String) {
+         deviceModel: String, systemVersion: String, run: AcceptanceRun? = nil) {
+        self.run = run
         let selected = snapshot.events.filter {
             scope.from <= $0.timestamp && $0.timestamp <= scope.through &&
-            (scope.feature == nil || scope.feature == $0.feature)
+            (scope.feature == nil || scope.feature == $0.feature) && $0.runID == run?.id
         }
         if scope.latestFailure {
             let id = selected.last(where: { $0.kind == .failed })?.traceID
@@ -37,7 +39,9 @@ struct DiagnosticReport {
         } else {
             events = selected
         }
-        var gaps = ["automatedRun", "networkMetrics", "protocolEvents", "businessState", "installationSignature"]
+        var gaps = ["networkMetrics", "protocolEvents", "businessState", "installationSignature"]
+        if run == nil { gaps.insert("automatedRun", at: 0) }
+        if let run, Set(events.map(\.traceID)).count < run.results.count { gaps.append("incompleteRunEvents") }
         if build.gitSHA == nil { gaps.append("buildGitSHA") }
         if events.isEmpty { gaps.append("matchingEvents") }
         #if targetEnvironment(simulator)
@@ -45,7 +49,7 @@ struct DiagnosticReport {
         #else
         let environment = "device"
         #endif
-        manifest = Manifest(reportID: UUID(), exportedAt: .now, build: build,
+        manifest = Manifest(schemaVersion: run == nil ? 1 : 2, reportID: UUID(), exportedAt: .now, build: build,
                             deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: scope,
                             eventCount: events.count, persistenceIssue: snapshot.persistenceIssue,
                             missingEvidence: gaps)
@@ -63,6 +67,9 @@ struct DiagnosticReport {
         for failure in events.filter({ $0.kind == .failed }).suffix(10) {
             output += "\n- \(failure.feature.rawValue) / \(failure.stage.rawValue) / \(failure.code?.rawValue ?? "unknown")"
         }
+        for result in run?.results ?? [] {
+            output += "\n- \(result.testID) · \(result.outcome?.rawValue ?? "UNVERIFIED")"
+        }
         output += "\n\nRoot cause: UNVERIFIED\nMissing evidence: \(manifest.missingEvidence.joined(separator: ", "))\n"
         if let issue = manifest.persistenceIssue { output += "Journal: \(issue.rawValue)\n" }
         return output
@@ -77,11 +84,13 @@ struct DiagnosticReport {
             lines.append(try encoder.encode(event))
             lines.append(0x0a)
         }
-        let archive = DiagnosticZIP.make([
+        var entries = [
             ("manifest.json", try encoder.encode(manifest)),
             ("summary.md", Data(summary.utf8)),
             ("events.jsonl", lines)
-        ], date: manifest.exportedAt)
+        ]
+        if let run { entries.append(("test-results.json", try encoder.encode(run))) }
+        let archive = DiagnosticZIP.make(entries, date: manifest.exportedAt)
         let directory = FileManager.default.temporaryDirectory.appending(path: "DiehaoDiagnosticExports")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: directory,
