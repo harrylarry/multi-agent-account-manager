@@ -2,9 +2,48 @@ import Foundation
 
 @main
 struct SwiftSyncRegression {
-    static func main() {
+    static func main() async throws {
         verifyMuseLiveCompletionAfterEarlyTerminalEvent()
         verifyHarkRepeatedCompletionAndSnapshotEvidence()
+        try await verifyBoundedHarkRecoveryRead()
+    }
+
+    private static func verifyBoundedHarkRecoveryRead() async throws {
+        enum Rejection: Error { case authorization }
+        var attempts = 0
+        let result = try await HarkRecoveryRead.poll(pause: {}) {
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return 200
+        }
+        precondition(result == 200 && attempts == 2)
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw URLError(.timedOut)
+            }
+            preconditionFailure("A persistent network failure was treated as success")
+        } catch let error as URLError { precondition(error.code == .timedOut && attempts == 2) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw Rejection.authorization
+            }
+            preconditionFailure("An authorization failure was treated as success")
+        } catch Rejection.authorization { precondition(attempts == 1) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: { throw CancellationError() }) {
+                attempts += 1
+                return 200
+            }
+            preconditionFailure("A cancelled recovery issued a request")
+        } catch is CancellationError { precondition(attempts == 0) }
     }
 
     private static func verifyMuseLiveCompletionAfterEarlyTerminalEvent() {

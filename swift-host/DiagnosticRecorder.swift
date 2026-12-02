@@ -50,7 +50,7 @@ enum DiagnosticKind: String, Codable {
 
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
-    case operationFailed, observationRejected, requestTimedOut
+    case operationFailed, observationRejected, requestTimedOut, transportUnavailable
     case proxyAccountStoreUnreadable, proxyAccountUnavailable, proxyBindingMissing, proxyBindingDisabled
     case proxyBindingInvalid, proxyProtocolMismatch, proxyCredentialUnavailable, proxyConfigurationUnsupported
 }

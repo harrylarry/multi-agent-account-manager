@@ -605,6 +605,29 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertNil(MuseAccountReader.newHistoryCompletions(before: nil, after: result.completed))
     }
 
+    func testMuseFingerprintAcceptsOnlyOneCompleteOwnedReplyWithUnpagedHistory() throws {
+        let thread = UUID().uuidString.lowercased()
+        let message = MuseAccountReader.SentMessage(conversation: thread, id: "request")
+        let user: [String: Any] = ["seq": 1, "event_name": "message.user", "message_id": "request"]
+        let complete: [String: Any] = ["seq": 2, "event_name": "message.assistant", "message_id": "reply",
+            "visibility": "public", "reply_to_message_id": "request", "status": "completed", "payload": ["text": "fixture"]]
+        func history(_ events: [[String: Any]], hasMore: Bool = false) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["result": ["session_id": thread,
+                "has_more": hasMore, "chat_events": [user] + events]])
+        }
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([complete, complete]), message: message), "fixture")
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete], hasMore: true), message: message))
+        var second = complete
+        second["seq"] = 3
+        second["message_id"] = "different-reply"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        second["status"] = "running"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        second["status"] = "completed"
+        second["reply_to_message_id"] = "wrong-request"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+    }
+
     func testMuseTaskObservationUsesLiveCompletionOnly() {
         var watch = MuseWatchTracker()
         for line in [

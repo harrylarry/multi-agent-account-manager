@@ -1182,7 +1182,7 @@ private struct NativeFingerprintHistory: View {
         .confirmationDialog("开始模型指纹检测", isPresented: $confirm, titleVisibility: .visible) {
             Button("开始检测") { start() }
         } message: {
-            Text("将在账号「\(account.alias)」的新隔离会话中发送测试消息。")
+            Text("将在账号「\(account.alias)」中为每条测试消息新建独立会话。")
         }
         .onDisappear { run?.cancel() }
     }

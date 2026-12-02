@@ -96,7 +96,7 @@ enum AcceptanceCenter {
         let harkCases = harkReads.map { id, kind, stage, timeout in
             let live = id == harkLiveID
             let outage = id == harkOutageID
-            return AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: live ? 3 : 1, kind: .remoteRead,
+            return AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: live ? 3 : (outage ? 2 : 1), kind: .remoteRead,
                 dependencies: [harkAccount], afterIfSelected: outage ? [harkLiveID] : [],
                 resources: live || outage ? harkResources.union([.sharedNetwork]) : harkResources,
                 timeout: timeout, operation: { context in

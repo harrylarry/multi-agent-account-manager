@@ -137,9 +137,9 @@ struct HarkAccountReader {
                 ("dial", "initial")].map { URLQueryItem(name: $0.0, value: $0.1) }
     }
 
-    private func poll(_ thread: String) async throws -> (frames: [String], status: Int) {
+    private func poll(_ thread: String, recoverySession: URLSession? = nil) async throws -> (frames: [String], status: Int) {
         let items = syncItems(thread) + [URLQueryItem(name: "first", value: "1")]
-        let (json, status) = try await readJSON("/sync/poll", items: items)
+        let (json, status) = try await readJSON("/sync/poll", items: items, recoverySession: recoverySession)
         guard let frames = (json as? [String: Any])?["frames"] as? [String] else {
             throw SessionError(message: "Hark poll 未返回 frames")
         }
@@ -171,10 +171,32 @@ struct HarkAccountReader {
             output["sseStatus"] = await captured.status as Any? ?? NSNull()
             output["sseFrames"] = await captured.frames
         }
+        // A satisfied device path does not prove that the old SSE connection or the service route is usable.
+        // Copy this account's configuration, including its proxy policy, to avoid reusing the interrupted pool.
+        let interrupted = interruption?.restored == true && streamEnd == "network_interruption"
+        if verifyOutage {
+            output["interrupted"] = interrupted
+            probe?.record(.harkTransportInterrupted, interrupted ? .succeeded : .observed)
+            guard interrupted else { return output }
+        }
+        let recoverySession: URLSession?
+        if interrupted {
+            let configuration = session.configuration
+            configuration.timeoutIntervalForRequest = 8
+            configuration.timeoutIntervalForResource = 10
+            recoverySession = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        } else { recoverySession = nil }
+        defer { recoverySession?.invalidateAndCancel() }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
-            let result = try await DiagnosticProbe.step(probe, .harkPoll, validates: { $0.snapshot }) {
-                let pollResult = try await poll(thread)
+            let recoverablePoll = {
+                if let recoverySession {
+                    return try await HarkRecoveryRead.poll { try await poll(thread, recoverySession: recoverySession) }
+                }
+                return try await poll(thread)
+            }
+            let readPoll = {
+                let pollResult = try await recoverablePoll()
                 var pollTracker = HarkReplyTracker(conversation: thread)
                 pollTracker.collectsReplies = false
                 if probe != nil {
@@ -184,6 +206,14 @@ struct HarkAccountReader {
                         snapshot: pollTracker.sawMessageSnapshot && !pollTracker.rejectedFrame,
                         completed: pollTracker.terminalCompletions)
             }
+            let result = if let probe {
+                try await probe.step(.harkPoll, validates: { $0.snapshot }, failureCode: { error in
+                    guard HarkRecoveryRead.isTransient(error), (error as? URLError)?.code != .timedOut else { return nil }
+                    return .transportUnavailable
+                }, operation: readPoll)
+            } else {
+                try await readPoll()
+            }
             output["pollStatus"] = result.status
             if diagnostic {
                 output["pollFrames"] = result.frames.count
@@ -192,6 +222,7 @@ struct HarkAccountReader {
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
             duplicates = liveCompletions.intersection(result.completed)
         } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
             output["error"] = error.localizedDescription
         }
         try Task.checkCancellation()
@@ -208,13 +239,10 @@ struct HarkAccountReader {
         }
         if verifyOutage {
             let initialOK = stream.1.map { (200..<300).contains($0) } == true
-            let interrupted = interruption?.restored == true && streamEnd == "network_interruption"
-            output["interrupted"] = interrupted
-            probe?.record(.harkTransportInterrupted, interrupted ? .succeeded : .observed)
-            if initialOK, interrupted, output["error"] == nil {
+            if initialOK, let recoverySession {
                 let reconnected = ReplyStream(conversation: thread, collectsReplies: false)
                 probe?.record(.harkReconnect, .started)
-                _ = await observeStream(thread, collector: reconnected, seconds: 6)
+                _ = await observeStream(thread, collector: reconnected, seconds: 6, using: recoverySession)
                 if Task.isCancelled {
                     probe?.record(.harkReconnect, .cancelled)
                     throw CancellationError()
@@ -290,9 +318,9 @@ struct HarkAccountReader {
         }
     }
 
-    private func observeStream(_ thread: String, collector: ReplyStream, seconds: Int) async -> String {
+    private func observeStream(_ thread: String, collector: ReplyStream, seconds: Int, using transport: URLSession? = nil) async -> String {
         await withTaskGroup(of: String.self) { group in
-            group.addTask { await streamReplies(thread, collector: collector) }
+            group.addTask { await streamReplies(thread, collector: collector, using: transport ?? session) }
             group.addTask {
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return "cancelled" }
                 return "observation_window"
@@ -333,10 +361,10 @@ struct HarkAccountReader {
         }
     }
 
-    private func streamReplies(_ thread: String, collector: ReplyStream) async -> String {
+    private func streamReplies(_ thread: String, collector: ReplyStream, using transport: URLSession) async -> String {
         do {
             let params = syncItems(thread) + [URLQueryItem(name: "ids", value: "1"), URLQueryItem(name: "beat", value: "5")]
-            let (bytes, response) = try await session.bytes(for: request("/sync/conversation", items: params, accept: "text/event-stream"))
+            let (bytes, response) = try await transport.bytes(for: request("/sync/conversation", items: params, accept: "text/event-stream"))
             guard let status = (response as? HTTPURLResponse)?.statusCode else { return "Hark SSE 回执无效" }
             await collector.response(status)
             if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
@@ -474,7 +502,8 @@ struct HarkAccountReader {
         }
     }
 
-    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil) async throws -> (value: Any, status: Int) {
+    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil,
+                          recoverySession: URLSession? = nil) async throws -> (value: Any, status: Int) {
         do {
             var request = try request(path, items: items, accept: "application/json")
             if let document {
@@ -482,7 +511,7 @@ struct HarkAccountReader {
                 request.httpBody = try JSONSerialization.data(withJSONObject: document)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            let (body, response) = try await session.bytes(for: request)
+            let (body, response) = try await (recoverySession ?? session).bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw SessionError(message: "Hark 回执无效") }
             guard (200..<300).contains(http.statusCode) else { throw SessionError(message: "Hark HTTP \(http.statusCode)") }
             var data = Data()
@@ -497,6 +526,8 @@ struct HarkAccountReader {
         } catch let error as SessionError {
             throw error
         } catch {
+            try Task.checkCancellation()
+            if recoverySession != nil, HarkRecoveryRead.isTransient(error) { throw error }
             throw SessionError(message: "Hark 隔离会话：\((error as? URLError)?.code == .timedOut ? "timeout" : "request")")
         }
     }

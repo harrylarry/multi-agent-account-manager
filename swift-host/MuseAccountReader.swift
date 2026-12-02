@@ -95,15 +95,10 @@ struct MuseAccountReader {
         let id: String
     }
 
-    func sendConversation(_ text: String, cancellation: QueryCancellation, existing: String? = nil,
+    func sendConversation(_ text: String, cancellation: QueryCancellation,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> SentMessage? {
         try await perform(cancellation: cancellation) { gateway in
-            let target: String
-            if let existing, let id = UUID(uuidString: existing) {
-                target = id.uuidString.lowercased()
-            } else {
-                target = try await allocateConversation(gateway)
-            }
+            let target = try await allocateConversation(gateway)
             let params: [String: Any] = ["items": [["type": "text", "text": text]], "node_id": "", "session_id": target,
                 "capabilities": ["hotel_results", "chat_cancel", "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]]
             let encoded = try JSONSerialization.data(withJSONObject: params)
@@ -158,10 +153,11 @@ struct MuseAccountReader {
         guard let object = try? successfulObject(200, data) else { return nil }
         let body = object["result"] as? [String: Any] ?? object
         let sharedScope = body["session_id"] as? String
-        guard sharedScope == nil || sharedScope == message.conversation,
+        guard object["has_more"] as? Bool != true, body["has_more"] as? Bool != true,
+              sharedScope == nil || sharedScope == message.conversation,
               let rows = body["chat_events"] as? [[String: Any]] else { return nil }
         var received = false
-        var completion: String?
+        var completion: (id: String, text: String)?
         for row in rows.sorted(by: { (uint($0["seq"]) ?? 0) < (uint($1["seq"]) ?? 0) }) {
             guard let event = row["event_name"] as? String,
                   ["message.user", "message.assistant"].contains(event) else { continue }
@@ -182,9 +178,12 @@ struct MuseAccountReader {
             let text = field(fields, ["text", "content"]) ?? parts.compactMap { part in
                 part["type"] as? String == "text" ? part["text"] as? String : nil
             }.joined()
-            if !text.isEmpty, text.utf8.count <= 64 * 1024 { completion = text }
+            guard let id = row["message_id"] as? String, !id.isEmpty, id != message.id,
+                  !text.isEmpty, text.utf8.count <= 64 * 1024 else { return nil }
+            if let completion, completion.id != id || completion.text != text { return nil }
+            completion = (id, text)
         }
-        return completion
+        return completion?.text
     }
 
     func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {

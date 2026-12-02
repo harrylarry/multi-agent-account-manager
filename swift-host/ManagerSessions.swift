@@ -576,7 +576,7 @@ final class ManagerSessions {
     private func performSend(provider: String, id: String, timezone: String, proxy: AccountProxyConfig?,
                              cookies: [[String]], text raw: String, verify: Bool, routing: Data,
                              cancellation: QueryCancellation, elapsed: TimeInterval,
-                             kind requestedKind: ManagerSendLedger.Kind? = nil, previousThread: String? = nil) async -> [String: Any] {
+                             kind requestedKind: ManagerSendLedger.Kind? = nil) async -> [String: Any] {
         func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
             ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
         }
@@ -630,7 +630,7 @@ final class ManagerSessions {
             var museMessage: String?
             if provider == "muse" {
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
-                let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread) { conversation in
+                let sent = try await reader.sendConversation(text, cancellation: cancellation) { conversation in
                     try verifyRoute()
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
@@ -1052,19 +1052,16 @@ final class ManagerSessions {
             let cookies = await readFingerprintCookies(provider: provider, uuid: uuid)
             guard !cookies.isEmpty else { throw SessionError(message: "该账号没有可用登录态") }
             var replies: [(text: String, expected: Int)] = []
-            var museThread: String?
             for challenge in challenges {
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled, UIApplication.shared.applicationState == .active,
                       session == nil else { throw CancellationError() }
                 let result = await performSend(provider: provider, id: uuid, timezone: account.timezone ?? "UTC",
                     proxy: account.proxy, cookies: cookies, text: challenge.prompt, verify: false, routing: routing,
-                    cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint,
-                    previousThread: museThread)
+                    cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint)
                 guard result["status"] as? String == "CONFIRMED", let thread = result["sessionId"] as? String else { break }
                 let sample: String?
                 if provider == "muse", let message = result["messageId"] as? String {
-                    museThread = thread
                     let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: 90)
                     sample = try? await reader.fingerprintReply(.init(conversation: thread, id: message), cancellation: cancellation)
                 } else if provider == "hark", let sendID = result["sendId"] as? String {

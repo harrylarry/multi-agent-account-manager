@@ -21,7 +21,13 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(start.isHittable)
         start.tap()
         let results = app.descendants(matching: .any)
-        XCTAssertTrue(results["batch-scenario-engineRetest"].firstMatch.waitForExistence(timeout: 15))
+        let retest = results["batch-scenario-engineRetest"].firstMatch
+        // Below the account selectors, SwiftUI creates these list rows when scrolled into view.
+        for _ in 0..<5 where !retest.exists {
+            app.swipeUp()
+            if retest.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(retest.exists)
         XCTAssertTrue(results["batch-scenario-engineIsolation"].firstMatch.exists)
     }
 
