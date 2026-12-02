@@ -286,7 +286,10 @@ actor AcceptanceEngine {
             do { try await test.cleanup(context); return false }
             catch { return true }
         }.value
-        let verdict = cleanupFailed && first.outcome == .pass ? AcceptanceVerdict(.fail, .cleanup) : first
+        let verdict: AcceptanceVerdict
+        if cleanupFailed && first.outcome == .pass { verdict = .init(.fail, .cleanup) }
+        else if Task.isCancelled && first.outcome == .pass { verdict = .init(.cancelled, .cancellation) }
+        else { verdict = first }
         return Completion(verdict: verdict, cleanupFailed: cleanupFailed)
     }
 

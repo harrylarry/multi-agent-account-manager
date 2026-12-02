@@ -110,6 +110,31 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(recorded, ["started", "cleanup"])
     }
 
+    func testCancellationDuringCleanupDoesNotRecordPass() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cleanup = Calls()
+        let release = Calls()
+        var scenario = test("CANCEL-DURING-CLEANUP") { _ in .init(.pass) }
+        scenario.cleanup = { _ in
+            await cleanup.record("started")
+            await release.waitForEntry()
+            await cleanup.record("finished")
+        }
+        let engine = try engine(root, [scenario])
+        async let running = engine.run()
+        await cleanup.waitForEntry()
+        await engine.cancel()
+        await release.record("released")
+        let run = try await running
+        let result = run.results.first
+        XCTAssertEqual(result?.outcome, .cancelled)
+        XCTAssertEqual(result?.reason, .cancellation)
+        XCTAssertEqual(result?.cleanupFailed, false)
+        let observed = await cleanup.values
+        XCTAssertEqual(observed, ["started", "finished"])
+    }
+
     func testCatalogRejectsCyclesAndIncludesTransitiveDependencies() throws {
         var a = test("A") { _ in .init(.pass) }
         var b = test("B") { _ in .init(.pass) }
