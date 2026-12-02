@@ -32,6 +32,9 @@ struct SwiftSyncRegression {
         conflictingTerminal.apply(Data(complete.replacingOccurrences(of: #""completed""#, with: #""failed""#).utf8), polling: true)
         precondition(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
                      "A conflicting terminal state left the earlier completion usable as proof")
+        conflictingTerminal.apply(Data(complete.utf8), polling: true)
+        precondition(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A later clean observation cannot replace contradictory evidence")
         tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
         precondition(tracker.completedText("r") == nil)
     }
