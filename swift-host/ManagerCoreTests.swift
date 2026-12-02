@@ -455,6 +455,27 @@ final class ManagerCoreTests: XCTestCase {
             automatic: false, active: false, observed: observation).isEmpty)
     }
 
+    func testApprovalHardDenyAppliesToListAndWriteRevalidation() throws {
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once",
+         "permanentConfirmed":false}
+        """.utf8))
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "tool_id": "read_document",
+            "decision_options": ["allow_once", "deny", ["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(detail, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
+                       ["allow_once", "deny", "allow_always"])
+        for (field, value) in [("tool_id", "delete_account"), ("action_label", "重置密码"), ("approval_type", "payment")] {
+            var blocked = detail
+            blocked[field] = value
+            XCTAssertFalse(decision.stillMatches(blocked, now: 100))
+            XCTAssertEqual(MuseApprovals.pending(["pending": [blocked]])?.first?.choices.map(\.decision), ["deny"])
+        }
+        detail["display"] = ["action_label": "sign_out"]
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
+    }
+
     func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
