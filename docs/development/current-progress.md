@@ -68,7 +68,9 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 
 最新合并门禁以 `main` 的 `cfafbc2` 为基线。用户仅授权在门禁满足后合入 #53。直接 PR 的 `06ffa4e` 通过诊断解析、arm64 编译、Rust、Tauri 构建和代理对照。旧管理页的账号存储对照有两条断言失败，原生作业在时限内未完成。`bc0658a` 修复模拟器专用夹具复用停放 WebView 时缺少登录态控件的问题，并为 #53 的 Intel 原生作业增加时间。当前等待新提交直接检查，仍留草稿。M2 的 `60eb003` 已纳入上一轮 #53 基线，完整增量在 #53 合入后重新核对。[#53 直接检查](https://github.com/harrylarry/multi-agent-account-manager/pull/53/checks) · [旧存储对照失败](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46910836621/job/143565485820) · [M2 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46911011099)
 
-#51 的直接 Intel 首轮停在 `FingerprintSequence.swift` 的表达式类型推导。`2d6b6e6` 采用此前正式集成树已通过的等价拆分，并分别运行安全 XCTest、arm64 构建与界面作业。单列 v11 正式标识集成通过的证据。#51 继续暂缓合并。[首次直接失败](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875624226/job/143440905960) · [当前直接检查](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912067403) · [v11 集成](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149)
+#51 的直接 Intel 首轮停在 `FingerprintSequence.swift` 的表达式类型推导。`2d6b6e6` 采用此前正式集成树已通过的等价拆分。直接安全作业已通过 Swift 核心 XCTest、指纹参考校验和正式 Bundle ID 的 arm64 构建。原生界面作业未完成，v11 正式标识集成通过证据单列。#51 继续暂缓合并。[首次直接失败](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875624226/job/143440905960) · [直接安全作业](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912067403/job/143569969198) · [v11 集成](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149)
+
+#41 的 `638fa3d` 把恢复范围内的本地代理池元数据加入预览校验。新增隔离 XCTest 确认代理池在确认前变化时，旧预览被拒绝且资料原字节保留，重新预览后可恢复。正式标识分支 Swift 回归待回执，真实凭据恢复仍待验。[修复提交](https://github.com/harrylarry/multi-agent-account-manager/commit/638fa3d)
 
 #45 的 `1faf22d` 补齐错误、会话不符和矛盾审批回执回归，保留待核对的台账状态。#47 的 `ad04e75` 把定向 XCTest 的刷新时间戳修正为 `UInt64`，继续查正式刷新行为。代理独立 DNS 与故障后出口仍为 `UNVERIFIED`。[#45 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46911390303) · [#47 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912052331)
 
