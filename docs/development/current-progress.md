@@ -82,7 +82,9 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 
 #41 到 #49 均保持开放。#41 仍需同签名容器、账号隔离、Cookie 和真实恢复，#42 仍需 Hark 恢复后补查/重连、实时完成以及正式账号状态，#43 仍需按授权验证真实发送、回复及指纹。#44 安全改动由 #51 承载。#45 仍有审批风险规则、可恢复队列与审计缺口。#46 已补每题隔离与拒收不完整历史，实时流采样仍待完成。#49 继续要求独立合法的同账号隔离发送证明和完整真实回复。
 
-#47 的 `c210aaf` 接回前台到期刷新，按源保留故障数据，为同一端点延续有效池标识，当前账号绑定不会因刷新切换。#48 的 `36602ce` 恢复新增与编辑的设备／城市／自定义时区和已存在／新建分组选项，保留按服务归属和占用复核。两项都有独立 Swift 回归，正式树待核对其结果后按增量集成。M5 的 `a1a2b23` 提供脱敏签名身份核对并把预期演练清理故障从产品失败键中区分，CI 已通过。[#47 定向 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46876270212) · [#48 源码](https://github.com/harrylarry/multi-agent-account-manager/commit/36602ce) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875719872)
+#47 的 `c210aaf` 接回前台到期刷新，按源保留故障数据，为同一完整代理配置延续有效池标识，当前账号绑定不会因刷新切换。首轮 Apple 作业退出 65，公开检查未给出具体断言，单用例复跑待回执。#48 的 `36602ce` 恢复新增与编辑的设备／城市／自定义时区和已存在／新建分组选项，保留按服务归属和占用复核。两项独立保存，待各自成功回归后按增量集成。M5 的 `a1a2b23` 提供脱敏签名身份核对并把预期演练清理故障从产品失败键中区分，CI 已通过。[#47 定向复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46879327289) · [#48 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46876642163) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875719872)
+
+正式验收候选 `20881b81b76d3dfdacea5b1ab3b6b5f76b2d77a6`、清单 v11，使用 `com.ldjx.accountmanager` 和带诊断的内部 arm64 构建。正式标识下的 Swift XCTest、原生界面 XCUITest、三类 Swift ZIP 严格解析、同步回放与指纹参考向量对照通过。未签名 IPA 已归档，签名预检和可恢复测试容器仍是覆盖阻断。下一轮把旧容器迁移和 Hark 恢复等有新增证据价值的场景集中成一轮。#51 直接 Swift 首轮 Intel 检查失败，已经添加脱敏失败摘要并重新运行。集成通过的证据单列。#53 自身诊断、Swift XCTest/XCUITest 与设备编译通过，原管理页对照作业取消，后续分组对照通过。[正式验收候选](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149/artifacts/15602241348) · [正式集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149) · [#51 直接复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46879032092) · [#53 直接 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46675630798) · [#53 分组对照](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710233447)
 
 | 优先级 | 当前行动 | 完成条件 |
 | --- | --- | --- |

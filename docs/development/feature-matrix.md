@@ -27,14 +27,14 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、HTTPS、SOCKS5 绑定及本机非法配置拒绝均通过。重启绑定与账号隔离仍需取证 |
 | DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、SOCKS5 及最新 HTTPS 原生和临时 WebKit 出口均匹配预期。HTTPS 首次不匹配原因未知，DNS 与 fail-closed 仍待独立观察 |
 | DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | `79dbccf` 原生额度通过、网关曾超时。`8de6746` HTTPS 定向复验的租约、令牌、三段 Noise 握手和 Ping 通过。旧超时根因、各业务出口与 DNS 待独立取证 |
-| DH-PROXY-SUB-01 | M4 | 授权订阅样本验证到期触发、失败后旧池仍可用，保留 #47 |
+| DH-PROXY-SUB-01 | M4 | #47 前台到期刷新已实现，失败源保留原池，独立 XCTest 复跑中，真实订阅样本和正式集成待验 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
 | DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
 | DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证导入回读、失败回滚、导出确认和剪贴板到期 |
 | DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
 | DH-ACCOUNT-ROUTING-01 | M4 | 清单 v9 的隔离账号文件通过正式持久化入口检查跨账号和过期路由拒绝，核对未读状态及原文件内容。WebKit、Keychain 和真机隔离另验 |
-| DH-ACCOUNT-UI-01 | M4 | 账号编辑、分组、时区、语言、搜索与返回，保留 #48 |
+| DH-ACCOUNT-UI-01 | M4 | #48 恢复新增及编辑时的分组与设备、预设、自定义时区，按服务隔离并保留占用复核。独立回归及真实设置场景单列 |
 | DH-QUOTA-01 | M3 | 观测原生额度与 WebView 回退，比对来源、未见值、陈旧数据和后台代理 |
 | DH-QUOTA-NATIVE-01 | M3-A | `e4f706b` 独立预览真机两次授权通过原生额度断言，并证实未授权时未启动 |
 | DH-OVERVIEW-01 | M4 | 前台刷新、部分失败、导航和未读在各入口一致 |
