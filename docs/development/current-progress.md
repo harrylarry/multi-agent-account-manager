@@ -80,6 +80,10 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 
 合并建议为先分别审阅 #51 安全迁移和 #53 诊断，各自保留直接检查结果与集成证据。两条改动通过直接检查及授权后，再把 M2 与后续产品改动按增量差异拆分确认。发前台账、Hark 恢复、Muse 每题隔离及 M4/M5 变更均可从验证树审查。正式签名与实际同容器迁移独立记录。[#51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) · [#53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) · [M2 增量](https://github.com/harrylarry/multi-agent-account-manager/compare/feat/issue-52-m1-diagnostics...feat/issue-52-m2-engine) · [当前功能矩阵](feature-matrix.md)
 
+#41 到 #49 均保持开放。#41 仍需同签名容器、账号隔离、Cookie 和真实恢复，#42 仍需 Hark 恢复后补查/重连、实时完成以及正式账号状态，#43 仍需按授权验证真实发送、回复及指纹。#44 安全改动由 #51 承载。#45 仍有审批风险规则、可恢复队列与审计缺口。#46 已补每题隔离与拒收不完整历史，实时流采样仍待完成。#49 继续要求独立合法的同账号隔离发送证明和完整真实回复。
+
+#47 的 `c210aaf` 接回前台到期刷新，按源保留故障数据，为同一端点延续有效池标识，当前账号绑定不会因刷新切换。#48 的 `36602ce` 恢复新增与编辑的设备／城市／自定义时区和已存在／新建分组选项，保留按服务归属和占用复核。两项都有独立 Swift 回归，正式树待核对其结果后按增量集成。M5 的 `a1a2b23` 提供脱敏签名身份核对并把预期演练清理故障从产品失败键中区分，CI 已通过。[#47 定向 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46876270212) · [#48 源码](https://github.com/harrylarry/multi-agent-account-manager/commit/36602ce) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875719872)
+
 | 优先级 | 当前行动 | 完成条件 |
 | --- | --- | --- |
 | P0 | [#44 旧台账和房间资料迁移](https://github.com/harrylarry/multi-agent-account-manager/issues/44) | [草稿 PR #51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) 已提交启动迁移与三项 Swift 回归。保留普通未决发送，房间资料按明确归属清理；损坏/写失败阻断新发送。[首轮 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/1) 的 Windows Rust 和原 Tauri IPA 通过，两个 Apple Silicon 作业等候后取消。[原生作业重试](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/2) 同样在分配 Runner 前取消，原 PR 的 Swift 作业未执行。随后在临时集成提交 `684c4a3` 上的 Swift XCTest 与 arm64 iPhoneOS 构建均通过，使用合成资料。实际签名、#41/#43 同容器升级和真实发送待验。[临时集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46674337629) · [原版管理页对照](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46700652405/job/142832908916) |

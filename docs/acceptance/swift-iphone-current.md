@@ -4,6 +4,8 @@
 
 用可恢复环境与非主力 Muse/Hark 账号。先记录旧 IPA、构建和脱敏数据清单，留备份。覆盖时保留原 App，使用与现有安装一致的侧载签名身份、Team、设备上实际 App ID、Keychain 访问组。首次覆盖异常时保留原安装和系统错误。测试结束可恢复备份。独立标识预览只验证自己的容器。覆盖结果按来源包独立记录，公开 Tauri 0.1.21 和 0.1.26 CI 日常候选不可代用。
 
+正式覆盖前，从实际已安装身份对应的签名包和已签名候选分别提取有效签名权限，运行 `python3 scripts/compare-apple-app-identity.py <baseline.plist> <candidate.plist>`。核对器报告应用标识、Team 和显式 Keychain 访问组是否一致。只在本机处理两份权限数据，归档脱敏的 PASS、FAIL 或 UNVERIFIED。核对通过后仍须在有备份的可恢复测试容器内验证覆盖、离线冷启动、数据和 Keychain 访问。候选签名证据或测试容器缺失时保留覆盖阻断。[签名核对工具](https://github.com/harrylarry/multi-agent-account-manager/blob/a1a2b2319e12fe2bbfb96b3775b1ab1843c2f8b6/scripts/compare-apple-app-identity.py)
+
 | 回填入口 | 设备场景 | 通过条件 |
 | --- | --- | --- |
 | [Issue #41](https://github.com/harrylarry/multi-agent-account-manager/issues/41) | 同签名覆盖、首次启动、离线、冷重启和切号 | 账号 UUID、分组、排序、头像、登录状态及原 WebKit 槽一致。已保存原生缓存优先，旧会话缓存可复用，普通未决发送仍可核对。两个同服务测试槽和跨服务均独立。 |
