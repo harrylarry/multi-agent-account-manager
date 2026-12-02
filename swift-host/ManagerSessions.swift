@@ -163,6 +163,14 @@ final class ManagerSessions {
         profileWork.remove(uuid)
     }
 
+    func migrateRetiredRoomData() throws {
+        let ledgerUnavailable = sendLedger.unavailable
+        try ManagerPlatform.removeRetiredRoomData(beside: accountFile)
+        guard !ledgerUnavailable else {
+            throw SessionError(message: "发送台账无法读取或迁移，已阻止新发送")
+        }
+    }
+
     func cancelAccountWork(_ uuid: String) {
         if let queries = accountQueries[uuid] {
             for cancellation in queries.values { cancellation.cancel() }
