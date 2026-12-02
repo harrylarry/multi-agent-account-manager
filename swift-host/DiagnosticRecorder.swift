@@ -9,6 +9,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case noise = "DH-NOISE"
     case quota = "DH-QUOTA"
     case proxy = "DH-PROXY-DNS"
+    case proxySubscription = "DH-PROXY-SUB"
     case harkSync = "DH-HARK-REST"
     case museSync = "DH-MUSE-SUB"
 }
@@ -25,6 +26,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case museHistory, museUnreadRead, museUnreadWrite, museSubscription, museLiveEvent
     case museListening, museHistoryCompletion, museHistorySameCompletion
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
+    case proxySubscriptionRefresh
 
     var feature: DiagnosticFeature {
         switch self {
@@ -39,6 +41,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
              .museListening, .museHistoryCompletion, .museHistorySameCompletion: return .museSync
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
+        case .proxySubscriptionRefresh: return .proxySubscription
         default: return .platform
         }
     }
