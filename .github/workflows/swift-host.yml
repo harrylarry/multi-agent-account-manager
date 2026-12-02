@@ -77,8 +77,12 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine') && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 45 || 30 }}
+    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration' || github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine') && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 45 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(github.head_ref == 'fix/swift-retired-room-migration' && '["safety","native-ui"]' || '["all"]') }}
     env:
       M1_DIAGNOSTICS_PREVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics' }}
       M2_ACCEPTANCE_ENGINE: ${{ github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine' }}
@@ -92,7 +96,7 @@ jobs:
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           spec=swift-host/project.yml
-          if [[ "$M1_DIAGNOSTICS_PREVIEW" == true || "$M2_ACCEPTANCE_ENGINE" == true ]]; then
+          if [[ "$(uname -m)" == x86_64 ]]; then
             spec=swift-host/project-intel-simulator.yml
             sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
               swift-host/project.yml > "$spec"
@@ -100,6 +104,8 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
       - name: Test native manager and UIKit navigation
+        env:
+          SWIFT_SUITE: ${{ matrix.suite }}
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
@@ -112,11 +118,14 @@ jobs:
           ')
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
-          ui=()
+          tests=()
+          if [[ "$SWIFT_SUITE" != native-ui ]]; then
+            tests+=(-only-testing:DiehaoManagerCoreTests)
+          fi
           if [[ "$M2_ACCEPTANCE_ENGINE" == true ]]; then
-            ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
-          else
-            ui+=(
+            tests+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
+          elif [[ "$SWIFT_SUITE" != safety ]]; then
+            tests+=(
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread
@@ -125,14 +134,17 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
             )
+            if [[ "$SWIFT_SUITE" == native-ui ]]; then
+              tests+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
+            fi
           fi
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
-            "${ui[@]}" \
+            "${tests[@]}" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
       - name: Parse the synthetic Swift diagnostic ZIP
+        if: matrix.suite != 'native-ui'
         run: |
           output="$RUNNER_TEMP/DiagnosticFixture"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
@@ -186,7 +198,7 @@ jobs:
             swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
           "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - name: Build unsigned Swift preview IPA
-        if: github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: github.event_name == 'pull_request' && matrix.suite == 'all' && env.M2_ACCEPTANCE_ENGINE != 'true'
         run: |
           extra=()
           if [[ "$M1_DIAGNOSTICS_PREVIEW" == true ]]; then
@@ -215,13 +227,13 @@ jobs:
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: github.event_name == 'pull_request' && matrix.suite == 'all' && env.M2_ACCEPTANCE_ENGINE != 'true'
         with:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
           if-no-files-found: error
       - name: Build the unsigned same-identifier upgrade candidate
-        if: env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: env.M1_DIAGNOSTICS_PREVIEW != 'true' && matrix.suite != 'native-ui' && env.M2_ACCEPTANCE_ENGINE != 'true'
         shell: bash
         run: |
           build_sha=$(git rev-parse HEAD)
@@ -229,7 +241,7 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/SwiftUpgrade" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             DIEHAO_GIT_SHA="$build_sha" \
-            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName=叠号 build
+            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName=鍙犲彿 build
           app="$RUNNER_TEMP/SwiftUpgrade/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
@@ -294,7 +306,7 @@ jobs:
                             f'IPA SHA-256: `{digest}`\n')
           PY
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch' && env.M1_DIAGNOSTICS_PREVIEW != 'true' && env.M2_ACCEPTANCE_ENGINE != 'true'
+        if: github.event_name != 'workflow_dispatch' && env.M1_DIAGNOSTICS_PREVIEW != 'true' && matrix.suite != 'native-ui' && env.M2_ACCEPTANCE_ENGINE != 'true'
         with:
           name: diehao-swift-upgrade-unsigned
           path: ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa*
@@ -311,18 +323,18 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-manager-simulator
+          name: native-manager-simulator-${{ matrix.suite }}
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
 
   original-manager-regression:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.head_ref == 'feat/issue-52-m1-diagnostics' && '["storage","conversations","proxy"]' || '["all"]') }}
+        suite: ${{ fromJSON((github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && '["storage","conversations","proxy"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@v7
         with:

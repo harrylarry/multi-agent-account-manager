@@ -133,6 +133,104 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(journal.contains("fixture failed message"))
     }
 
+    @MainActor
+    func testLegacySendLedgerRemovesRoomEntriesAndPreservesOrdinaryUnknown() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appending(path: "accounts.json")
+        let journal = root.appending(path: "send-ledger.json")
+        let digest = ManagerSendLedger.digest("fixture")
+        let data = Data("""
+        {"version":1,"attempts":[
+            {"send_id":"room","account_uuid":"account","conversation_id":"room","digest":"retired","started_at_ms":1,
+             "status":"IN_FLIGHT","kind":"ROOM_MESSAGE","mission_id":"legacy"},
+            {"send_id":"ordinary","account_uuid":"account","conversation_id":"thread","digest":"\(digest)","started_at_ms":2,
+             "status":"IN_FLIGHT","kind":"NEW_MUSE_CONVERSATION"}
+        ]}
+        """.utf8)
+        try data.write(to: journal)
+
+        let restored = ManagerSendLedger(accountFile: file)
+        XCTAssertFalse(restored.unavailable)
+        XCTAssertEqual(restored.pending(account: "account", kind: .muse, text: "fixture")?.sendID, "ordinary")
+        XCTAssertThrowsError(try restored.begin(account: "account", kind: .muse, text: "fixture", conversation: "thread"))
+        let cleaned = try Data(contentsOf: journal)
+        XCTAssertFalse(String(decoding: cleaned, as: UTF8.self).contains("ROOM_MESSAGE"))
+        XCTAssertFalse(ManagerSendLedger(accountFile: file).unavailable)
+        XCTAssertEqual(try Data(contentsOf: journal), cleaned)
+    }
+
+    @MainActor
+    func testLegacyRoomEntryCannotHideDuplicateSendID() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let account = root.appending(path: "accounts.json")
+        let journal = root.appending(path: "send-ledger.json")
+        let duplicate = Data("""
+        {"version":1,"attempts":[
+            {"send_id":"collision","account_uuid":"account","conversation_id":"room","digest":"retired","started_at_ms":1,
+             "status":"IN_FLIGHT","kind":"ROOM_MESSAGE"},
+            {"send_id":"collision","account_uuid":"account","conversation_id":"thread","digest":"ordinary","started_at_ms":2,
+             "status":"IN_FLIGHT","kind":"NEW_MUSE_CONVERSATION"}
+        ]}
+        """.utf8)
+        try duplicate.write(to: journal)
+        let ledger = ManagerSendLedger(accountFile: account)
+        XCTAssertTrue(ledger.unavailable)
+        XCTAssertThrowsError(try ledger.begin(account: "account", kind: .muse, text: "new", conversation: "thread"))
+        XCTAssertEqual(try Data(contentsOf: journal), duplicate)
+    }
+
+    @MainActor
+    func testSendLedgerFailsClosedWhenCorruptOrCannotWrite() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let corrupt = Data("{".utf8)
+        let journal = root.appending(path: "send-ledger.json")
+        try corrupt.write(to: journal)
+        let file = root.appending(path: "accounts.json")
+
+        let unreadable = ManagerSendLedger(accountFile: file)
+        XCTAssertTrue(unreadable.unavailable)
+        XCTAssertThrowsError(try unreadable.begin(account: "account", kind: .muse, text: "fixture", conversation: "new"))
+        XCTAssertEqual(try Data(contentsOf: journal), corrupt)
+
+        try FileManager.default.removeItem(at: journal)
+        let initiallyWritable = ManagerSendLedger(accountFile: file)
+        XCTAssertFalse(initiallyWritable.unavailable)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .muse, text: "fixture", conversation: "new"))
+        XCTAssertTrue(initiallyWritable.unavailable)
+        XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .hark, text: "another", conversation: "new"))
+    }
+
+    func testRetiredRoomFilesCleanupDoesNotTouchOrdinaryData() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let data = root.appending(path: "data")
+        let temporary = root.appending(path: "temporary")
+        let share = temporary.appending(path: "diehao-\(UUID().uuidString)")
+        try manager.createDirectory(at: data, withIntermediateDirectories: true)
+        try manager.createDirectory(at: share, withIntermediateDirectories: true)
+        let file = data.appending(path: "accounts.json")
+        let retired = [data.appending(path: "rooms-v1.json"), data.appending(path: "backup-restore-v1.json"),
+                       data.appending(path: "send-ledger.json.tmp"), share.appending(path: "artifact.txt")]
+        let current = [file, data.appending(path: "send-ledger.json"), data.appending(path: "sessions-cache-v2.json"),
+                       temporary.appending(path: "diehao-12345678.maambackup")]
+        let bytes = Data("fixture".utf8)
+        for item in retired + current { try bytes.write(to: item) }
+
+        try ManagerPlatform.removeRetiredRoomData(beside: file, temporaryDirectory: temporary)
+        try ManagerPlatform.removeRetiredRoomData(beside: file, temporaryDirectory: temporary)
+        XCTAssertFalse(manager.fileExists(atPath: share.path))
+        XCTAssertTrue(retired.allSatisfy { !manager.fileExists(atPath: $0.path) })
+        for item in current { XCTAssertEqual(try Data(contentsOf: item), bytes) }
+    }
+
     func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
         let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
         let digest = ManagerSendLedger.digest("fixture")
