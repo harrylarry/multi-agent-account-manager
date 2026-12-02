@@ -571,6 +571,8 @@ final class ManagerTests: XCTestCase {
         app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "备注、分组与时区")).firstMatch.tap()
         let alias = app.textFields["备注"]
         XCTAssertTrue(alias.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["account-editor-group"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["account-editor-timezone"].firstMatch.exists)
         alias.tap()
         alias.typeText(" revised")
         let save = app.buttons["保存"]
