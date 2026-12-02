@@ -36,6 +36,7 @@ struct AcceptanceCase: Sendable {
     let version: Int
     let kind: Kind
     var dependencies: Set<String> = []
+    var afterIfSelected: Set<String> = []
     var resources: Set<AcceptanceResource> = []
     var timeout: Duration = .seconds(30)
     var prerequisite: @Sendable () async -> AcceptanceVerdict? = { nil }
@@ -76,13 +77,13 @@ struct AcceptanceCatalog: Sendable {
             $0.id.range(of: "^DH-[A-Z0-9-]{1,80}$", options: .regularExpression) != nil &&
             $0.feature.range(of: "^DH-[A-Z0-9-]{1,80}$", options: .regularExpression) != nil &&
             $0.issue > 0 && $0.version > 0 && $0.timeout > .zero && $0.timeout <= .seconds(1800) &&
-            $0.dependencies.isSubset(of: ids)
+            $0.dependencies.union($0.afterIfSelected).isSubset(of: ids)
         }) else { throw AcceptanceEngineError.invalidCatalog }
         var ordered: [AcceptanceCase] = []
         var remaining = cases
         var eligible: Set<String> = []
         while !remaining.isEmpty {
-            let next = remaining.filter { $0.dependencies.isSubset(of: eligible) }
+            let next = remaining.filter { $0.dependencies.union($0.afterIfSelected).isSubset(of: eligible) }
             guard !next.isEmpty else { throw AcceptanceEngineError.invalidCatalog }
             ordered += next
             eligible.formUnion(next.map(\.id))
@@ -295,6 +296,7 @@ actor AcceptanceEngine {
             AcceptanceResult(testID: $0.id, feature: $0.feature, issue: $0.issue, version: $0.version,
                              kind: $0.kind, traceID: UUID())
         }, batch: batch)
+        let selectedIDs = Set(selection.map(\.id))
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]
@@ -312,6 +314,7 @@ actor AcceptanceEngine {
                     if Task.isCancelled { immediate = .init(.cancelled, .cancellation) }
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
                     else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
+                    else if !test.afterIfSelected.intersection(selectedIDs).allSatisfy({ (recorded[$0] ?? nil) != nil }) { continue }
                     else if !cleanupBlockers.isEmpty { immediate = .init(.blocked, .cleanup) }
                     else if [.sideEffect, .remoteRead].contains(test.kind) && !authorized.contains(test.id) {
                         immediate = .init(.blocked, .authorization)

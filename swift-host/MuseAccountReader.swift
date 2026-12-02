@@ -306,11 +306,12 @@ struct MuseAccountReader {
         }
     }
 
-    private func observeWatch(_ gateway: Gateway, seconds: Int) async -> (WatchStream, Bool) {
-        let monitor = WatchStream()
+    private func observeWatch(_ gateway: Gateway, seconds: Int, stopOnCompletion: Bool = false,
+                              probe: DiagnosticProbe? = nil) async -> (WatchStream, Bool) {
+        let monitor = WatchStream(probe: probe)
         let reachedWindow = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                try? await gateway.subscribe(monitor)
+                try? await gateway.subscribe(monitor, stopOnCompletion: stopOnCompletion)
                 return false
             }
             group.addTask {
@@ -319,7 +320,7 @@ struct MuseAccountReader {
             }
             let elapsed = await group.next() ?? false
             group.cancelAll()
-            gateway.close()
+            if elapsed || !stopOnCompletion { gateway.close() }
             return elapsed
         }
         return (monitor, reachedWindow)
@@ -328,10 +329,18 @@ struct MuseAccountReader {
     private actor WatchStream {
         private var tracker = MuseWatchTracker()
         private var status = 0
-        func observe(_ data: Data) { tracker.observe(data) }
-        func response(_ status: Int) { self.status = status }
-        func evidence() -> (accepted: Bool, live: Bool) {
-            ((200..<300).contains(status), !tracker.completed.isEmpty)
+        private let probe: DiagnosticProbe?
+        init(probe: DiagnosticProbe? = nil) { self.probe = probe }
+        @discardableResult func observe(_ data: Data) -> Bool {
+            tracker.observe(data)
+            return !tracker.completed.isEmpty
+        }
+        func response(_ status: Int) {
+            if self.status == 0 && (200..<300).contains(status) { probe?.record(.museListening, .succeeded) }
+            self.status = status
+        }
+        func evidence() -> (accepted: Bool, completions: Set<String>) {
+            ((200..<300).contains(status), tracker.completed)
         }
         func result(reachedWindow: Bool) -> (String?, [String]) {
             guard (200..<300).contains(status) else { return (nil, []) }
@@ -459,14 +468,27 @@ struct MuseAccountReader {
                 return try Self.parseUnreadCount(response)
             }
             probe?.record(.museSubscription, .started)
-            let (monitor, _) = await observeWatch(gateway, seconds: 18)
+            let (monitor, _) = await observeWatch(gateway, seconds: 60, stopOnCompletion: true, probe: probe)
             try Task.checkCancellation()
             let evidence = await monitor.evidence()
             probe?.record(.museSubscription, evidence.accepted ? .succeeded : .failed,
                           code: evidence.accepted ? nil : .observationRejected)
-            probe?.record(.museLiveEvent, evidence.live ? .succeeded : .observed)
-            return ["historyObserved": Self.historyObserved(history), "unread": unread,
-                    "subscriptionAccepted": evidence.accepted, "liveObserved": evidence.live]
+            let live = !evidence.completions.isEmpty
+            probe?.record(.museLiveEvent, live ? .succeeded : .observed)
+            var observedHistory = history
+            if live {
+                observedHistory = try await DiagnosticProbe.step(probe, .museHistory, validates: { Self.historyObserved($0) }) {
+                    try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt)
+                }
+            }
+            let completion = observedHistory["completed"] as? String
+            let matched = completion.map(evidence.completions.contains) == true
+            if Self.historyObserved(observedHistory) {
+                probe?.record(.museHistoryCompletion, completion == nil ? .observed : .succeeded)
+                if live { probe?.record(.museHistorySameCompletion, matched ? .succeeded : .observed) }
+            }
+            return ["historyObserved": Self.historyObserved(observedHistory), "unread": unread,
+                    "subscriptionAccepted": evidence.accepted, "liveObserved": live, "historyMatchedLive": matched]
         }
     }
 
@@ -742,7 +764,7 @@ struct MuseAccountReader {
             return text
         }
 
-        func subscribe(_ monitor: WatchStream) async throws {
+        func subscribe(_ monitor: WatchStream, stopOnCompletion: Bool = false) async throws {
             let body = try JSONSerialization.data(withJSONObject: ["capabilities": ["hotel_results", "chat_cancel",
                 "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]])
             let headers = [("Content-Type", "application/json"), ("x-request-id", UUID().uuidString.lowercased()),
@@ -762,7 +784,10 @@ struct MuseAccountReader {
                 guard total <= 4 * 1024 * 1024 else { return }
                 for byte in reply.body {
                     if byte == 10 {
-                        if !line.isEmpty { await monitor.observe(line) }
+                        if !line.isEmpty {
+                            let completed = await monitor.observe(line)
+                            if completed && stopOnCompletion { return }
+                        }
                         line.removeAll(keepingCapacity: true)
                     } else if line.count < 1_048_576 {
                         line.append(byte)

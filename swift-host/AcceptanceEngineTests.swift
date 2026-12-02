@@ -3,6 +3,27 @@ import UIKit
 @testable import DiehaoManager
 
 final class AcceptanceEngineTests: XCTestCase {
+    func testOptionalOrderingWaitsForAnEarlierResultWithoutInheritingItsFailure() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let calls = Calls()
+        let first = test("FIRST") { _ in
+            try await Task.sleep(for: .milliseconds(30))
+            await calls.record("first")
+            return .init(.fail, .assertion)
+        }
+        var second = test("SECOND") { _ in await calls.record("second"); return .init(.pass) }
+        second.afterIfSelected = [first.id]
+        let engine = try engine(root, [second, first])
+        let run = try await engine.run()
+        let order = await calls.values
+        XCTAssertEqual(order, ["first", "second"])
+        XCTAssertEqual(run.results.map(\.outcome), [.fail, .pass])
+        let secondOnly = try await engine.run(selecting: [second.id])
+        XCTAssertEqual(secondOnly.results.map(\.testID), [second.id])
+        XCTAssertEqual(secondOnly.results.first?.outcome, .pass)
+    }
+
     @MainActor
     func testHarkSyncNeedsTransportAndValidatedPollSnapshot() {
         let complete: [String: Any] = ["restStatus": 200, "sseStatus": 200, "pollStatus": 200, "pollSnapshot": true]
@@ -11,8 +32,10 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["pollSnapshot": false]) { _, new in new }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["sseStatus": 403]) { _, new in new }).outcome, .fail)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete, requireLive: true).outcome, .unverified)
-        let live = complete.merging(["liveObserved": true, "overlapObserved": true, "mergedValid": true, "reconnected": true]) { _, new in new }
+        let live = complete.merging(["liveObserved": true, "overlapObserved": true, "mergedValid": true,
+                                     "interrupted": true, "reconnected": true]) { _, new in new }
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(live, requireLive: true).outcome, .pass)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live.merging(["interrupted": false]) { _, new in new }, requireLive: true).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(live.merging(["reconnected": false]) { _, new in new }, requireLive: true).outcome, .fail)
     }
 

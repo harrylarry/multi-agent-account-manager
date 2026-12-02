@@ -70,8 +70,9 @@ enum AcceptanceCenter {
                 return try await sessions.acceptanceMuseGateway(account, context: context)
                     ? .init(.pass) : .init(.fail, .assertion)
             })
-        let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 1, kind: .sideEffect,
-            dependencies: [accountID], resources: resources, timeout: .seconds(70), operation: { context in
+        let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 2, kind: .sideEffect,
+            dependencies: [accountID], afterIfSelected: [harkLiveID], resources: resources.union([.sharedNetwork]),
+            timeout: .seconds(115), operation: { context in
                 guard let account else { return .init(.blocked, .prerequisite) }
                 return try await sessions.runMuseSyncAcceptance(account, context: context)
             })
@@ -88,16 +89,18 @@ enum AcceptanceCenter {
             ("DH-HARK-LIST-01", "list", .harkList, .seconds(30)),
             ("DH-HARK-UNREAD-01", "unreadCount", .harkUnread, .seconds(25)),
             ("DH-HARK-REST-01", "harkDiagnostic", .harkMain, .seconds(50)),
-            (harkLiveID, "harkLiveAcceptance", .harkMain, .seconds(60)),
+            (harkLiveID, "harkLiveAcceptance", .harkMain, .seconds(130)),
         ]
         let harkCases = harkReads.map { id, kind, stage, timeout in
-            AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: 1, kind: .remoteRead,
-                dependencies: [harkAccount], resources: harkResources, timeout: timeout, operation: { context in
+            let live = id == harkLiveID
+            return AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: live ? 2 : 1, kind: .remoteRead,
+                dependencies: [harkAccount], resources: live ? harkResources.union([.sharedNetwork]) : harkResources,
+                timeout: timeout, operation: { context in
                     guard let hark else { return .init(.blocked, .prerequisite) }
                     return try await sessions.readHarkAcceptance(hark, kind: kind, stage: stage, context: context)
                 })
         }
-        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, museSync, harkCheck] + harkCases)
+        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, harkCheck] + harkCases + [museSync])
     }
 }
 
@@ -113,6 +116,8 @@ struct AcceptanceCenterView: View {
     @State private var harkID: String?
     @State private var confirmHark = false
     @State private var confirmSync = false
+    @State private var syncStarted: Date?
+    @State private var syncHint: String?
     @State private var harkSelection: Set<String> = []
     @State private var confirmation = false
     @State private var pendingSelection: Set<String>?
@@ -139,6 +144,7 @@ struct AcceptanceCenterView: View {
                     NavigationLink("代理与批次验收") { AcceptanceBatchView(manager: manager) }.disabled(running)
                     if running {
                         ProgressView("正在执行")
+                        if let syncHint { Text(syncHint).font(.callout) }
                         Button("取消") { Task { await AcceptanceCenter.engine?.cancel() } }
                     }
                     if let notice { Text(notice) }
@@ -161,7 +167,7 @@ struct AcceptanceCenterView: View {
                                 if !selected.isEmpty { start(selected, authorized: selected) }
                             }
                         } message: {
-                            Text("Hark 使用只读观察、poll 和一次重新订阅。Muse 最多请求一次 VM 租约，读取历史与未读，观察订阅，并在本机回写该测试账号的未读。请只选已授权的非主力账号。")
+                            Text("Hark 先观察实时完成，再按提示短暂断网并恢复。Muse 随后最多请求一次 VM 租约，观察实时完成、复查历史并回写本机未读。请只使用已授权的非主力账号和测试任务。")
                         }
                 }
                 .confirmationDialog("授权 Hark 只读同步", isPresented: $confirmHark, titleVisibility: .visible) {
@@ -195,6 +201,14 @@ struct AcceptanceCenterView: View {
             .navigationTitle("开发者验收")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task { await refresh() }
+            .task(id: syncStarted) {
+                guard let began = syncStarted else { return }
+                while !Task.isCancelled {
+                    let events = await DiagnosticRecorder.shared.snapshot().events
+                    syncHint = Self.syncPrompt(events.filter { $0.timestamp >= began })
+                    try? await Task.sleep(for: .milliseconds(650))
+                }
+            }
             .confirmationDialog("使用所选 Muse 测试账号", isPresented: $confirmation, titleVisibility: .visible) {
                 Button("授权额度查询") { start(pendingSelection, authorized: [AcceptanceCenter.quotaID]) }
                 Button("授权额度及网关检测") {
@@ -234,6 +248,10 @@ struct AcceptanceCenterView: View {
         let hark = manager.accounts.first { $0.provider == "hark" && $0.id == harkID }.flatMap { UUID(uuidString: $0.id) }
         running = true
         notice = nil
+        if let selection, !selection.isDisjoint(with: [AcceptanceCenter.harkLiveID, AcceptanceCenter.museSyncID]) {
+            syncStarted = .now
+            syncHint = "等待订阅连接。"
+        }
         Task {
             do {
                 let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: account, hark: hark)
@@ -242,7 +260,21 @@ struct AcceptanceCenterView: View {
             catch { notice = "验收无法完成，请检查本机存储或重试。" }
             await refresh()
             running = false
+            syncStarted = nil
+            syncHint = nil
         }
+    }
+
+    private static func syncPrompt(_ events: [DiagnosticEvent]) -> String {
+        let steps: [DiagnosticStage: String] = [
+            .harkListening: "Hark 已监听。等待已有测试任务完成。",
+            .harkCompletionSeen: "已观察到 Hark 完成。打开飞行模式并关闭 Wi-Fi，保持断网至少 5 秒，再恢复原网络。",
+            .harkNetworkDown: "已记录断网。保持断网至少 5 秒后恢复原网络。",
+            .harkNetworkRestored: "已记录网络恢复。正在检查 Hark 补查与重新订阅。",
+            .museListening: "Muse 已监听。等待已有测试任务完成。",
+        ]
+        return events.last { $0.kind == .succeeded && steps[$0.stage] != nil }.flatMap { steps[$0.stage] }
+            ?? "等待订阅连接。"
     }
 
     private func refresh() async {

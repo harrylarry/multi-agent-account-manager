@@ -21,7 +21,9 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case noiseClientHello, noiseServerHello, noiseClientFinish
     case harkRouting, harkCookies, harkList, harkUnread, harkMain, harkSSE, harkPoll
     case harkLiveEvent, harkDedup, harkReconnect
+    case harkListening, harkCompletionSeen, harkNetworkDown, harkNetworkRestored, harkTransportInterrupted
     case museHistory, museUnreadRead, museUnreadWrite, museSubscription, museLiveEvent
+    case museListening, museHistoryCompletion, museHistorySameCompletion
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
 
     var feature: DiagnosticFeature {
@@ -31,8 +33,10 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
         case .noiseHandshake, .noiseClientHello, .noiseServerHello, .noiseClientFinish, .gatewayPing: return .noise
         case .harkRouting, .harkCookies, .harkList, .harkUnread, .harkMain, .harkSSE, .harkPoll,
-             .harkLiveEvent, .harkDedup, .harkReconnect: return .harkSync
-        case .museHistory, .museUnreadRead, .museUnreadWrite, .museSubscription, .museLiveEvent: return .museSync
+             .harkLiveEvent, .harkDedup, .harkReconnect, .harkListening, .harkCompletionSeen,
+             .harkNetworkDown, .harkNetworkRestored, .harkTransportInterrupted: return .harkSync
+        case .museHistory, .museUnreadRead, .museUnreadWrite, .museSubscription, .museLiveEvent,
+             .museListening, .museHistoryCompletion, .museHistorySameCompletion: return .museSync
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         default: return .platform

@@ -448,7 +448,7 @@ final class ManagerSessions {
             }
             let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30,
                 "harkRecovery": 44, "harkDiagnostic": 44, "observeTasks": 32, "history": 18, "listApprovals": 60,
-                "decideApproval": 60, "nativeQuota": 60, "harkLiveAcceptance": 55, "museSyncAcceptance": 65]
+                "decideApproval": 60, "nativeQuota": 60, "harkLiveAcceptance": 125, "museSyncAcceptance": 110]
             let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
@@ -1231,7 +1231,7 @@ final class ManagerSessions {
             if response["mergedValid"] as? Bool == false || response["reconnected"] as? Bool == false {
                 return .init(.fail, .assertion)
             }
-            guard ["liveObserved", "overlapObserved", "reconnected"].allSatisfy({ response[$0] as? Bool == true }) else {
+            guard ["liveObserved", "overlapObserved", "interrupted", "reconnected"].allSatisfy({ response[$0] as? Bool == true }) else {
                 return .init(.unverified, .evidenceMissing)
             }
         }
@@ -1271,7 +1271,8 @@ final class ManagerSessions {
         if evidence["historyObserved"] as? Bool != true || evidence["subscriptionAccepted"] as? Bool != true {
             return .init(.fail, .assertion)
         }
-        return evidence["liveObserved"] as? Bool == true ? .init(.pass) : .init(.unverified, .evidenceMissing)
+        return evidence["liveObserved"] as? Bool == true && evidence["historyMatchedLive"] as? Bool == true
+            ? .init(.pass) : .init(.unverified, .evidenceMissing)
     }
 
     func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext,
