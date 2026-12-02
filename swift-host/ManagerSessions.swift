@@ -588,11 +588,8 @@ final class ManagerSessions {
         let pending = sendLedger.pending(account: id, kind: kind, text: text)
         if verify != (pending != nil) { return receipt(.unknown) }
         @MainActor func verifyRoute() throws {
-            try Task.checkCancellation()
-            guard !cancellation.isCancelled else { throw CancellationError() }
-            guard let current = try? ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id), current == routing else {
-                throw ManagerSendLedger.Failure.routingChanged
-            }
+            try Self.requireCurrentSendRoute(in: accountFile, provider: provider, id: id,
+                                             expected: routing, cancellation: cancellation)
         }
         if let pending {
             do {
@@ -688,6 +685,14 @@ final class ManagerSessions {
             }
             return receipt(sendLedger.unavailable ? .unknown : status)
         }
+    }
+
+    static func requireCurrentSendRoute(in file: URL, provider: String, id: String,
+                                        expected: Data, cancellation: QueryCancellation) throws {
+        try Task.checkCancellation()
+        guard !cancellation.isCancelled else { throw CancellationError() }
+        let current = try? ManagerAccountFile.load(file).authenticatedRouting(provider: provider, id: id)
+        guard current == expected else { throw ManagerSendLedger.Failure.routingChanged }
     }
 
     private var usesServiceFixture: Bool {

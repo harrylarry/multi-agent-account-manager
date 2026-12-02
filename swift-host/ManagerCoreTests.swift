@@ -202,6 +202,33 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSendRouteGateRejectsChangedRoutingAndCancellation() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        let id = try ManagerSnapshot.editFile(url) { file in
+            let id = try file.reserveAccount(provider: "muse")
+            try file.addProfile(provider: "muse", id: id, options: ["alias": "Fixture"], route: nil)
+            file.accounts[0]["authState"] = "authenticated"
+            return id
+        }
+        let expected = try ManagerAccountFile.load(url).authenticatedRouting(provider: "muse", id: id)
+        let cancellation = QueryCancellation()
+        func verify() throws {
+            try ManagerSessions.requireCurrentSendRoute(in: url, provider: "muse", id: id,
+                                                        expected: expected, cancellation: cancellation)
+        }
+        XCTAssertNoThrow(try verify())
+        try ManagerSnapshot.editFile(url) { $0.accounts[0]["timezone"] = "Asia/Shanghai" }
+        XCTAssertThrowsError(try verify()) { error in
+            XCTAssertEqual((error as? ManagerSendLedger.Failure)?.rawValue, "account_routing_changed")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "send-ledger.json").path))
+        cancellation.cancel()
+        XCTAssertThrowsError(try verify()) { XCTAssertTrue($0 is CancellationError) }
+    }
+
+    @MainActor
     func testHarkSendJournalPersistsTargetBeforeMessageAndAvoidsAutomaticReplay() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
