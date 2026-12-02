@@ -1,0 +1,45 @@
+name: Acceptance impact
+
+on:
+  pull_request:
+    paths:
+      - 'swift-host/**'
+      - 'src-tauri/plugins/account-session/ios/Sources/**'
+      - 'scripts/parse-diagnostics.py'
+      - 'scripts/recommend-acceptance.py'
+      - 'tests/acceptance_impact_test.py'
+      - '.github/workflows/swift-host.yml'
+      - '.github/workflows/acceptance-impact.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-impact-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recommendations:
+    name: Recommend scoped regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tests/acceptance_impact_test.py
+      - name: Record the change impact for the exact head and base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          python3 scripts/recommend-acceptance.py --base "$base" --head "$HEAD_SHA" > "$RUNNER_TEMP/acceptance-impact.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-impact
+          path: ${{ runner.temp }}/acceptance-impact.json
+          if-no-files-found: error
