@@ -74,7 +74,7 @@ enum AcceptanceLocalSafety {
         damaged[last] ^= 1
         let corrupted = damaged.base64EncodedString()
         return verdict(restored.accounts.count == 1 && restored.accounts.first?.uuid == profile.uuid &&
-            restored.accounts.first?.alias == profile.alias && restored.credentials == nil &&
+            restored.accounts.first?.alias == profile.alias && (restored.credentials ?? []).isEmpty &&
             rejects({ try ManagerBackupCodec.decrypt(encoded, password: password + "wrong") }) &&
             rejects({ try ManagerBackupCodec.decrypt(corrupted, password: password) }))
     }
