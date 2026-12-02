@@ -16,7 +16,10 @@ final class ManagerTests: XCTestCase {
         let batch = app.buttons["代理与批次验收"]
         XCTAssertTrue(batch.waitForExistence(timeout: 10))
         batch.tap()
-        app.buttons["运行批次验收"].tap()
+        let start = app.buttons["运行批次验收"]
+        if !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
         let results = app.descendants(matching: .any)
         XCTAssertTrue(results["batch-scenario-engineRetest"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(results["batch-scenario-engineIsolation"].firstMatch.exists)
