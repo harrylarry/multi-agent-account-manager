@@ -4,6 +4,8 @@
 
 E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试名或运行。正式包各项设备状态均为 UNVERIFIED，受外部条件阻断的路径用 BLOCKED 描述。历史回执仅对应原包。
 
+清单 v10 的 108 条事件给出独立预览 E3 证据。证据覆盖 M2 演练、M3-D 本机夹具、M4 路由和编解码以及 M3-C 的部分真实读路径。正式 Bundle ID 下的 E2 集成证据及待完成项单独记录，对应功能见本表。[v10 回执](../acceptance/gateway-and-sync-m3c.md#清单-v10-集中真机回执) · [正式集成状态](current-progress.md#v10-回执后的正式集成进度)
+
 #52 M1 的 `DH-COOKIE-PREVIEW-01`（正式预览通过与外域拒绝）和 `DH-PLATFORM-DIAGNOSTICS-01`（重启保留、ZIP 导出和私有交接）在独立预览构建 `ea30190` 上获得 `DEVICE_VERIFIED`。两项由用户操作、仓库解析器取证。该回执对应此构建和场景。[M1 用例与证据约定](../acceptance/diagnostics-m1.md) · [验收进度](current-progress.md#52-里程碑)
 
 ## #52 验收用例编号
@@ -39,7 +41,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-SESSIONS-01 | M4 | 隔离缓存验证旧数据迁移、来源优先级、重启与归属 |
 | DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | `8de6746` 独立预览真机通过会话列表、未读、REST 主会话、SSE HTTP 回执和 poll 快照。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上实时事件、重复、失效与重连仍待取证 |
 | DH-HARK-LIVE-01 | M3-C | `5d8e85a` 真机通过首轮 SSE、poll 与重开订阅快照。`d4fab2d` 加入真实完成后设备断网、原 SSE 中断、恢复快照和跨传输同一完成核对，待真机 |
-| DH-HARK-OUTAGE-01 | M3-C | 清单 v8 允许独立观察原 SSE 的网络错误、设备断网恢复及重连后的消息快照，无需等待完成样本。实际断网仍待真机 |
+| DH-HARK-OUTAGE-01 | M3-C | v10 真机确认设备断线、原 SSE 中断和设备网络恢复，恢复后 poll 失败。v11 正式核验树复制当前账号连接策略，限次补查并独立取重连，真实 poll 和重连仍待验 |
 | DH-APPROVAL-01 | M4 | 授权低风险样本，复查归属、时限、预算、决策收据与禁重放，保留 #45 |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |

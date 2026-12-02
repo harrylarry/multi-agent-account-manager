@@ -66,6 +66,20 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 
 ## 迁移回归与遗留问题
 
+### v10 回执后的正式集成进度
+
+| 阶段 | 已取得 | 待完成 |
+| --- | --- | --- |
+| M1 | 诊断持久化、脱敏导出、解析和真机私有交接已验证，v10 六场景复现。#53 仍为草稿。 | 正式签名下诊断及容器身份核对。 |
+| M2 | v10 真机复核独立用例、清理隔离、定向重测、取消、强退后保留和一次哨兵事件。 | M2 分支待单独评审合入，正式设备原身份回归待验。 |
+| M3 | v10 验证设备断线与原 SSE 中断、Muse 基础读写和 M3-D 本机台账及对账。正式树修复 Hark 恢复路径并隔离 Muse 每条指纹探针，会话分页或多份完整回复均不入样。 | Hark 恢复后 poll 与重连、真实实时完成、真实发送／ACK／回复／指纹、独立 DNS/fail-closed。 |
+| M4 | v10 真机本机夹具的账号路由及备份编解码通过。正式树接入跨服务冲突的元数据恢复事务回滚测试。 | 正式 WebKit/Keychain 隔离、实际恢复与升级、审批策略、通知、代理订阅与产品 UI 的分项回归。 |
+| M5 | 失败键、脱敏档案与按变更推荐回归已入 CI，正式树验证目录版本、正式标识构建和原生路径回归。 | 完成正式签名和持续发布门禁，补齐功能变更映射及正式验收证据。 |
+
+当前正式集成核验采用 `verify/issue-52-formal-product`，以原生 Swift 产品路径和 `com.ldjx.accountmanager` 运行模拟器并生成带诊断的未签名候选。未签名包留作真机门禁通过后的集中交付，避免对同一通过场景重复打包。正式设备必须先核对已安装签名与候选的 Team、应用标识及 Keychain 访问组、备份和可恢复测试容器。真实发送、真实资料恢复、指纹与审批分别受授权及次数、归属、不可重放门禁约束。[v10 回执](../acceptance/gateway-and-sync-m3c.md#清单-v10-集中真机回执) · [正式集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149)
+
+合并建议为先分别审阅 #51 安全迁移和 #53 诊断，各自保留直接检查结果与集成证据。两条改动通过直接检查及授权后，再把 M2 与后续产品改动按增量差异拆分确认。发前台账、Hark 恢复、Muse 每题隔离及 M4/M5 变更均可从验证树审查。正式签名与实际同容器迁移独立记录。[#51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) · [#53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) · [M2 增量](https://github.com/harrylarry/multi-agent-account-manager/compare/feat/issue-52-m1-diagnostics...feat/issue-52-m2-engine) · [当前功能矩阵](feature-matrix.md)
+
 | 优先级 | 当前行动 | 完成条件 |
 | --- | --- | --- |
 | P0 | [#44 旧台账和房间资料迁移](https://github.com/harrylarry/multi-agent-account-manager/issues/44) | [草稿 PR #51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) 已提交启动迁移与三项 Swift 回归。保留普通未决发送，房间资料按明确归属清理；损坏/写失败阻断新发送。[首轮 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/1) 的 Windows Rust 和原 Tauri IPA 通过，两个 Apple Silicon 作业等候后取消。[原生作业重试](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46637564953/attempts/2) 同样在分配 Runner 前取消，原 PR 的 Swift 作业未执行。随后在临时集成提交 `684c4a3` 上的 Swift XCTest 与 arm64 iPhoneOS 构建均通过，使用合成资料。实际签名、#41/#43 同容器升级和真实发送待验。[临时集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46674337629) · [原版管理页对照](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46700652405/job/142832908916) |
