@@ -295,21 +295,7 @@ struct MuseAccountReader {
     func watch(seconds: Int, cancellation: QueryCancellation) async throws -> (String?, [String]) {
         do {
             return try await perform(cancellation: cancellation) { gateway in
-                let monitor = WatchStream()
-                let reachedWindow = await withTaskGroup(of: Bool.self) { group in
-                    group.addTask {
-                        try? await gateway.subscribe(monitor)
-                        return false
-                    }
-                    group.addTask {
-                        do { try await Task.sleep(for: .seconds(seconds)) } catch { return false }
-                        return true
-                    }
-                    let elapsed = await group.next() ?? false
-                    group.cancelAll()
-                    gateway.close()
-                    return elapsed
-                }
+                let (monitor, reachedWindow) = await observeWatch(gateway, seconds: seconds)
                 try Task.checkCancellation()
                 return await monitor.result(reachedWindow: reachedWindow)
             }
@@ -320,11 +306,33 @@ struct MuseAccountReader {
         }
     }
 
+    private func observeWatch(_ gateway: Gateway, seconds: Int) async -> (WatchStream, Bool) {
+        let monitor = WatchStream()
+        let reachedWindow = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                try? await gateway.subscribe(monitor)
+                return false
+            }
+            group.addTask {
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return false }
+                return true
+            }
+            let elapsed = await group.next() ?? false
+            group.cancelAll()
+            gateway.close()
+            return elapsed
+        }
+        return (monitor, reachedWindow)
+    }
+
     private actor WatchStream {
         private var tracker = MuseWatchTracker()
         private var status = 0
         func observe(_ data: Data) { tracker.observe(data) }
         func response(_ status: Int) { self.status = status }
+        func evidence() -> (accepted: Bool, live: Bool) {
+            ((200..<300).contains(status), !tracker.completed.isEmpty)
+        }
         func result(reachedWindow: Bool) -> (String?, [String]) {
             guard (200..<300).contains(status) else { return (nil, []) }
             return (reachedWindow ? tracker.activity : nil, tracker.completed.sorted())
@@ -395,35 +403,7 @@ struct MuseAccountReader {
     func foregroundHistory(thread: UUID?, primary: Bool, parkedAt: UInt64, cancellation: QueryCancellation) async throws -> [String: Any] {
         do {
             return try await perform(cancellation: cancellation) { gateway in
-                let hasTarget = thread != nil || primary
-                var state = hasTarget ? "history_unavailable" : "no_thread"
-                if hasTarget {
-                    var path = "/chat/history?limit=30&transcript_mode=messages"
-                    if let thread { path += "&session_id=\(thread.uuidString.lowercased())" }
-                    if let data = try? await gateway.request(path),
-                       let completed = Self.historyCompletion(data, thread: thread, after: parkedAt) {
-                        if let completed { return ["completed": completed, "state": "history_completed"] }
-                        state = "history_no_completion"
-                    }
-                }
-                try Task.checkCancellation()
-                do {
-                    let payload = try await gateway.request("/api/session/list?include_peer_sidechats=true")
-                    let rows = try Self.sessions(payload, includeUnread: true)
-                    var counts: [String: UInt64] = [:]
-                    for row in rows {
-                        if let id = row["id"] as? String, let unread = row["unreadCount"] as? UInt64 {
-                            counts[id] = unread
-                        }
-                    }
-                    var report: [String: Any] = ["state": state]
-                    if !counts.isEmpty { report["counts"] = counts }
-                    return report
-                } catch {
-                    try Task.checkCancellation()
-                    guard hasTarget else { throw error }
-                    return ["state": state]
-                }
+                try await readForegroundHistory(gateway, thread: thread, primary: primary, parkedAt: parkedAt)
             }
         } catch let error as URLError where error.code == .timedOut {
             return ["state": "timeout"]
@@ -432,6 +412,67 @@ struct MuseAccountReader {
             guard !cancellation.isCancelled else { throw error }
             return ["state": "network_or_protocol"]
         }
+    }
+
+    private func readForegroundHistory(_ gateway: Gateway, thread: UUID?, primary: Bool, parkedAt: UInt64) async throws -> [String: Any] {
+        let hasTarget = thread != nil || primary
+        var state = hasTarget ? "history_unavailable" : "no_thread"
+        if hasTarget {
+            var path = "/chat/history?limit=30&transcript_mode=messages"
+            if let thread { path += "&session_id=\(thread.uuidString.lowercased())" }
+            if let data = try? await gateway.request(path),
+               let completed = Self.historyCompletion(data, thread: thread, after: parkedAt) {
+                if let completed { return ["completed": completed, "state": "history_completed"] }
+                state = "history_no_completion"
+            }
+        }
+        try Task.checkCancellation()
+        do {
+            let payload = try await gateway.request("/api/session/list?include_peer_sidechats=true")
+            let rows = try Self.sessions(payload, includeUnread: true)
+            var counts: [String: UInt64] = [:]
+            for row in rows {
+                if let id = row["id"] as? String, let unread = row["unreadCount"] as? UInt64 {
+                    counts[id] = unread
+                }
+            }
+            var report: [String: Any] = ["state": state]
+            if !counts.isEmpty { report["counts"] = counts }
+            return report
+        } catch {
+            try Task.checkCancellation()
+            guard hasTarget else { throw error }
+            return ["state": state]
+        }
+    }
+
+    func syncAcceptance(thread: UUID?, parkedAt: UInt64, cancellation: QueryCancellation,
+                        probe: DiagnosticProbe?) async throws -> [String: Any] {
+        try await perform(cancellation: cancellation, probe: probe) { gateway in
+            let history = try await DiagnosticProbe.step(probe, .museHistory, validates: {
+                Self.historyObserved($0)
+            }) {
+                try await readForegroundHistory(gateway, thread: thread, primary: thread == nil, parkedAt: parkedAt)
+            }
+            let unread = try await DiagnosticProbe.step(probe, .museUnreadRead) {
+                let response = try await gateway.request("/chat/unread-count")
+                return try Self.parseUnreadCount(response)
+            }
+            probe?.record(.museSubscription, .started)
+            let (monitor, _) = await observeWatch(gateway, seconds: 18)
+            try Task.checkCancellation()
+            let evidence = await monitor.evidence()
+            probe?.record(.museSubscription, evidence.accepted ? .succeeded : .failed,
+                          code: evidence.accepted ? nil : .observationRejected)
+            probe?.record(.museLiveEvent, evidence.live ? .succeeded : .observed)
+            return ["historyObserved": Self.historyObserved(history), "unread": unread,
+                    "subscriptionAccepted": evidence.accepted, "liveObserved": evidence.live]
+        }
+    }
+
+    static func historyObserved(_ result: [String: Any]) -> Bool {
+        let state = result["state"] as? String
+        return state == "history_completed" || state == "history_no_completion"
     }
 
     private func perform<T>(cancellation: QueryCancellation, probe: DiagnosticProbe? = nil,

@@ -10,6 +10,17 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.filter { $0.key != "sseStatus" }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["pollSnapshot": false]) { _, new in new }).outcome, .unverified)
         XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete.merging(["sseStatus": 403]) { _, new in new }).outcome, .fail)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(complete, requireLive: true).outcome, .unverified)
+        let live = complete.merging(["liveObserved": true, "overlapObserved": true, "mergedValid": true, "reconnected": true]) { _, new in new }
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live, requireLive: true).outcome, .pass)
+        XCTAssertEqual(ManagerSessions.harkSyncVerdict(live.merging(["reconnected": false]) { _, new in new }, requireLive: true).outcome, .fail)
+    }
+
+    func testMuseHistoryAcceptanceRequiresValidatedHistoryResponse() {
+        XCTAssertTrue(MuseAccountReader.historyObserved(["state": "history_completed"]))
+        XCTAssertTrue(MuseAccountReader.historyObserved(["state": "history_no_completion"]))
+        XCTAssertFalse(MuseAccountReader.historyObserved(["state": "history_unavailable", "counts": ["fixture": 1]]))
+        XCTAssertFalse(MuseAccountReader.historyObserved(["state": "no_thread"]))
     }
 
     @MainActor

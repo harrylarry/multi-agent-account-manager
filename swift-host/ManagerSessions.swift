@@ -426,8 +426,8 @@ final class ManagerSessions {
         var timed = request
         timed["cookieElapsedMs"] = Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
         let readKinds = provider == "hark" ?
-            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "observeTasks"] :
-            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic"]
+            ["list", "unreadCount", "verifyHarkThread", "harkArtifacts", "harkRecovery", "harkDiagnostic", "harkLiveAcceptance", "observeTasks"] :
+            ["list", "unreadCount", "museArtifacts", "history", "listApprovals", "decideApproval", "observeTasks", "nativeQuota", "museDiagnostic", "museSyncAcceptance"]
         if let kind = timed["kind"] as? String, readKinds.contains(kind) {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw SessionError(message: "会话读取已停止。") }
@@ -448,7 +448,7 @@ final class ManagerSessions {
             }
             let budgets: [String: TimeInterval] = ["unreadCount": 20, "harkArtifacts": 30,
                 "harkRecovery": 44, "harkDiagnostic": 44, "observeTasks": 32, "history": 18, "listApprovals": 60,
-                "decideApproval": 60, "nativeQuota": 60]
+                "decideApproval": 60, "nativeQuota": 60, "harkLiveAcceptance": 55, "museSyncAcceptance": 65]
             let budget = budgets[kind] ?? (provider == "muse" ? 35 : 25)
             let timeout = budget - (ProcessInfo.processInfo.systemUptime - startedAt)
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
@@ -492,6 +492,12 @@ final class ManagerSessions {
                     }
                 case "museDiagnostic":
                     result = try await reader.diagnostic(cancellation: cancellation, probe: probe)
+                case "museSyncAcceptance":
+                    guard probe?.context != nil, let parkedAt = timed["parkedAtMs"] as? UInt64 else {
+                        throw SessionError(message: "同步验收前置条件不足。")
+                    }
+                    result = try await reader.syncAcceptance(thread: (timed["threadId"] as? String).flatMap(UUID.init(uuidString:)),
+                                                             parkedAt: parkedAt, cancellation: cancellation, probe: probe)
                 case "decideApproval":
                     guard let raw = timed["decision"] as? [String: Any] else {
                         throw SessionError(message: "审批选择或标识无效")
@@ -1198,9 +1204,9 @@ final class ManagerSessions {
         let request = try await probe.step(.harkRouting) {
             try queryRequest(kind: kind, provider: "hark", uuid: uuid)
         }
-        if kind == "harkDiagnostic" {
+        if kind == "harkDiagnostic" || kind == "harkLiveAcceptance" {
             let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
-            return Self.harkSyncVerdict(response)
+            return Self.harkSyncVerdict(response, requireLive: kind == "harkLiveAcceptance")
         }
         return try await probe.step(stage, validates: { $0.outcome == .pass }) { () -> AcceptanceVerdict in
             let response = try await query(request, provider: "hark", uuid: uuid, probe: probe)
@@ -1213,7 +1219,7 @@ final class ManagerSessions {
         }
     }
 
-    static func harkSyncVerdict(_ response: [String: Any]) -> AcceptanceVerdict {
+    static func harkSyncVerdict(_ response: [String: Any], requireLive: Bool = false) -> AcceptanceVerdict {
         let statuses = [response["restStatus"], response["sseStatus"], response["pollStatus"]].map { $0 as? Int }
         if response["error"] != nil || statuses.compactMap({ $0 }).contains(where: { !(200..<300).contains($0) }) {
             return .init(.fail, .assertion)
@@ -1221,7 +1227,51 @@ final class ManagerSessions {
         guard statuses.allSatisfy({ $0 != nil }), response["pollSnapshot"] as? Bool == true else {
             return .init(.unverified, .evidenceMissing)
         }
+        if requireLive {
+            if response["mergedValid"] as? Bool == false || response["reconnected"] as? Bool == false {
+                return .init(.fail, .assertion)
+            }
+            guard ["liveObserved", "overlapObserved", "reconnected"].allSatisfy({ response[$0] as? Bool == true }) else {
+                return .init(.unverified, .evidenceMissing)
+            }
+        }
         return .init(.pass)
+    }
+
+    func runMuseSyncAcceptance(_ account: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        let id = account.uuidString.lowercased()
+        let probe = DiagnosticProbe(accountID: account, context: context)
+        let sequence = nextSequence
+        let store = try ManagerAccountFile.load(accountFile)
+        let routing = try store.authenticatedRouting(provider: "muse", id: id)
+        let row = store.accounts[try store.index(provider: "muse", id: id)]
+        var request = try queryRequest(kind: "museSyncAcceptance", provider: "muse", uuid: id)
+        request["threadId"] = row["lastMuseThread"]
+        request["parkedAtMs"] = UInt64(max(1, Date.now.addingTimeInterval(-300).timeIntervalSince1970 * 1_000))
+        let evidence = try await query(request, provider: "muse", uuid: id, probe: probe)
+        guard let count = evidence["unread"] as? NSNumber, let value = UInt64(count.stringValue) else {
+            return .init(.fail, .assertion)
+        }
+        try await probe.step(.museUnreadWrite) {
+            try persistUnread(provider: "muse", id: id, context: routing, count: value, sequence: sequence) { current in
+                guard current["hasUnreadReply"] as? Bool == row["hasUnreadReply"] as? Bool,
+                      current["museUnreadStatus"] as? String == row["museUnreadStatus"] as? String,
+                      current["lastTaskReplyAtMs"] as? Int64 == row["lastTaskReplyAtMs"] as? Int64 else {
+                    throw SessionError(message: "已有更新的未读状态，本次未覆盖。")
+                }
+            }
+            let saved = try ManagerAccountFile.load(accountFile)
+            let savedRow = saved.accounts[try saved.index(provider: "muse", id: id)]
+            guard try saved.authenticatedRouting(provider: "muse", id: id) == routing,
+                  savedRow["hasUnreadReply"] as? Bool == (value > 0),
+                  savedRow["museUnreadStatus"] as? String == (value > 0 ? "unread" : "zero") else {
+                throw SessionError(message: "未读回写未能核对。")
+            }
+        }
+        if evidence["historyObserved"] as? Bool != true || evidence["subscriptionAccepted"] as? Bool != true {
+            return .init(.fail, .assertion)
+        }
+        return evidence["liveObserved"] as? Bool == true ? .init(.pass) : .init(.unverified, .evidenceMissing)
     }
 
     func readMuseAcceptanceQuota(_ id: UUID, context: AcceptanceContext,
@@ -1263,16 +1313,23 @@ final class ManagerSessions {
         guard let count = HarkAccountReader.unreadCount(result), let value = UInt64(count.stringValue) else {
             throw SessionError(message: "服务未返回可核验的计数。")
         }
+        try persistUnread(provider: provider, id: id, context: context, count: value, sequence: sequence)
+        return count
+    }
+
+    private func persistUnread(provider: String, id: String, context: Data, count: UInt64, sequence: Int64,
+                               validate: (([String: Any]) throws -> Void)? = nil) throws {
+        try Task.checkCancellation()
         guard nextSequence == sequence, session?.uuid != id else {
             throw SessionError(message: "账号有变化，未读状态未更新。")
         }
         let payload = try ManagerSnapshot.editFile(accountFile) { file in
-            try file.applyUnread(provider: provider, id: id, context: context, count: value)
+            if let validate { try validate(file.accounts[try file.index(provider: provider, id: id)]) }
+            try file.applyUnread(provider: provider, id: id, context: context, count: count)
             return file.snapshot()
         }
         updateUnreadBadge(from: payload)
         onUpdate(payload, session, committed, nil)
-        return count
     }
 
     func cancelCatchUp() {

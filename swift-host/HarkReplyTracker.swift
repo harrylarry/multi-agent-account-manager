@@ -37,6 +37,7 @@ struct HarkReplyTracker {
     }
 
     var replies: [Reply] { Array(order.reversed().prefix(20).compactMap { storage[$0] }) }
+    var terminalCompletions: Set<String> { Set(states.compactMap { $0.value == .completed ? $0.key : nil }) }
     func sawReply(_ id: String) -> Bool { states[id] != nil && !rejectedFrame }
     func completedText(_ id: String) -> String? {
         guard !rejectedFrame, let reply = storage[id], reply.completed, !reply.text.isEmpty else { return nil }

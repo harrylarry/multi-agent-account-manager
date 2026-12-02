@@ -107,6 +107,8 @@ struct HarkAccountReader {
             return try await observeReplies(tier: nil)
         case "harkDiagnostic":
             return try await observeReplies(tier: nil, diagnostic: true, probe: probe)
+        case "harkLiveAcceptance":
+            return try await observeReplies(tier: nil, diagnostic: true, probe: probe, verifyLive: true)
         case "observeTasks":
             let tier = tier ?? "watch"
             guard ["idle", "watch", "live"].contains(tier) else { throw SessionError(message: "任务监听档位无效") }
@@ -142,26 +144,21 @@ struct HarkAccountReader {
         return (frames, status)
     }
 
-    private func observeReplies(tier: String?, diagnostic: Bool = false, probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
+    private func observeReplies(tier: String?, diagnostic: Bool = false, probe: DiagnosticProbe? = nil,
+                                verifyLive: Bool = false) async throws -> [String: Any] {
         let thread = try await DiagnosticProbe.step(probe, .harkMain) { try await mainID() }
         let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic)
         let stream = try await DiagnosticProbe.step(probe, .harkSSE, validates: { (value: (String, Int?)) in
             value.1.map { (200..<300).contains($0) } == true
         }) {
-            let end = await withTaskGroup(of: String.self) { group in
-                group.addTask { await streamReplies(thread, collector: captured) }
-                group.addTask {
-                    do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
-                    return "observation_window"
-                }
-                defer { group.cancelAll() }
-                return await group.next() ?? "cancelled"
-            }
+            let end = await observeStream(thread, collector: captured, seconds: verifyLive ? 18 : 12)
             return (end, await captured.status)
         }
         let streamEnd = stream.0
         try Task.checkCancellation()
         var tracker = await captured.tracker
+        let liveCompletions = Set(tracker.completed)
+        var duplicates = Set<String>()
         var output: [String: Any] = ["streamEnd": streamEnd]
         if diagnostic {
             output["restStatus"] = 200
@@ -178,7 +175,8 @@ struct HarkAccountReader {
                     for frame in pollResult.frames { pollTracker.apply(Data(frame.utf8), polling: true) }
                 }
                 return (frames: pollResult.frames, status: pollResult.status,
-                        snapshot: pollTracker.sawMessageSnapshot && !pollTracker.rejectedFrame)
+                        snapshot: pollTracker.sawMessageSnapshot && !pollTracker.rejectedFrame,
+                        completed: pollTracker.terminalCompletions)
             }
             output["pollStatus"] = result.status
             if diagnostic {
@@ -186,10 +184,39 @@ struct HarkAccountReader {
                 if probe != nil { output["pollSnapshot"] = result.snapshot }
             }
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
+            duplicates = liveCompletions.intersection(result.completed)
         } catch {
             output["error"] = error.localizedDescription
         }
         try Task.checkCancellation()
+        if verifyLive {
+            let initialOK = stream.1.map { (200..<300).contains($0) } == true
+            let deduplicated = duplicates.allSatisfy { id in tracker.completed.filter { $0 == id }.count == 1 }
+            let validFrames = !tracker.rejectedFrame
+            probe?.record(.harkLiveEvent, validFrames ? (liveCompletions.isEmpty ? .observed : .succeeded) : .failed,
+                          code: validFrames ? nil : .observationRejected)
+            probe?.record(.harkDedup, validFrames && deduplicated ? (duplicates.isEmpty ? .observed : .succeeded) : .failed,
+                          code: validFrames && deduplicated ? nil : .observationRejected)
+            output["liveObserved"] = !liveCompletions.isEmpty
+            output["overlapObserved"] = !duplicates.isEmpty
+            output["mergedValid"] = validFrames && deduplicated
+            if initialOK, output["error"] == nil {
+                let reconnected = ReplyStream(conversation: thread, collectsReplies: false)
+                probe?.record(.harkReconnect, .started)
+                _ = await observeStream(thread, collector: reconnected, seconds: 6)
+                if Task.isCancelled {
+                    probe?.record(.harkReconnect, .cancelled)
+                    throw CancellationError()
+                }
+                let state = await reconnected.tracker
+                let status = await reconnected.status
+                let badResponse = state.rejectedFrame || status.map { !(200..<300).contains($0) } == true
+                let resumed = status != nil && state.sawMessageSnapshot && !badResponse
+                probe?.record(.harkReconnect, badResponse ? .failed : (resumed ? .succeeded : .observed),
+                              code: badResponse ? .observationRejected : nil)
+                if resumed || badResponse { output["reconnected"] = resumed }
+            }
+        }
         if let tier {
             let activity = tracker.taskActivity(partial: output["error"] != nil)
             return ["activity": activity as Any? ?? NSNull(), "completed": tracker.completed,
@@ -202,6 +229,18 @@ struct HarkAccountReader {
         }
         output["replies"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.replies))
         return output
+    }
+
+    private func observeStream(_ thread: String, collector: ReplyStream, seconds: Int) async -> String {
+        await withTaskGroup(of: String.self) { group in
+            group.addTask { await streamReplies(thread, collector: collector) }
+            group.addTask {
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return "cancelled" }
+                return "observation_window"
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? "cancelled"
+        }
     }
 
     private actor ReplyStream {

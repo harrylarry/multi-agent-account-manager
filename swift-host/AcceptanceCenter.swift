@@ -8,6 +8,8 @@ enum AcceptanceCenter {
     static let quotaID = "DH-QUOTA-NATIVE-01"
     static let gatewayID = "DH-NOISE-01"
     static let harkSyncIDs: Set<String> = ["DH-HARK-REST-01", "DH-HARK-UNREAD-01", "DH-HARK-LIST-01"]
+    static let harkLiveID = "DH-HARK-LIVE-01"
+    static let museSyncID = "DH-MUSE-SUB-01"
 
     static var cookieTests: [AcceptanceCase] {
         let cookie = AcceptanceCase(id: "DH-COOKIE-PREVIEW-01", feature: "DH-COOKIE", issue: 54,
@@ -68,6 +70,11 @@ enum AcceptanceCenter {
                 return try await sessions.acceptanceMuseGateway(account, context: context)
                     ? .init(.pass) : .init(.fail, .assertion)
             })
+        let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 1, kind: .sideEffect,
+            dependencies: [accountID], resources: resources, timeout: .seconds(70), operation: { context in
+                guard let account else { return .init(.blocked, .prerequisite) }
+                return try await sessions.runMuseSyncAcceptance(account, context: context)
+            })
         let harkAccount = "DH-HARK-ACCOUNT-STATE-01"
         let harkResources = hark.map { Set([AcceptanceResource.account($0)]) } ?? []
         let harkCheck = AcceptanceCase(id: harkAccount, feature: "DH-HARK-REST", issue: 42, version: 1,
@@ -81,6 +88,7 @@ enum AcceptanceCenter {
             ("DH-HARK-LIST-01", "list", .harkList, .seconds(30)),
             ("DH-HARK-UNREAD-01", "unreadCount", .harkUnread, .seconds(25)),
             ("DH-HARK-REST-01", "harkDiagnostic", .harkMain, .seconds(50)),
+            (harkLiveID, "harkLiveAcceptance", .harkMain, .seconds(60)),
         ]
         let harkCases = harkReads.map { id, kind, stage, timeout in
             AcceptanceCase(id: id, feature: "DH-HARK-REST", issue: 42, version: 1, kind: .remoteRead,
@@ -89,7 +97,7 @@ enum AcceptanceCenter {
                     return try await sessions.readHarkAcceptance(hark, kind: kind, stage: stage, context: context)
                 })
         }
-        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, harkCheck] + harkCases)
+        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, museSync, harkCheck] + harkCases)
     }
 }
 
@@ -104,6 +112,7 @@ struct AcceptanceCenterView: View {
     @State private var accountID: String?
     @State private var harkID: String?
     @State private var confirmHark = false
+    @State private var confirmSync = false
     @State private var harkSelection: Set<String> = []
     @State private var confirmation = false
     @State private var pendingSelection: Set<String>?
@@ -142,9 +151,23 @@ struct AcceptanceCenterView: View {
                         }
                     }.disabled(running)
                     Button("运行 Hark 只读同步验收") { requestHark(AcceptanceCenter.harkSyncIDs) }.disabled(running)
+                    Button("运行实时同步验收") { confirmSync = true }
+                        .disabled(running || (harkID == nil && accountID == nil))
+                        .confirmationDialog("授权所选账号的同步验收", isPresented: $confirmSync, titleVisibility: .visible) {
+                            Button("开始授权范围内的同步验收") {
+                                var selected: Set<String> = []
+                                if harkID != nil { selected.insert(AcceptanceCenter.harkLiveID) }
+                                if accountID != nil { selected.insert(AcceptanceCenter.museSyncID) }
+                                if !selected.isEmpty { start(selected, authorized: selected) }
+                            }
+                        } message: {
+                            Text("Hark 使用只读观察、poll 和一次重新订阅。Muse 最多请求一次 VM 租约，读取历史与未读，观察订阅，并在本机回写该测试账号的未读。请只选已授权的非主力账号。")
+                        }
                 }
                 .confirmationDialog("授权 Hark 只读同步", isPresented: $confirmHark, titleVisibility: .visible) {
-                    Button("授权只读同步") { start(harkSelection, authorized: harkSelection.intersection(AcceptanceCenter.harkSyncIDs)) }
+                    Button("授权只读同步") {
+                        start(harkSelection, authorized: harkSelection.intersection(AcceptanceCenter.harkSyncIDs.union([AcceptanceCenter.harkLiveID])))
+                    }
                 } message: {
                     Text("使用所选非主力账号读取会话列表、未读及 REST/SSE/poll。报告只保留脱敏阶段和结果。")
                 }
@@ -159,7 +182,7 @@ struct AcceptanceCenterView: View {
                             let failures = run.retryableFailures
                             if !failures.isEmpty {
                                 Button("重跑失败项") {
-                                    if !failures.isDisjoint(with: AcceptanceCenter.harkSyncIDs) ||
+                                    if !failures.isDisjoint(with: AcceptanceCenter.harkSyncIDs.union([AcceptanceCenter.harkLiveID])) ||
                                         failures.contains("DH-HARK-ACCOUNT-STATE-01") { requestHark(failures) }
                                     else { requestRun(failures) }
                                 }.disabled(running)

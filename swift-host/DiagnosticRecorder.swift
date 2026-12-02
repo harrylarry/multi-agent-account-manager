@@ -10,6 +10,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case quota = "DH-QUOTA"
     case proxy = "DH-PROXY-DNS"
     case harkSync = "DH-HARK-REST"
+    case museSync = "DH-MUSE-SUB"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
@@ -19,6 +20,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case accountRouting, sessionCookies, vmLease, gatewayToken, noiseHandshake, gatewayPing, quotaResponse
     case noiseClientHello, noiseServerHello, noiseClientFinish
     case harkRouting, harkCookies, harkList, harkUnread, harkMain, harkSSE, harkPoll
+    case harkLiveEvent, harkDedup, harkReconnect
+    case museHistory, museUnreadRead, museUnreadWrite, museSubscription, museLiveEvent
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
 
     var feature: DiagnosticFeature {
@@ -27,7 +30,9 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .acceptanceCase, .acceptanceSentinel: return .acceptance
         case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
         case .noiseHandshake, .noiseClientHello, .noiseServerHello, .noiseClientFinish, .gatewayPing: return .noise
-        case .harkRouting, .harkCookies, .harkList, .harkUnread, .harkMain, .harkSSE, .harkPoll: return .harkSync
+        case .harkRouting, .harkCookies, .harkList, .harkUnread, .harkMain, .harkSSE, .harkPoll,
+             .harkLiveEvent, .harkDedup, .harkReconnect: return .harkSync
+        case .museHistory, .museUnreadRead, .museUnreadWrite, .museSubscription, .museLiveEvent: return .museSync
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         default: return .platform

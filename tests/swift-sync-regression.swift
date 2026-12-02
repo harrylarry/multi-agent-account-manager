@@ -33,6 +33,7 @@ struct SwiftSyncRegression {
         tracker.apply(Data(complete.utf8), polling: false)
         tracker.apply(Data(complete.utf8), polling: true)
         precondition(tracker.completed == ["r"], "SSE and poll repeated the completion")
+        precondition(tracker.terminalCompletions == ["r"], "Completed ID unavailable for cross-transport comparison")
         let conflicting = #"{"type":"snapshot","conversationId":"sample","data":{"conversationId":"other","messages":[]}}"#
         tracker.apply(Data(conflicting.utf8), polling: true)
         precondition(tracker.rejectedFrame, "Conflicting embedded conversation was accepted")
