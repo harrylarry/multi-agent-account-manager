@@ -472,6 +472,9 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "status": "approved"]))
         let receipt: [String: Any] = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
         XCTAssertFalse(decision.acknowledges(["ok": false, "result": ["approval": receipt]]))
+        XCTAssertTrue(decision.acknowledges(["approval": ["ok": true, "approval": receipt]]))
+        XCTAssertFalse(decision.acknowledges(["approval": ["ok": false, "approval": receipt]]))
+        XCTAssertFalse(decision.stillMatches(["approval": ["error": "fixture", "approval": detail]], now: 100))
         XCTAssertFalse(decision.acknowledges(receipt.merging(["status": "denied"]) { _, value in value }))
         XCTAssertFalse(decision.acknowledges(receipt.merging(["session_scope_id": "other"]) { _, value in value }))
         XCTAssertFalse(decision.acknowledges(receipt.merging(["scope": ["session_scope_id": "other"]]) { _, value in value }))
