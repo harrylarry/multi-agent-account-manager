@@ -90,6 +90,17 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(journal.contains("fixture failed message"))
     }
 
+    func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
+        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
+        let digest = ManagerSendLedger.digest("fixture")
+        let history = Data("""
+        {"result":{"session_id":"\(thread.uuidString.lowercased())","messages":[{"id":"a","role":"user","text":"fixture"}]}}
+        """.utf8)
+        XCTAssertTrue(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: UUID(), digest: digest))
+        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
+        XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
+    }
     @MainActor
     func testSendRouteGateRejectsChangedRoutingAndCancellation() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -117,17 +128,6 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try verify()) { XCTAssertTrue($0 is CancellationError) }
     }
 
-    func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
-        let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
-        let digest = ManagerSendLedger.digest("fixture")
-        let history = Data("""
-        {"result":{"session_id":"\(thread.uuidString.lowercased())","messages":[{"id":"a","role":"user","text":"fixture"}]}}
-        """.utf8)
-        XCTAssertTrue(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: digest))
-        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: UUID(), digest: digest))
-        XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
-        XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
-    }
     func testCookieValidationMatchesOriginalDomainsAndFormats() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let source = """
