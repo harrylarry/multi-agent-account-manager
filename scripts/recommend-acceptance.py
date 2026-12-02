@@ -31,6 +31,18 @@ RULES = (
      ("DH-BACKUP-01", "DH-SECRETS-01", "DH-ACCOUNT-ISOLATION-01", "DH-UPGRADE-01", "DH-ROOM-CLEANUP-01")),
     (("swift-host/AcceptanceLocalSafety.swift", "swift-host/ManagerAccountFile.swift", "swift-host/ManagerSnapshot.swift"),
      ("DH-ACCOUNT-ROUTING-01",), ("DH-SECRETS-01", "DH-ACCOUNT-ISOLATION-01", "DH-UPGRADE-01")),
+    (("swift-host/ManagerProxyPool.swift", "swift-host/ManagerCredentials.swift", "swift-host/NativeProxyView.swift"),
+     (), ("DH-PROXY-SUB-01",)),
+    (("swift-host/NativeManager.swift", "swift-host/ManagerAccountFile.swift",
+      "src-tauri/plugins/account-session/ios/Sources/AccountTimeZone.swift"),
+     (), ("DH-ACCOUNT-UI-01",)),
+    (("swift-host/MuseApprovals.swift", "swift-host/NativeApprovalView.swift", "swift-host/MuseAccountReader.swift",
+      "swift-host/ManagerSessions.swift", "src-tauri/plugins/account-session/ios/Sources/ApprovalNotifications.swift",
+      "src-tauri/plugins/account-session/ios/Sources/TaskWatcher.swift"),
+     (), ("DH-APPROVAL-01", "DH-NOTIFY-01")),
+    (("src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift",),
+     (), ("DH-ACCOUNT-ISOLATION-01", "DH-HARK-APPROVAL-01", "DH-PLATFORM-UI-01",
+          "DH-PROXY-WEBVIEW-EXIT-01", "DH-PROXY-DNS-01")),
 )
 
 

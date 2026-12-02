@@ -18,6 +18,7 @@ class AcceptanceImpactTest(unittest.TestCase):
         result = RECOMMEND(["swift-host/ManagerProxyPool.swift", "swift-host/unmapped.swift"])
         self.assertEqual(result["localFixtures"], [])
         self.assertIn("DH-PROXY-DNS-01", result["gatedCases"])
+        self.assertIn("DH-PROXY-SUB-01", result["gatedCases"])
         self.assertEqual(result["unmappedPaths"], ["swift-host/unmapped.swift"])
 
     def test_account_store_change_recommends_fixture_and_device_boundaries(self):
@@ -25,6 +26,16 @@ class AcceptanceImpactTest(unittest.TestCase):
         self.assertIn("DH-ACCOUNT-ROUTING-01", result["localFixtures"])
         self.assertIn("DH-SECRETS-01", result["gatedCases"])
         self.assertIn("DH-UPGRADE-01", result["gatedCases"])
+        self.assertIn("DH-ACCOUNT-UI-01", result["gatedCases"])
+
+    def test_webkit_and_notification_changes_require_device_and_write_gates(self):
+        result = RECOMMEND(["src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift",
+                            "src-tauri/plugins/account-session/ios/Sources/ApprovalNotifications.swift"])
+        self.assertEqual(result["unmappedPaths"], [])
+        self.assertEqual(result["localFixtures"], [])
+        self.assertEqual(result["gatedCases"], ["DH-ACCOUNT-ISOLATION-01", "DH-APPROVAL-01",
+                                               "DH-HARK-APPROVAL-01", "DH-NOTIFY-01", "DH-PLATFORM-UI-01",
+                                               "DH-PROXY-DNS-01", "DH-PROXY-WEBVIEW-EXIT-01"])
 
 
 if __name__ == "__main__":
