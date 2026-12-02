@@ -59,6 +59,19 @@ class AcceptanceImpactTest(unittest.TestCase):
                 self.assertEqual(result["gatedCases"], ["DH-ACCOUNT-ISOLATION-01", "DH-PROXY-DNS-01",
                                                        "DH-PROXY-WEBVIEW-EXIT-01", "DH-QUOTA-01"])
 
+    def test_shared_cookie_transfer_changes_keep_device_evidence_gated(self):
+        result = RECOMMEND(["src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift"])
+        self.assertEqual(result["unmappedPaths"], [])
+        self.assertEqual(result["localFixtures"], ["DH-BACKUP-CODEC-01", "DH-COOKIE-PREVIEW-01",
+                                                   "DH-COOKIE-PREVIEW-REJECTION-01"])
+        self.assertEqual(result["gatedCases"], ["DH-ACCOUNT-ISOLATION-01", "DH-BACKUP-01", "DH-COOKIE-TRANSFER-01"])
+
+    def test_approval_audit_alone_does_not_recommend_automatic_remote_actions(self):
+        result = RECOMMEND(["swift-host/ManagerApprovalAudit.swift"])
+        self.assertEqual(result["unmappedPaths"], [])
+        self.assertEqual(result["localFixtures"], [])
+        self.assertEqual(result["gatedCases"], ["DH-APPROVAL-01", "DH-NOTIFY-01"])
+
 
 if __name__ == "__main__":
     unittest.main()
