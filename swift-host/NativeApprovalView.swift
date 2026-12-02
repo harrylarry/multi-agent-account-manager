@@ -26,6 +26,7 @@ struct NativeApprovalView: View {
     struct Choice: Identifiable {
         let id: String
         let scope: String?
+        let binding: MuseApprovals.ScopeBinding?
         let title: String
         var permanent: Bool { id == "allow_always" }
 
@@ -39,6 +40,10 @@ struct NativeApprovalView: View {
             }
             id = decision
             scope = row["scope"] as? String
+            if let value = row["binding"] as? [String: String], let tool = value["tool"], let target = value["target"] {
+                binding = .init(tool: tool, target: target)
+            } else { binding = nil }
+            if permanent && binding == nil { return nil }
         }
     }
 
@@ -91,7 +96,9 @@ struct NativeApprovalView: View {
                 permanent = nil
             }
         } message: {
-            Text("后续同一\(permanent?.1.scope == "destination_domain" ? "目标域名" : "对象")的相关请求可能继续被允许。")
+            if let binding = permanent?.1.binding {
+                Text("后续「\(binding.tool)」针对「\(binding.target)」的相关请求可能继续被允许。")
+            }
         }
     }
 
@@ -112,6 +119,7 @@ struct NativeApprovalView: View {
             var request: [String: Any] = ["approvalId": item.id, "sessionScopeId": item.scopeID,
                 "expiresAtMs": item.expiry, "decision": choice.id, "permanentConfirmed": choice.permanent]
             request["scope"] = choice.scope
+            if let binding = choice.binding { request["binding"] = ["tool": binding.tool, "target": binding.target] }
             try await manager.sessions.decideApproval(uuid: account.id, decision: request)
             manager.notice = "审批结果已确认。"
             try await load()
