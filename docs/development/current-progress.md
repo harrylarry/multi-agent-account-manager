@@ -42,6 +42,8 @@ M3-C 首批 Hark 只读验收接入会话列表、未读，以及 REST、SSE 响
 
 M3-C 集中候选接入 Hark 实时完成、SSE/poll 去重与一次重开订阅，以及 Muse 一次租约内的正式历史、原生未读本机写回和订阅观察。缺失实时样本明确记 `UNVERIFIED`。DNS 和 fail-closed 继续等待独立观测。[实时同步验收步骤](../acceptance/gateway-and-sync-m3c.md#hark-与-muse-实时同步验收) · [候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46777990904)
 
+`5d8e85a` 的真机报告含 49 条事件。Hark 首轮 SSE、poll 与重开 SSE 后的快照通过，缺少实时完成及跨传输重叠样本。Muse 订阅、历史响应和未读回写读回通过，缺少订阅内的实时完成。两项实时同步用例整体 `UNVERIFIED/evidenceMissing`，DNS 与 fail-closed 仍为 `UNVERIFIED`。[实时同步真机回执](../acceptance/gateway-and-sync-m3c.md#实时同步真机回执)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
