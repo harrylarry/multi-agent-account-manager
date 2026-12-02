@@ -720,9 +720,30 @@ final class ManagerCoreTests: XCTestCase {
                                                  overwrite: true, confirmedCredentials: false)
             XCTFail("Restore replaced an unreadable local proxy pool")
         } catch let error as SessionError {
-            XCTAssertEqual(error.message, "本机备份代理池资料无法读取，已停止恢复")
+            XCTAssertEqual(error.message, "本机备份代理池资料无法读取")
         }
         XCTAssertEqual(try Data(contentsOf: url), malformed)
+    }
+
+    @MainActor
+    func testBackupExportRejectsUnreadableLocalProxyPool() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        try ManagerSnapshot.editFile(url) { file in
+            file.document["restoredProxyPool"] = "malformed fixture"
+        }
+        let original = try Data(contentsOf: url)
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: url, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        do {
+            _ = try await sessions.exportBackup(password: UUID().uuidString, includeGroups: false,
+                                                includeProxyEndpoints: true, includeCredentials: false, expiryDays: 0)
+            XCTFail("Export accepted an unreadable local proxy pool")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "本机备份代理池资料无法读取")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), original)
     }
 
     @MainActor

@@ -7,11 +7,11 @@ extension ManagerAccountFile {
         (try? readStoredProxyPool()) ?? []
     }
 
-    private func readStoredProxyPool() throws -> [ManagerBackup.ProxyProfile] {
+    fileprivate func readStoredProxyPool() throws -> [ManagerBackup.ProxyProfile] {
         guard let rows = document["restoredProxyPool"] else { return [] }
         guard let data = try? JSONSerialization.data(withJSONObject: rows, options: [.fragmentsAllowed]),
               let pool = try? JSONDecoder().decode([ManagerBackup.ProxyProfile].self, from: data) else {
-            throw SessionError(message: "本机备份代理池资料无法读取，已停止恢复")
+            throw SessionError(message: "本机备份代理池资料无法读取")
         }
         return pool
     }
@@ -158,13 +158,14 @@ extension ManagerSessions {
             throw SessionError(message: "请关闭会话并等待账号同步结束后再备份登录态")
         }
         let includeProxy = includeProxyEndpoints || includeCredentials
-        let proxyList = includeProxy && includePool ? try await credentials("manage_proxy_pool", args: ["action": "list"]) : nil
         let file = try ManagerAccountFile.load(accountFile)
         try file.requireConsistentAccounts()
         guard file.pendingCleanup.isEmpty else { throw SessionError(message: "请完成账号清理后再备份") }
-        var pool: [ManagerBackup.ProxyProfile] = includeProxy && includePool ? file.storedProxyPool : []
+        var pool: [ManagerBackup.ProxyProfile] = []
         if includeProxy && includePool {
-            guard let entries = (proxyList as? [String: Any])?["entries"] as? [[String: Any]] else {
+            pool = try file.readStoredProxyPool()
+            let proxyList = try ManagerProxyPool.load().view(restored: pool)
+            guard let entries = proxyList["entries"] as? [[String: Any]] else {
                 throw SessionError(message: "无法读取代理池备份资料")
             }
             for row in entries {
