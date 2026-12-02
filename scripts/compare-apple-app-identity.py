@@ -26,7 +26,11 @@ def identity(entitlements):
         raise IdentityEvidenceError("Missing signing team entitlement")
     if not isinstance(groups, list) or not groups or not all(isinstance(group, str) and group for group in groups):
         raise IdentityEvidenceError("Effective Keychain access groups need independent confirmation")
-    return {"application identifier": app, "signing team": team, "Keychain access groups": frozenset(groups)}
+    app_groups = entitlements.get("com.apple.security.application-groups", [])
+    if not isinstance(app_groups, list) or not all(isinstance(group, str) and group for group in app_groups):
+        raise IdentityEvidenceError("App Group entitlements need independent confirmation")
+    return {"application identifier": app, "signing team": team, "Keychain access groups": frozenset(groups),
+            "default Keychain access group": groups[0], "App Groups": frozenset(app_groups)}
 
 
 def differences(baseline, candidate):
@@ -52,7 +56,7 @@ def main():
     if changed:
         print(f"FAIL: {', '.join(changed)} changed")
         return 1
-    print("PASS: formal application identifier, signing team and Keychain access groups are consistent")
+    print("PASS: formal application identifier, signing team, Keychain access and App Groups are consistent")
     return 0
 
 

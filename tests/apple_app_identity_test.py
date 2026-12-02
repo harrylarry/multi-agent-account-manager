@@ -26,15 +26,24 @@ class AppleAppIdentityTest(unittest.TestCase):
         self.assertNotIn("PRIVATE-", result.stdout + result.stderr)
         return result
 
-    def test_matching_identity_and_reordered_groups(self):
+    def test_matching_identity(self):
+        self.assertEqual(self.compare(self.old).returncode, 0)
+
+    def test_changed_default_group_is_rejected(self):
         result = self.compare(dict(self.old, **{"keychain-access-groups": ["PRIVATE-SLOT-2", "PRIVATE-SLOT-1"]}))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("default Keychain access group changed", result.stdout)
 
     def test_different_team_and_groups_are_rejected(self):
         result = self.compare(dict(self.old, **{"com.apple.developer.team-identifier": "PRIVATE-OTHER",
                                               "keychain-access-groups": ["PRIVATE-SLOT-2"]}))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("signing team, Keychain access groups changed", result.stdout)
+        self.assertIn("signing team, Keychain access groups, default Keychain access group changed", result.stdout)
+
+    def test_changed_app_group_is_rejected(self):
+        result = self.compare(dict(self.old, **{"com.apple.security.application-groups": ["PRIVATE-APP-GROUP"]}))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("App Groups changed", result.stdout)
 
     def test_preview_identifier_or_missing_groups_remain_unverified(self):
         result = self.compare(dict(self.old, **{"application-identifier": "PRIVATE-PREFIX.com.ldjx.accountmanager.migration-preview"}))
