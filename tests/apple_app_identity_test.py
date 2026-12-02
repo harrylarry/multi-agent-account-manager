@@ -52,6 +52,24 @@ class AppleAppIdentityTest(unittest.TestCase):
         candidate.pop("keychain-access-groups")
         self.assertEqual(self.compare(candidate).returncode, 2)
 
+    def test_isolated_upgrade_rejects_any_shared_group_with_the_daily_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            formal, old, new = (root / name for name in ("formal.plist", "old.plist", "new.plist"))
+            formal.write_bytes(plistlib.dumps(self.old))
+            bundle = "com.ldjx.accountmanager.migration-test"
+            isolated = dict(self.old, **{"application-identifier": "PRIVATE-PREFIX." + bundle,
+                                         "keychain-access-groups": ["PRIVATE-ISOLATED"]})
+            old.write_bytes(plistlib.dumps(isolated))
+            command = [sys.executable, str(SCRIPT), str(old), str(new), "--isolated-bundle", bundle,
+                       "--formal-reference", str(formal)]
+            for overlap, code in ((False, 0), (True, 1)):
+                candidate = dict(isolated, **{"com.apple.security.application-groups": ["PRIVATE-SLOT-1"] if overlap else []})
+                new.write_bytes(plistlib.dumps(candidate))
+                result = subprocess.run(command, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertNotIn("PRIVATE-", result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
