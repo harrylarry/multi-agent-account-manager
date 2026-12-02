@@ -60,6 +60,8 @@ M5 的解析器输出稳定失败键及对应 Issue，要求清单版本时会�
 
 v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指纹参考向量对照通过。首轮 XCUITest 在批次历史行的定位断言处失败，后续 ZIP 解析与正式标识编译被跳过。定向提交 `82fc32f` 增加滚动定位，只改批次界面测试和流水线，保留 `7d4b5d0` 的预览产物。#51 直接 PR 的 ARM Runner 验证取消，保留临时树集成证据。[独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565/artifacts/15593513452) · [原回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565/job/143387411931) · [定向回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46866776867) · [#51 直接 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857347691)
 
+定向树 `82fc32f16b330d1c8c238e314c44afbcbc9d945b` 的 Swift XCTest、批次 XCUITest、三种 Swift 生成 ZIP 的严格 SHA 与清单解析、指纹参考向量以及同 Bundle ID `com.ldjx.accountmanager` 的未签名 arm64 构建均通过。回归代码已同步回 M3-D。独立预览使用 `7d4b5d0` 原 IPA，正式签名、覆盖和同容器数据迁移保持待验。[定向作业](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46866776867/job/143410155786) · [正式标识构建证据](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46866776867/artifacts/15597313705)
+
 后续 M4 在独立提交 `08f4b2c` 增加无凭据恢复事务的跨服务冲突回滚用例，保留后续 Apple 回归。M5 的账号路由与 Hark 只读映射补充 `d2882ba` 已通过独立 CI。[M4 源码](https://github.com/harrylarry/multi-agent-account-manager/commit/08f4b2c) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46864888928)
 
 ## 迁移回归与遗留问题
