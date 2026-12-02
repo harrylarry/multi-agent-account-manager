@@ -19,6 +19,11 @@ extension ManagerAccountFile {
         hash.update(data: try JSONSerialization.data(withJSONObject: related.map { row in
             fields.map { row[$0] ?? NSNull() }
         }, options: [.sortedKeys]))
+        if let incoming = backup.proxyPool, !incoming.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            hash.update(data: try encoder.encode(storedProxyPool))
+        }
 
         var existing = 0
         var conflicts: [String] = []
