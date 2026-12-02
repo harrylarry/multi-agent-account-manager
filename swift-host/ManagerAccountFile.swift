@@ -415,7 +415,8 @@ struct ManagerAccountFile {
         accounts[index]["pendingApprovalCount"] = count
     }
 
-    mutating func recordApproval(id: String, context: Data, approval: String, confirm: Bool) throws {
+    mutating func recordApproval(id: String, context: Data, decision: MuseApprovals.Decision,
+                                 confirm: Bool, auditKey: SymmetricKey) throws {
         if !confirm {
             guard try routingIdentity(provider: "muse", id: id) == context else {
                 throw SessionError(message: "账号设置有变化，审批已停止，尚未提交")
@@ -425,7 +426,7 @@ struct ManagerAccountFile {
                 throw SessionError(message: "请先登录此账号。")
             }
         }
-        let key = SHA256.hash(data: Data("\(id)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data("\(id)|\(decision.approvalId)".utf8)).map { String(format: "%02x", $0) }.joined()
         var attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
         guard confirm ? attempts[key] == false : attempts[key] == nil else {
             throw SessionError(message: "本地已有该审批的提交记录，请打开会话核对")
@@ -433,6 +434,7 @@ struct ManagerAccountFile {
         guard confirm || attempts.count < 8_192 else {
             throw SessionError(message: "审批台账已达容量，请在服务页面处理")
         }
+        try ManagerApprovalAudit.record(document: &document, key: auditKey, attempt: key, decision: decision, confirm: confirm)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
     }

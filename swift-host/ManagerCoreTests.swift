@@ -385,10 +385,27 @@ final class ManagerCoreTests: XCTestCase {
 
         var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
         let context = try store.routingIdentity(provider: "muse", id: id)
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false))
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true))
+        let auditKey = SymmetricKey(size: .bits256)
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        var corrupted = store
+        var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
+        audit["entries"] = [:]
+        corrupted.document["approvalAuditV1"] = audit
+        XCTAssertThrowsError(try corrupted.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
+                                                      auditKey: SymmetricKey(size: .bits256)))
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        try store.save(path)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("allow_always"))
+        XCTAssertFalse(contents.contains("fixture"))
     }
 
     @MainActor
