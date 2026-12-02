@@ -464,7 +464,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private var fixtureControls: UIView?
   private var startVisibleFixture: (() -> Void)?
 
-  private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL) {
+  private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL, reused: Bool) {
     guard let entryHost = entry.host else { return }
     let host = spec.providerId == "hark" ? "app.hark.com" : entryHost
     let store = webView.configuration.websiteDataStore.httpCookieStore
@@ -520,6 +520,15 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       // simulator load it in the visible view after presentation completes.
       webView.isHidden = false
       Task { @MainActor [weak self] in
+        if reused, let self, self.ownsMainView(webView, spec: spec) {
+          let cookies = await AccountCookieTransfer.allCookies(in: store)
+          guard self.ownsMainView(webView, spec: spec) else { return }
+          if cookies.contains(where: { $0.name == "diehao_fixture_session" }) {
+            AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+            refresh(cookies)
+            return
+          }
+        }
         for _ in 0..<3 {
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
           do {
@@ -671,7 +680,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     // The parked view retains its store, but fixture controls belong to the new controller.
     if useSessionFixture, let entryURL = URL(string: spec.entryUrl) {
-      showSessionFixture(webView, spec: spec, entry: entryURL)
+      showSessionFixture(webView, spec: spec, entry: entryURL, reused: cached != nil)
       return
     }
     #endif
