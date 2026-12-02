@@ -18,6 +18,8 @@ struct ApprovalNotice: Decodable {
 }
 
 final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+  enum PostOutcome: Sendable { case foregroundSuppressed, scheduled, rejected }
+
   static let shared = ApprovalNotificationDelegate()
   static var queueKey: String {
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
@@ -94,14 +96,14 @@ final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDele
   }
 
   @MainActor
-  static func post(_ args: TaskNotificationArgs, completion: @escaping () -> Void) {
+  static func post(_ args: TaskNotificationArgs, completion: @escaping (PostOutcome) -> Void) {
       guard UIApplication.shared.applicationState != .active || args.approval != nil else {
-        completion()
+        completion(.foregroundSuppressed)
         return
       }
       let content = Self.content(for: args)
       let request = UNNotificationRequest(identifier: args.identifier, content: content, trigger: nil)
-      UNUserNotificationCenter.current().add(request) { _ in completion() }
+      UNUserNotificationCenter.current().add(request) { error in completion(error == nil ? .scheduled : .rejected) }
   }
 
   static func content(for args: TaskNotificationArgs) -> UNMutableNotificationContent {

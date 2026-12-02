@@ -16,9 +16,11 @@ STAGES = {
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground"), "DH-NOTIFY"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
-CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed"}
+CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
+         "notificationScheduleRejected"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}

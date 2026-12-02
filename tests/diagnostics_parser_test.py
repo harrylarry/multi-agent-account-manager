@@ -65,6 +65,17 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
+        event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
+        suppressed = dict(event, traceID=str(uuid.uuid4()))
+        self.events.extend([event, dict(event, kind="failed", code="notificationScheduleRejected"),
+                            suppressed, dict(suppressed, stage="notificationSuppressedInForeground", kind="observed")])
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("notificationSchedule/notificationScheduleRejected", result.stdout)
+        self.assertIn("observed notificationSuppressedInForeground", result.stdout)
+
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
         self.assertNotEqual(self.parse().returncode, 0)
