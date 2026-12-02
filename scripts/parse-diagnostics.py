@@ -197,23 +197,34 @@ def describe(manifest, events):
         first = items[0]
         sha = first["build"].get("gitSHA", "UNVERIFIED")
         lines.append(f'{first["feature"]} {trace} · event build {sha}')
-        if len(items) == 1 and first["kind"] == "observed":
-            count = f' · aggregate {first["observedCount"]}' if "observedCount" in first else ""
-            lines.append(f'  observed {first["stage"]}{count}')
+        pending = {}
+        terminal = None
+        for event in items:
+            stage, kind = event["stage"], event["kind"]
+            if kind == "observed":
+                count = f' · aggregate {event["observedCount"]}' if "observedCount" in event else ""
+                lines.append(f"  observed {stage}{count}")
+            elif kind == "started":
+                pending[stage] = None
+            else:
+                pending.pop(stage, None)
+                terminal = event
+        if terminal is None and not pending:
             continue
         entered = any(event["stage"] == "previewTapped" for event in items)
         failure_index = next((i for i, event in enumerate(items) if event["kind"] == "failed"), len(items))
         success = next((event["stage"] for event in reversed(items[:failure_index])
                         if event["kind"] == "succeeded"), "UNOBSERVED")
-        lines.append(f'  preview tap: {"observed" if entered else "unobserved"} · last successful stage: {success}')
+        entry = f'preview tap: {"observed" if entered else "unobserved"} · ' if first["feature"] == "DH-COOKIE" else ""
+        lines.append(f"  {entry}last successful stage: {success}")
         if failure_index < len(items):
             failure = items[failure_index]
             fingerprint = f'{failure["feature"]}/{failure["stage"]}/{failure["code"]}'
             lines.append(f'  first observed failure: {fingerprint} · root cause: UNVERIFIED')
-        elif items[-1]["kind"] == "started":
-            lines.append(f'  missing terminal evidence: {items[-1]["stage"]} · outcome: UNVERIFIED')
-        else:
-            lines.append(f'  last observed outcome: {items[-1]["kind"]} {items[-1]["stage"]}')
+        elif terminal is not None:
+            lines.append(f'  last observed outcome: {terminal["kind"]} {terminal["stage"]}')
+        for stage in pending:
+            lines.append(f"  missing terminal evidence: {stage} · outcome: UNVERIFIED")
     return "\n".join(lines)
 
 
