@@ -2,7 +2,7 @@ name: Isolated Swift migration pair
 
 on:
   push:
-    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-simulator']
+    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-simulator', 'verify/issue-52-migration-simulator-arm']
 
 permissions:
   contents: read
@@ -44,8 +44,8 @@ jobs:
           path: ${{ runner.temp }}/diehao-migration-test-${{ matrix.generation }}-unsigned.ipa*
           if-no-files-found: error
   simulator-upgrade:
-    if: github.ref_name == 'verify/issue-52-migration-simulator'
-    runs-on: macos-15-intel
+    if: github.ref_name == 'verify/issue-52-migration-simulator-arm'
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
