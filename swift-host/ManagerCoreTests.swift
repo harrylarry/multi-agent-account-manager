@@ -90,6 +90,33 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(journal.contains("fixture failed message"))
     }
 
+    @MainActor
+    func testSendRouteGateRejectsChangedRoutingAndCancellation() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        let id = try ManagerSnapshot.editFile(url) { file in
+            let id = try file.reserveAccount(provider: "muse")
+            try file.addProfile(provider: "muse", id: id, options: ["alias": "Fixture"], route: nil)
+            file.accounts[0]["authState"] = "authenticated"
+            return id
+        }
+        let expected = try ManagerAccountFile.load(url).authenticatedRouting(provider: "muse", id: id)
+        let cancellation = QueryCancellation()
+        func verify() throws {
+            try ManagerSessions.requireCurrentSendRoute(in: url, provider: "muse", id: id,
+                                                        expected: expected, cancellation: cancellation)
+        }
+        XCTAssertNoThrow(try verify())
+        try ManagerSnapshot.editFile(url) { $0.accounts[0]["timezone"] = "Asia/Shanghai" }
+        XCTAssertThrowsError(try verify()) { error in
+            XCTAssertEqual((error as? ManagerSendLedger.Failure)?.rawValue, "account_routing_changed")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "send-ledger.json").path))
+        cancellation.cancel()
+        XCTAssertThrowsError(try verify()) { XCTAssertTrue($0 is CancellationError) }
+    }
+
     func testReconciliationDoesNotAcceptOtherConversationsOrMessages() throws {
         let thread = try XCTUnwrap(UUID(uuidString: "9473b732-2493-40c2-b2de-6e45a1813116"))
         let digest = ManagerSendLedger.digest("fixture")
