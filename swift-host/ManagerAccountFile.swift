@@ -426,7 +426,7 @@ struct ManagerAccountFile {
                 throw SessionError(message: "请先登录此账号。")
             }
         }
-        let key = SHA256.hash(data: Data("\(id)|\(decision.approvalId)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = Self.approvalAttemptKey(account: id, approval: decision.approvalId)
         var attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
         guard confirm ? attempts[key] == false : attempts[key] == nil else {
             throw SessionError(message: "本地已有该审批的提交记录，请打开会话核对")
@@ -437,6 +437,28 @@ struct ManagerAccountFile {
         try ManagerApprovalAudit.record(document: &document, key: auditKey, attempt: key, decision: decision, confirm: confirm)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
+    }
+
+    func approvalListForDisplay(_ result: [String: Any], account: String, context: Data) throws -> [String: Any] {
+        guard try routingIdentity(provider: "muse", id: account) == context else {
+            throw SessionError(message: "账号设置有变化，审批读取已停止。")
+        }
+        guard result["ok"] as? Bool == true, let items = result["items"] as? [[String: Any]] else { return result }
+        let attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
+        var output = result
+        output["items"] = items.map { item in
+            guard let approval = item["id"] as? String,
+                  let confirmed = attempts[Self.approvalAttemptKey(account: account, approval: approval)] else { return item }
+            var display = item
+            display["localSubmissionState"] = confirmed ? "confirmed" : "unresolved"
+            display["choices"] = [[String: Any]]()
+            return display
+        }
+        return output
+    }
+
+    private static func approvalAttemptKey(account: String, approval: String) -> String {
+        SHA256.hash(data: Data("\(account)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     mutating func applyTaskObservation(provider: String, id: String, context: Data, automatic: Bool, active: Bool,

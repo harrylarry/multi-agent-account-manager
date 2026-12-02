@@ -393,6 +393,21 @@ final class ManagerCoreTests: XCTestCase {
         let path = directory.appending(path: "accounts.json")
         try store.save(path)
         store = try ManagerAccountFile.load(path)
+        let pending: [String: Any] = ["ok": true, "items": [["id": "fixture", "choices": [["decision": "deny"]]],
+                                                             ["id": "another", "choices": [["decision": "deny"]]]]]
+        func displayedItems(_ file: ManagerAccountFile, account: String, routing: Data) throws -> [[String: Any]] {
+            let result = try file.approvalListForDisplay(pending, account: account, context: routing)
+            return try XCTUnwrap(result["items"] as? [[String: Any]])
+        }
+        var items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "unresolved")
+        XCTAssertEqual((items[0]["choices"] as? [[String: Any]])?.count, 0)
+        XCTAssertNil(items[1]["localSubmissionState"])
+        let other = "b915f479-4e7e-42b3-b313-83430010883d"
+        store.accounts.append(["providerId": "muse", "uuid": other, "authState": "authenticated"])
+        let otherContext = try store.routingIdentity(provider: "muse", id: other)
+        XCTAssertNil(try displayedItems(store, account: other, routing: otherContext)[0]["localSubmissionState"])
+        XCTAssertThrowsError(try displayedItems(store, account: id, routing: otherContext))
         var corrupted = store
         var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
         audit["entries"] = [:]
@@ -401,6 +416,8 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
                                                       auditKey: SymmetricKey(size: .bits256)))
         try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
+        items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "confirmed")
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
         try store.save(path)
         let contents = try String(contentsOf: path, encoding: .utf8)

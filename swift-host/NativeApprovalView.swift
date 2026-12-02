@@ -11,6 +11,7 @@ struct NativeApprovalView: View {
         let scopeID: String
         let expiry: Int64
         let choices: [Choice]
+        let submissionNotice: String?
 
         init?(_ row: [String: Any]) {
             guard let id = row["id"] as? String, let scope = row["sessionScopeId"] as? String,
@@ -20,6 +21,11 @@ struct NativeApprovalView: View {
             expiry = expires.int64Value
             title = row["displayName"] as? String ?? row["kind"] as? String ?? "待审批"
             choices = (row["choices"] as? [[String: Any]] ?? []).compactMap(Choice.init)
+            switch row["localSubmissionState"] as? String {
+            case "unresolved": submissionNotice = "本机有提交记录，结果待核对。请打开账号查看。"
+            case "confirmed": submissionNotice = "本机已有确认回执。请打开账号核对当前状态。"
+            default: submissionNotice = nil
+            }
         }
     }
 
@@ -55,6 +61,7 @@ struct NativeApprovalView: View {
             ForEach(items) { item in
                 DisclosureGroup(item.title) {
                     Text(Date(timeIntervalSince1970: Double(item.expiry) / 1000), style: .time)
+                    if let notice = item.submissionNotice { Text(notice) }
                     ForEach(item.choices) { choice in
                         Button(choice.title, role: choice.id == "deny" ? .destructive : nil) {
                             selected = (item, choice)

@@ -216,6 +216,7 @@ interface SpikeApprovalItem {
   id: string; kind: string; displayName: string;
   requestedAtMs: number; expiresAtMs: number; status: string;
   sessionScopeId: string; choices: { decision: string; scope: string | null }[];
+  localSubmissionState?: "unresolved" | "confirmed";
 }
 interface SpikeApprovalsResult {
   ok: boolean; phase: string; status: number | null;
@@ -3068,6 +3069,8 @@ function renderApprovalsModal(view: Extract<ModalMode, { kind: "approvals" }>): 
         <div>类型 ${escapeHtml(item.kind || "未提供")}</div>
         <div>请求时间 ${formatTime(item.requestedAtMs)}</div>
         <div>到期时间 ${formatTime(item.expiresAtMs)}</div>
+        ${item.localSubmissionState === "unresolved" ? "<div>本机有提交记录，结果待核对。请打开账号查看。</div>" :
+          item.localSubmissionState === "confirmed" ? "<div>本机已有确认回执。请打开账号核对当前状态。</div>" : ""}
         ${item.status === "pending" && item.expiresAtMs > Date.now() && item.sessionScopeId ?
           `<div class="proxy-pool-actions">${(item.choices ?? []).map((choice, choiceIndex) => {
             const label = { allow_once: "允许一次", deny: "拒绝", allow_always: "始终允许" }[choice.decision];

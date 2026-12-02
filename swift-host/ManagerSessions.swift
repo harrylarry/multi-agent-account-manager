@@ -720,7 +720,7 @@ final class ManagerSessions {
             }
             onUpdate(payload, session, committed, nil)
         }
-        return result
+        return try ManagerAccountFile.load(accountFile).approvalListForDisplay(result, account: uuid, context: context)
     }
 
     func decideApproval(uuid: String, decision: [String: Any]) async throws {
