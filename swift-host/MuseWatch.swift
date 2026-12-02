@@ -1,6 +1,19 @@
 import Foundation
+import CoreFoundation
 
-enum MuseFingerprintLiveReply {
+enum MuseFingerprintReplyEvidence {
+    private static func claims(_ keys: [String], in row: [String: Any], payload: [String: Any]) -> [Any] {
+        let contexts = [row, payload] + [row, payload].compactMap { $0["chat_context"] as? [String: Any] }
+        return contexts.flatMap { context in keys.compactMap { context[$0] } }
+    }
+
+    private static func sessionClaims(_ row: [String: Any], _ payload: [String: Any]) -> [Any] {
+        claims(["session_id", "thread_id"], in: row, payload: payload)
+    }
+
+    private static func parentClaims(_ row: [String: Any], _ payload: [String: Any]) -> [Any] {
+        claims(["reply_to_message_id", "parent_message_id", "user_message_id"], in: row, payload: payload)
+    }
     private static func terminalEvent(_ line: Data) -> [String: Any]? {
         guard let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               row["type"] as? String == "event",
@@ -16,10 +29,9 @@ enum MuseFingerprintLiveReply {
         for line in lines {
             guard let row = terminalEvent(line) else { continue }
             let payload = row["payload"] as? [String: Any] ?? [:]
-            let parents = [row["reply_to_message_id"], payload["reply_to_message_id"],
-                           row["parent_message_id"], payload["parent_message_id"]].compactMap { $0 }
+            let parents = parentClaims(row, payload)
             guard parents.contains(where: { ($0 as? String) == requestID }) else { continue }
-            let scopes = [row["session_id"], payload["session_id"]].compactMap { $0 }
+            let scopes = sessionClaims(row, payload)
             let identifiers = [row["message_id"], payload["message_id"]].compactMap { $0 }
             let statuses = [row["status"], payload["status"]].compactMap { $0 }
             let terminal = ["complete", "completed", "done", "finished", "ok", "success", "succeeded"]
@@ -36,6 +48,53 @@ enum MuseFingerprintLiveReply {
             reply = (id, text)
         }
         return reply?.text
+    }
+
+    static func historyText(_ object: [String: Any], conversation: String, requestID: String) -> String? {
+        let body = object["result"] as? [String: Any] ?? object
+        let scopes = sessionClaims(object, body)
+        guard [object, body].allSatisfy({ envelope in
+            guard let flag = envelope["has_more"] else { return true }
+            guard let number = flag as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+            return !number.boolValue
+        }), scopes.allSatisfy({ ($0 as? String) == conversation }),
+            let rows = body["chat_events"] as? [[String: Any]] else { return nil }
+        func sequence(_ row: [String: Any]) -> UInt64? {
+            guard let number = row["seq"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let value = UInt64(number.stringValue), value > 0 else { return nil }
+            return value
+        }
+        var requestSequence: UInt64?
+        var completion: (id: String, text: String)?
+        for row in rows.sorted(by: { (sequence($0) ?? 0) < (sequence($1) ?? 0) }) {
+            guard let event = row["event_name"] as? String,
+                  ["message.user", "message.assistant"].contains(event) else { continue }
+            let fields = row["payload"] as? [String: Any] ?? [:]
+            let rowScopes = scopes + sessionClaims(row, fields)
+            guard !rowScopes.isEmpty, rowScopes.allSatisfy({ ($0 as? String) == conversation }),
+                  let sequence = sequence(row) else { return nil }
+            if event == "message.assistant", row["visibility"] as? String != "public" { continue }
+            let ids = claims(["message_id"], in: row, payload: fields)
+            guard let id = ids.first as? String, !id.isEmpty, id.utf8.count <= 256,
+                  ids.allSatisfy({ ($0 as? String) == id }) else { return nil }
+            if event == "message.user" {
+                guard id == requestID, requestSequence == nil || requestSequence == sequence else { return nil }
+                requestSequence = sequence
+                continue
+            }
+            let terminal = ["complete", "completed", "done", "finished"]
+            let statuses = [row["status"], fields["status"]].compactMap { $0 }
+            guard let requestSequence, sequence > requestSequence, !statuses.isEmpty,
+                  statuses.allSatisfy({ terminal.contains($0 as? String ?? "") }),
+                  parentClaims(row, fields).allSatisfy({ ($0 as? String) == requestID }),
+                  fields["visibility"].map({ ($0 as? String) == "public" }) ?? true,
+                  row["display_text_ready"] as? Bool != false, fields["display_text_ready"] as? Bool != false,
+                  id != requestID, let text = completeText(fields), !text.isEmpty,
+                  text.utf8.count <= 64 * 1024 else { return nil }
+            if let completion, completion.id != id || completion.text != text { return nil }
+            completion = (id, text)
+        }
+        return completion?.text
     }
 
     static func completeText(_ fields: [String: Any]) -> String? {
