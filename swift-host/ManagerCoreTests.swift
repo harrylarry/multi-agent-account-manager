@@ -426,6 +426,12 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
         XCTAssertFalse(decision.acknowledges(detail))
         XCTAssertTrue(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "status": "approved"]))
+        let receipt: [String: Any] = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
+        XCTAssertFalse(decision.acknowledges(["ok": false, "result": ["approval": receipt]]))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["status": "denied"]) { _, value in value }))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["session_scope_id": "other"]) { _, value in value }))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["scope": ["session_scope_id": "other"]]) { _, value in value }))
+        XCTAssertFalse(decision.stillMatches(["error": "fixture", "result": ["approval": detail]], now: 100))
         XCTAssertNil(MuseApprovals.pending(["pending": [detail, detail]]))
 
         var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
