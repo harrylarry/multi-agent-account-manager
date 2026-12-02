@@ -524,7 +524,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
           do {
             let page = AccountCookiePage()
-            try await page.load(in: webView, timeout: .seconds(7))
+            try await page.load(in: webView, timeout: .seconds(15))
             guard self.ownsMainView(webView, spec: spec) else { return }
             AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
             refresh(await AccountCookieTransfer.allCookies(in: store))

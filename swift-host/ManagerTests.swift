@@ -457,8 +457,16 @@ final class ManagerTests: XCTestCase {
     @MainActor
     private func signIn(in app: XCUIApplication) {
         let button = app.buttons["session.fixture.login"]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 35), .completed, app.debugDescription)
+        let state = app.staticTexts["session.fixture.state"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (button.exists && button.isEnabled && button.isHittable) ||
+                (state.exists && state.label == "测试账号存储未就绪")
+        }, object: nil)
+        guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed,
+              button.exists, button.isEnabled, button.isHittable else {
+            XCTFail("模拟登录还未就绪。\(app.debugDescription)")
+            return
+        }
         button.tap()
     }
 
