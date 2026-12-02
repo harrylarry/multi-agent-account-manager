@@ -650,6 +650,16 @@ final class ManagerCoreTests: XCTestCase {
         second["status"] = "completed"
         second["reply_to_message_id"] = "wrong-request"
         XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        var multipart = complete
+        let textParts = [["type": "text", "text": "fix"], ["type": "text", "text": "ture"]]
+        multipart["payload"] = ["content": textParts]
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([multipart]), message: message), "fixture")
+        multipart["payload"] = ["text": "fixture", "content": textParts + [["type": "attachment"]]]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "different", "content": textParts]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "reply_to_message_id": "wrong-request"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
     }
 
     func testMuseTaskObservationUsesLiveCompletionOnly() {

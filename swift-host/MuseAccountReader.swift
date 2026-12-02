@@ -172,18 +172,36 @@ struct MuseAccountReader {
             guard received, row["visibility"] as? String == "public",
                   ["complete", "completed", "done", "finished"].contains(
                     fields["status"] as? String ?? row["status"] as? String ?? "") else { continue }
-            let parent = field(row, ["reply_to_message_id"]) ?? field(fields, ["reply_to_message_id"])
+            let envelopeParent = field(row, ["reply_to_message_id"])
+            let payloadParent = field(fields, ["reply_to_message_id"])
+            if let envelopeParent, let payloadParent, envelopeParent != payloadParent { return nil }
+            let parent = envelopeParent ?? payloadParent
             guard parent == nil || parent == message.id else { continue }
-            let parts = fields["content"] as? [[String: Any]] ?? []
-            let text = field(fields, ["text", "content"]) ?? parts.compactMap { part in
-                part["type"] as? String == "text" ? part["text"] as? String : nil
-            }.joined()
             guard let id = row["message_id"] as? String, !id.isEmpty, id != message.id,
-                  !text.isEmpty, text.utf8.count <= 64 * 1024 else { return nil }
+                  let text = completeFingerprintText(fields), !text.isEmpty,
+                  text.utf8.count <= 64 * 1024 else { return nil }
             if let completion, completion.id != id || completion.text != text { return nil }
             completion = (id, text)
         }
         return completion?.text
+    }
+
+    private static func completeFingerprintText(_ fields: [String: Any]) -> String? {
+        let inline = fields["text"] as? String
+        guard let content = fields["content"] else { return inline }
+        let complete: String
+        if let text = content as? String {
+            complete = text
+        } else {
+            guard let parts = content as? [[String: Any]], !parts.isEmpty else { return nil }
+            let text = parts.compactMap { part in
+                part["type"] as? String == "text" ? part["text"] as? String : nil
+            }
+            guard text.count == parts.count else { return nil }
+            complete = text.joined()
+        }
+        guard inline == nil || inline == complete else { return nil }
+        return complete
     }
 
     func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {
