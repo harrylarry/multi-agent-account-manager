@@ -199,6 +199,10 @@ jobs:
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
           ui=()
+          core=-only-testing:DiehaoManagerCoreTests
+          if [[ "$SUBSCRIPTION_REGRESSION" == true ]]; then
+            core=-only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testDueProxyRefreshPreservesFailedSourceAndKeepsSuccessfulIdentity
+          fi
           if [[ "$M2_ACCEPTANCE_ENGINE" == true || "$M3_MUSE_PREVIEW" == true ]]; then
             ui+=(-only-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory)
             if [[ "$M3_MUSE_PREVIEW" == true ]]; then
@@ -229,7 +233,7 @@ jobs:
           set -o pipefail
           if ! xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
+            "$core" \
             "${ui[@]}" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"; then
@@ -270,6 +274,7 @@ jobs:
             exit 65
           fi
       - name: Parse the synthetic Swift diagnostic ZIP
+        if: env.SUBSCRIPTION_REGRESSION != 'true'
         run: |
           output="$RUNNER_TEMP/DiagnosticFixture"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
