@@ -350,6 +350,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 14), app.debugDescription)
         XCTAssertFalse(note.label.contains("通知选择无效"))
         XCTAssertTrue(note.label.contains("通知审批已允许一次"))
+        XCTAssertEqual(note.label.components(separatedBy: "通知审批已允许一次").count, 3)
         XCTAssertEqual(note.label.components(separatedBy: "审批结果未知").count, 2)
 
         select("Hark", whileShowing: "Muse", in: app)

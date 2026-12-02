@@ -321,7 +321,12 @@ final class ManagerSessions {
                 }
                 switch (choice["approvalId"] as? String, choice["decision"] as? String) {
                 case ("fixture-once", "allow_once"): return [:]
-                case ("fixture-notification", "deny"): throw SessionError(message: "审批结果未知，请打开会话核对")
+                case ("fixture-late-once", "allow_once"): return [:]
+                case ("fixture-notification", "deny"):
+                    ApprovalNotificationDelegate.enqueue(action: ApprovalNotificationDelegate.allow,
+                        category: "diehao.approval.allow", info: ["uuid": uuid, "approvalId": "fixture-late-once",
+                            "sessionScopeId": "fixture-scope", "expiresAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000) + 60_000])
+                    throw SessionError(message: "审批结果未知，请打开会话核对")
                 default: throw SessionError(message: "通知选择无效。")
                 }
             default:
@@ -982,9 +987,8 @@ final class ManagerSessions {
         drainingApprovalActions = true
         defer { drainingApprovalActions = false }
         var notes: [String] = []
-        for action in ApprovalNotificationDelegate.pendingActions() {
-            guard UIApplication.shared.applicationState == .active else { break }
-            guard let id = action["actionId"] as? String else { continue }
+        while let action = ApprovalNotificationDelegate.pendingActions().first {
+            guard let id = action["actionId"] as? String else { break }
             defer { ApprovalNotificationDelegate.finishAction(id) }
             guard let uuid = action["uuid"] as? String, let approval = action["approvalId"] as? String,
                   let scope = action["sessionScopeId"] as? String, let expiry = action["expiresAtMs"] as? NSNumber,
