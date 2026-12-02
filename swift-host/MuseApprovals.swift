@@ -2,9 +2,48 @@ import CoreFoundation
 import Foundation
 
 enum MuseApprovals {
+    struct ScopeBinding: Codable, Equatable {
+        let tool: String
+        let target: String
+
+        init(tool: String, target: String) {
+            self.tool = tool
+            self.target = target
+        }
+
+        init?(_ row: [String: Any], scope: String) {
+            let target = row["target"] as? [String: Any] ?? [:]
+            let envelope = row["scope"] as? [String: Any] ?? [:]
+            guard let tool = Self.bound([row["tool_id"] ?? row["tool_name"]], pattern: #"^[A-Za-z0-9_.:@-]{1,128}$"#) else { return nil }
+            let destination: String?
+            switch scope {
+            case "entity":
+                destination = Self.bound([target["entity_id"], target["entity"], envelope["entity_id"], row["entity_id"]],
+                                         pattern: #"^[A-Za-z0-9_.:@-]{1,128}$"#)
+            case "destination_domain":
+                destination = Self.bound([target["host"], envelope["destination_domain"], row["destination_domain"]],
+                                         pattern: #"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"#,
+                                         lowercase: true)
+            default: return nil
+            }
+            guard let destination else { return nil }
+            self.tool = tool
+            self.target = destination
+        }
+
+        private static func bound(_ fields: [Any?], pattern: String, lowercase: Bool = false) -> String? {
+            let evidence = fields.compactMap { $0 }
+            let values = evidence.compactMap { ($0 as? String).map { lowercase ? $0.lowercased() : $0 } }
+            guard let first = values.first, values.count == evidence.count, values.allSatisfy({ $0 == first }),
+                  first.range(of: pattern, options: .regularExpression) == (first.startIndex..<first.endIndex) else { return nil }
+            return first
+        }
+    }
+
     struct Choice: Codable {
         let decision: String
         let scope: String?
+        let binding: ScopeBinding?
     }
 
     struct Item: Codable {
@@ -45,17 +84,20 @@ enum MuseApprovals {
             let normalized = labels.joined(separator: " ").lowercased()
                 .replacingOccurrences(of: #"[_-]+"#, with: " ", options: .regularExpression)
             let blocked = normalized.range(of: Self.hardDenyPattern, options: .regularExpression) != nil
-            choices = (row["decision_options"] as? [Any] ?? []).compactMap { option in
+            let offered = (row["decision_options"] as? [Any] ?? []).compactMap { option -> Choice? in
                 let fields = option as? [String: Any] ?? [:]
                 switch option as? String ?? fields["kind"] as? String {
-                case "allow_once" where !blocked: return Choice(decision: "allow_once", scope: nil)
-                case "deny": return Choice(decision: "deny", scope: nil)
+                case "allow_once" where !blocked: return Choice(decision: "allow_once", scope: nil, binding: nil)
+                case "deny": return Choice(decision: "deny", scope: nil, binding: nil)
                 case "allow_always" where !blocked:
-                    let scope = (fields["label"] as? [String: Any])?["scope"] as? String
-                    return Choice(decision: "allow_always", scope: ["destination_domain", "entity"].contains(scope ?? "") ? scope : nil)
+                    guard let scope = (fields["label"] as? [String: Any])?["scope"] as? String,
+                          let binding = ScopeBinding(row, scope: scope) else { return nil }
+                    return Choice(decision: "allow_always", scope: scope, binding: binding)
                 default: return nil
                 }
             }
+            let hasUniqueBinding = offered.filter { $0.binding != nil }.count == 1
+            choices = offered.filter { $0.binding == nil || hasUniqueBinding }
         }
     }
 
@@ -65,6 +107,7 @@ enum MuseApprovals {
         let expiresAtMs: Int64
         let decision: String
         let scope: String?
+        let binding: ScopeBinding?
         let permanentConfirmed: Bool
 
         func validate() throws {
@@ -73,7 +116,7 @@ enum MuseApprovals {
                       (48...57).contains($0) || $0 == 45 || $0 == 95 }),
                   !sessionScopeId.isEmpty, sessionScopeId.utf8.count <= 128,
                   ["allow_once", "deny", "allow_always"].contains(decision),
-                  decision == "allow_always" ? (permanentConfirmed && ["destination_domain", "entity"].contains(scope ?? "")) : scope == nil else {
+                  decision == "allow_always" ? (permanentConfirmed && binding != nil && ["destination_domain", "entity"].contains(scope ?? "")) : (scope == nil && binding == nil) else {
                 throw SessionError(message: "审批选择或标识无效")
             }
         }
@@ -84,7 +127,7 @@ enum MuseApprovals {
             let item = Item(row)
             return row["status"] as? String == "pending" && item.id == approvalId &&
                 item.sessionScopeId == sessionScopeId && item.expiresAtMs == expiresAtMs && expiresAtMs > now &&
-                item.choices.contains { $0.decision == decision && $0.scope == scope }
+                item.choices.contains { $0.decision == decision && $0.scope == scope && $0.binding == binding }
         }
 
         var payload: [String: Any] {

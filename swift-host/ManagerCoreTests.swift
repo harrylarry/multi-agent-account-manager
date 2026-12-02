@@ -462,6 +462,7 @@ final class ManagerCoreTests: XCTestCase {
         """.utf8))
         var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
             "request_expires_at_ms": 200, "tool_id": "read_document",
+            "target": ["entity_id": "document_fixture"],
             "decision_options": ["allow_once", "deny", ["kind": "allow_always", "label": ["scope": "entity"]]]]
         XCTAssertTrue(decision.stillMatches(detail, now: 100))
         XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
@@ -480,12 +481,16 @@ final class ManagerCoreTests: XCTestCase {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
         {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
-         "scope":"entity","permanentConfirmed":true}
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"document_fixture"}}
         """.utf8))
         try decision.validate()
         var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
-            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+            "request_expires_at_ms": 200, "tool_id": "read_document", "target": ["entity_id": "document_fixture"],
+            "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
         XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        for changed in [["tool_id": "different_tool"], ["entity_id": "different_target"], ["target": NSNull()]] as [[String: Any]] {
+            XCTAssertFalse(decision.stillMatches(detail.merging(changed) { _, new in new }, now: 100))
+        }
         XCTAssertFalse(decision.stillMatches(detail, now: 200))
         detail["session_scope_id"] = "other"
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
