@@ -54,3 +54,13 @@
 | Muse | VM 租约、令牌及 Noise 成功。订阅获 2xx，历史响应通过断言，原生未读读取及本机持久化回写读回均通过。 | 订阅窗口内无可核验实时完成。历史阶段仅证明响应有效，报告未区分补查结果有无新完成。 |
 
 通过阶段的 `DEVICE_VERIFIED` 范围限此独立预览构建与本轮样本。DNS 泄漏和代理故障后的 fail-closed 缺独立观测，保持 `UNVERIFIED`。
+
+### 有实时完成的定向复验
+
+候选 `d4fab2d9734bfb15737039f3751d44e1e74c3ff2` 使用清单 v7。iOS 模拟器、Linux Swift 同步回归、诊断解析和 arm64 IPA 构建均通过，包内 SHA 已核对。两个服务可在同一轮验收中顺序运行，Hark 先执行，Muse 等 Hark 结束后开始。各服务结果独立记录。[候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46783323411) · [测试 IPA 和校验文件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46783323411/artifacts/15556844938)
+
+1. 在「管理 → 开发者验收」选择已授权的非主力 Hark、Muse 测试账号，点「运行实时同步验收」并确认。准备好 Hark 主会话和 Muse 最近打开的测试会话，或使用 Muse 主会话。
+2. 在「Hark 已监听」出现后，让已有或经另行授权的测试任务在 Hark 主会话中完成。iPhone 显示观察到完成后，打开飞行模式并关闭仍启用的 Wi-Fi，保持断网至少 5 秒，再恢复原网络。回到验收页等候 Muse 提示。Hark 必须观察到设备网络断开和恢复、原 SSE 的网络错误以及恢复后的 SSE 快照，才可确认本场景的实际断线恢复。SSE 与 poll 重叠时核对同一完成仅记录一次。
+3. 在「Muse 已监听」出现后，在指定 Muse 测试会话等待已有或经另行授权的测试任务完成。验收用一次 VM 租约观察实时完成，再用同一网关复查历史是否出现新完成并核对同一事件。完成后导出这次验收的一份 ZIP，经私有方式交付。
+
+两个监听窗口各最多约 60 秒。若需要另一个客户端准备测试任务，保持 iPhone 验收页可运行。诊断 ZIP 只记录阶段和结果，消息内容和用于比对的标识不进入报告。没有样本或缺实际断线证据的用例维持 `UNVERIFIED`。DNS 和代理故障后的 fail-closed 仍须独立观测。

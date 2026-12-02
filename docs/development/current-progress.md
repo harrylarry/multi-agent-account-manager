@@ -44,6 +44,8 @@ M3-C 集中候选接入 Hark 实时完成、SSE/poll 去重与一次重开订阅
 
 `5d8e85a` 的真机报告含 49 条事件。Hark 首轮 SSE、poll 与重开 SSE 后的快照通过，缺少实时完成及跨传输重叠样本。Muse 订阅、历史响应和未读回写读回通过，缺少订阅内的实时完成。两项实时同步用例整体 `UNVERIFIED/evidenceMissing`，DNS 与 fail-closed 仍为 `UNVERIFIED`。[实时同步真机回执](../acceptance/gateway-and-sync-m3c.md#实时同步真机回执)
 
+`d4fab2d` 定向复验将 Hark 和 Muse 顺序放入同一份报告。Hark 要求实际完成与 SSE/poll 重叠、设备网络断开/恢复、原 SSE 网络中断和恢复快照。Muse 在同一租约内比对订阅完成与历史补查，区分历史响应、发现新完成和同一完成。等候真实事件样本，DNS 与 fail-closed 继续 `UNVERIFIED`。[定向复验步骤](../acceptance/gateway-and-sync-m3c.md#有实时完成的定向复验)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |
