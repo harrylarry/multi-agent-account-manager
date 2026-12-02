@@ -4,15 +4,18 @@ import OSLog
 enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case platform = "DH-PLATFORM"
+    case proxySubscription = "DH-PROXY-SUB"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
+    case proxySubscriptionRefresh
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
+        case .proxySubscriptionRefresh: return .proxySubscription
         default: return .platform
         }
     }
@@ -23,7 +26,7 @@ enum DiagnosticKind: String, Codable {
 }
 
 enum DiagnosticCode: String, Codable {
-    case inputRejected, domainOutsideProvider, snapshotUnavailable
+    case inputRejected, domainOutsideProvider, snapshotUnavailable, operationFailed
 }
 
 struct DiagnosticBuild: Codable, Equatable {

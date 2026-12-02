@@ -116,6 +116,36 @@ extension ManagerSessions {
         return try pool.view(restored: file.storedProxyPool)
     }
 
+    func refreshForegroundProxySubscriptions() async {
+        guard !proxyPoolUpdating else { return }
+        proxyPoolUpdating = true
+        defer { proxyPoolUpdating = false }
+        let trace = UUID()
+        let recorder = DiagnosticRecorder.shared
+        do {
+            var pool = try ManagerProxyPool.load()
+            let originalIDs = Set(pool.entries.map(\.id))
+            let result = try await pool.refreshDue(now: UInt64(Date.now.timeIntervalSince1970))
+            try Task.checkCancellation()
+            if result.updated > 0 {
+                try pool.save()
+                let removed = originalIDs.subtracting(pool.entries.map(\.id))
+                let latest = try ManagerAccountFile.load(accountFile)
+                let bound = latest.accounts.compactMap { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String }
+                let missing = removed.intersection(bound).count
+                if missing > 0 { proxyPoolChanged(missing: missing) }
+                recorder.record(.proxySubscriptionRefresh, .succeeded, traceID: trace)
+            }
+            if result.failed > 0 {
+                recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
+            }
+        } catch {
+            if !Task.isCancelled, !(error is CancellationError) {
+                recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
+            }
+        }
+    }
+
     private func proxyView(_ setting: [String: Any]?) -> [String: Any]? {
         guard let setting else { return nil }
         let endpoint = (setting["uri"] as? String).flatMap(ManagerBackup.safeEndpoint)

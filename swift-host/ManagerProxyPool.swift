@@ -198,13 +198,37 @@ struct ManagerProxyPool: Codable {
 
     mutating func refresh(_ id: String?) async throws -> Bool {
         let now = UInt64(Date.now.timeIntervalSince1970)
-        let due = sources.filter { source in
-            if let id { return source.id == id }
-            return now >= source.refreshedAt && now - source.refreshedAt >= 6 * 60 * 60
-        }
+        let due = id.map { id in sources.filter { $0.id == id } } ?? dueSources(now: now)
         if due.isEmpty, id != nil { throw SessionError(message: "订阅不存在") }
         for source in due { try await subscribe(source.url) }
         return !due.isEmpty
+    }
+
+    private func dueSources(now: UInt64) -> [Source] {
+        sources.filter { now >= $0.refreshedAt && now - $0.refreshedAt >= 6 * 60 * 60 }
+    }
+
+    mutating func refreshDue(now: UInt64, fetch: (URL) async throws -> [String] = ManagerProxyPool.fetch)
+        async throws -> (updated: Int, failed: Int) {
+        var result = (updated: 0, failed: 0)
+        for source in dueSources(now: now) {
+            try Task.checkCancellation()
+            do {
+                guard let url = ManagerPlatform.httpsURL(source.url), url.fragment == nil else {
+                    throw SessionError(message: "订阅需要有效的 HTTPS 地址")
+                }
+                let incoming = try await fetch(url)
+                try Task.checkCancellation()
+                try replaceEntries(source: source.id, incoming: incoming)
+                if let index = sources.firstIndex(where: { $0.id == source.id }) { sources[index].refreshedAt = now }
+                result.updated += 1
+            } catch {
+                if error is CancellationError { throw error }
+                try Task.checkCancellation()
+                result.failed += 1
+            }
+        }
+        return result
     }
 
     private mutating func replaceEntries(source: String?, incoming: [String]) throws {

@@ -15,9 +15,10 @@ STAGES = {
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
+    "proxySubscriptionRefresh": "DH-PROXY-SUB",
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
-CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable"}
+CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "operationFailed"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents"}
 LIMIT = 1024 * 1024
