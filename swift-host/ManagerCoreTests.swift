@@ -161,6 +161,23 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
     }
 
+    func testNewAccountPersistsProviderGroupAndTimezoneWithOccupiedDeleteGuard() throws {
+        var store = ManagerAccountFile(document: ["version": 2], accounts: [])
+        let muse = try store.reserveAccount(provider: "muse")
+        try store.addProfile(provider: "muse", id: muse,
+            options: ["alias": "Fixture Muse", "group": "Fixture", "timezone": "Asia/Tokyo"], route: nil)
+        let hark = try store.reserveAccount(provider: "hark")
+        try store.addProfile(provider: "hark", id: hark, options: ["alias": "Fixture Hark"], route: nil)
+        XCTAssertEqual(store.groups["muse"], ["Fixture"])
+        XCTAssertNil(store.groups["hark"])
+        XCTAssertEqual(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"] as? String, "Asia/Tokyo")
+        XCTAssertThrowsError(try store.deleteGroup(provider: "muse", name: "Fixture"))
+        try store.edit(provider: "muse", id: muse, alias: "Fixture Muse", group: "", timezone: "", language: nil)
+        try store.deleteGroup(provider: "muse", name: "Fixture")
+        XCTAssertEqual(store.groups["muse"], [])
+        XCTAssertNil(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"])
+    }
+
     func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
