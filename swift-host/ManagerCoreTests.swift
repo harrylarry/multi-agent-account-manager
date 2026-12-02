@@ -162,6 +162,10 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     func testNewAccountPersistsProviderGroupAndTimezoneWithOccupiedDeleteGuard() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
         var store = ManagerAccountFile(document: ["version": 2], accounts: [])
         let muse = try store.reserveAccount(provider: "muse")
         try store.addProfile(provider: "muse", id: muse,
@@ -176,6 +180,8 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.deleteGroup(provider: "muse", name: "Fixture"))
         try store.edit(provider: "muse", id: muse, alias: "Fixture Muse", group: "", timezone: "", language: nil)
         try store.deleteGroup(provider: "muse", name: "Fixture")
+        try store.save(file)
+        store = try ManagerAccountFile.load(file)
         XCTAssertEqual(store.groups["muse"], [])
         XCTAssertNil(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"])
         XCTAssertEqual(store.groups["hark"], ["Fixture"])
