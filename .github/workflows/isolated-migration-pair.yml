@@ -2,23 +2,19 @@ name: Isolated Swift migration pair
 
 on:
   push:
-    branches: ['verify/issue-52-consolidated-product']
+    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-baseline']
 
 permissions:
   contents: read
 
 jobs:
   isolated-migration-pair:
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.generation == 'baseline' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - generation: baseline
-            source: 6fef3051b40df5934ef0653b440b4caa370f5a0e
-          - generation: candidate
-            source: ${{ github.sha }}
+        generation: ${{ fromJSON(github.ref_name == 'verify/issue-52-migration-baseline' && '["baseline"]' || '["baseline","candidate"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,13 +22,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: ${{ matrix.source }}
+          ref: ${{ matrix.generation == 'baseline' && '6fef3051b40df5934ef0653b440b4caa370f5a0e' || github.sha }}
           path: migration-source
       - name: Build a version of the isolated migration app
         working-directory: migration-source
         env:
           GENERATION: ${{ matrix.generation }}
-          SOURCE_SHA: ${{ matrix.source }}
+          SOURCE_SHA: ${{ matrix.generation == 'baseline' && '6fef3051b40df5934ef0653b440b4caa370f5a0e' || github.sha }}
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen

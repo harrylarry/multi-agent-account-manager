@@ -5,23 +5,23 @@ generation=${1:?Expected baseline or candidate}
 source_sha=${2:?Expected source Git SHA}
 test "$(git rev-parse HEAD)" = "$source_sha"
 bundle=com.ldjx.accountmanager.migration-test
-compile_flags=()
 case "$generation" in
   baseline) build_number=2 ;;
-  candidate)
-    build_number=3
-    compile_flags+=(SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS)
-    ;;
+  candidate) build_number=3 ;;
   *) echo 'Expected baseline or candidate' >&2; exit 2 ;;
 esac
 
 xcodegen generate --spec swift-host/project.yml
 derived="$RUNNER_TEMP/SwiftMigration-$generation"
-xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+set -- xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
   PRODUCT_BUNDLE_IDENTIFIER="$bundle" INFOPLIST_KEY_CFBundleDisplayName='叠号隔离迁移' \
-  CURRENT_PROJECT_VERSION="$build_number" DIEHAO_GIT_SHA="$source_sha" "${compile_flags[@]}" build
+  CURRENT_PROJECT_VERSION="$build_number" DIEHAO_GIT_SHA="$source_sha"
+if [[ "$generation" == candidate ]]; then
+  set -- "$@" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS
+fi
+"$@" build
 
 app="$derived/Build/Products/Release-iphoneos/DiehaoManager.app"
 plist="$app/Info.plist"
