@@ -746,7 +746,8 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(visited, ["bad.example.test", "ok.example.test"])
         XCTAssertEqual(result.updated, 1)
         XCTAssertEqual(result.failed, 1)
-        XCTAssertEqual(pool.sources.map(\.refreshedAt), [0, 6 * 60 * 60, 1])
+        let expectedRefreshTimes: [UInt64] = [0, 6 * 60 * 60, 1]
+        XCTAssertEqual(pool.sources.map(\.refreshedAt), expectedRefreshTimes)
         XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
         XCTAssertEqual(pool.entries.first { $0.id == "keep-ok" }?.uri, "https://good.example.test:443")
         XCTAssertTrue(pool.entries.contains { $0.uri == "socks5://new.example.test:1080" && $0.source == "ok" })
