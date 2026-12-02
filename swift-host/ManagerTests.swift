@@ -2,6 +2,32 @@ import XCTest
 
 final class ManagerTests: XCTestCase {
     @MainActor
+    func testAcceptanceCenterRunsCookieCasesAndKeepsHistory() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launch()
+        func openCenter() {
+            let manage = app.buttons["管理"]
+            XCTAssertTrue(manage.waitForExistence(timeout: 30))
+            manage.tap()
+            let center = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "开发者验收")).firstMatch
+            XCTAssertTrue(center.waitForExistence(timeout: 10))
+            center.tap()
+        }
+        openCenter()
+        app.buttons["运行 Cookie 预览验收"].tap()
+        XCTAssertTrue(app.buttons["导出验收 ZIP"].firstMatch.waitForExistence(timeout: 15))
+        app.terminate()
+        app.launch()
+        openCenter()
+        XCTAssertTrue(app.buttons["导出验收 ZIP"].firstMatch.waitForExistence(timeout: 15))
+        let results = app.descendants(matching: .any)
+        XCTAssertTrue(results["acceptance-result-DH-COOKIE-PREVIEW-01-PASS"].firstMatch.exists)
+        XCTAssertTrue(results["acceptance-result-DH-COOKIE-PREVIEW-REJECTION-01-PASS"].firstMatch.exists)
+    }
+
+    @MainActor
     func testNativeDiagnosticPreview() {
         continueAfterFailure = false
         let app = XCUIApplication()

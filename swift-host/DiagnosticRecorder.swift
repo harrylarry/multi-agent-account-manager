@@ -4,15 +4,18 @@ import OSLog
 enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case platform = "DH-PLATFORM"
+    case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
+    case acceptanceCase
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
+        case .acceptanceCase: return .acceptance
         default: return .platform
         }
     }
@@ -23,7 +26,7 @@ enum DiagnosticKind: String, Codable {
 }
 
 enum DiagnosticCode: String, Codable {
-    case inputRejected, domainOutsideProvider, snapshotUnavailable
+    case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
 }
 
 struct DiagnosticBuild: Codable, Equatable {
@@ -65,21 +68,23 @@ final class DiagnosticTrace {
     private let recorder: DiagnosticRecorder
     private let id = UUID()
     private let account: UUID?
+    private let acceptance: AcceptanceContext?
     private var check: (DiagnosticStage, ContinuousClock.Instant)?
 
-    init(recorder: DiagnosticRecorder = .shared, accountID: UUID? = nil) {
+    init(recorder: DiagnosticRecorder = .shared, accountID: UUID? = nil, acceptance: AcceptanceContext? = nil) {
         self.recorder = recorder
         self.account = recorder.accountAlias(accountID)
+        self.acceptance = acceptance
     }
 
     func observed(_ stage: DiagnosticStage) {
-        recorder.record(stage, .observed, traceID: id, account: account)
+        record(stage, .observed)
     }
 
     func start(_ stage: DiagnosticStage) {
         finish(.succeeded)
         check = (stage, .now)
-        recorder.record(stage, .started, traceID: id, account: account)
+        record(stage, .started)
     }
 
     func finish(_ kind: DiagnosticKind, code: DiagnosticCode? = nil) {
@@ -87,7 +92,12 @@ final class DiagnosticTrace {
         check = nil
         let elapsed = start.duration(to: .now).components
         let milliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
-        recorder.record(stage, kind, traceID: id, account: account, elapsed: Int(milliseconds), code: code)
+        record(stage, kind, elapsed: Int(milliseconds), code: code)
+    }
+
+    private func record(_ stage: DiagnosticStage, _ kind: DiagnosticKind, elapsed: Int? = nil, code: DiagnosticCode? = nil) {
+        recorder.record(stage, kind, traceID: acceptance?.traceID ?? id, account: account, elapsed: elapsed,
+                        code: code, runID: acceptance?.runID, testID: acceptance?.testID)
     }
 }
 
@@ -131,9 +141,10 @@ final class DiagnosticRecorder: @unchecked Sendable {
     }
 
     func record(_ stage: DiagnosticStage, _ kind: DiagnosticKind, traceID: UUID = UUID(),
-                account: UUID? = nil, elapsed: Int? = nil, code: DiagnosticCode? = nil, observedCount: Int? = nil) {
+                account: UUID? = nil, elapsed: Int? = nil, code: DiagnosticCode? = nil, observedCount: Int? = nil,
+                runID: UUID? = nil, testID: String? = nil) {
         let event = DiagnosticEvent(timestamp: .now, processID: processID, traceID: traceID,
-                                    runID: nil, testID: nil, account: account, build: build,
+                                    runID: runID, testID: testID, account: account, build: build,
                                     feature: stage.feature, stage: stage, kind: kind,
                                     elapsedMilliseconds: elapsed, code: code, observedCount: observedCount)
         queue.async {

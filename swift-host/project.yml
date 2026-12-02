@@ -15,9 +15,11 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         DiehaoGitSHA: "$(DIEHAO_GIT_SHA)"
-        DiehaoTestCatalogVersion: 1
+        DiehaoTestCatalogVersion: 2
     sources:
       - App.swift
+      - AcceptanceEngine.swift
+      - AcceptanceCenter.swift
       - DiagnosticRecorder.swift
       - DiagnosticReport.swift
       - DiagnosticView.swift
@@ -87,6 +89,7 @@ targets:
     platform: iOS
     sources:
       - ManagerCoreTests.swift
+      - AcceptanceEngineTests.swift
     dependencies:
       - target: DiehaoManager
     settings:

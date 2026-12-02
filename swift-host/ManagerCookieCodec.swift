@@ -88,8 +88,8 @@ enum ManagerCookieCodec {
 
     @MainActor
     static func observedPreview(_ raw: String, provider: String, accountID: UUID? = nil,
-                                recorder: DiagnosticRecorder = .shared) throws -> [String: Any] {
-        let trace = DiagnosticTrace(recorder: recorder, accountID: accountID)
+                                recorder: DiagnosticRecorder = .shared, acceptance: AcceptanceContext? = nil) throws -> [String: Any] {
+        let trace = DiagnosticTrace(recorder: recorder, accountID: accountID, acceptance: acceptance)
         trace.observed(.previewTapped)
         var code = DiagnosticCode.inputRejected
         do {
