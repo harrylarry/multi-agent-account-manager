@@ -468,16 +468,18 @@ struct HarkAccountReader {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return nil }
         return try await sendStage(seconds: seconds, cancellation: cancellation) {
             while !Task.isCancelled && !cancellation.isCancelled {
-                if let text = try? await self.replyTracker(conversation).completedText(id) { return text }
+                if let text = try? await self.replyTracker(conversation, requiresScopedCompletion: true).completedText(id) {
+                    return text
+                }
                 try await Task.sleep(for: .seconds(2))
             }
             return nil
         }
     }
 
-    private func replyTracker(_ conversation: String) async throws -> HarkReplyTracker {
+    private func replyTracker(_ conversation: String, requiresScopedCompletion: Bool = false) async throws -> HarkReplyTracker {
         let frames = try await poll(conversation).frames
-        var tracker = HarkReplyTracker(conversation: conversation)
+        var tracker = HarkReplyTracker(conversation: conversation, requiresScopedCompletion: requiresScopedCompletion)
         for frame in frames { tracker.apply(Data(frame.utf8), polling: true) }
         return tracker
     }

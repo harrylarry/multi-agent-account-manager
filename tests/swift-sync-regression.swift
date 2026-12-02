@@ -5,7 +5,23 @@ struct SwiftSyncRegression {
     static func main() async throws {
         verifyMuseLiveCompletionAfterEarlyTerminalEvent()
         verifyHarkRepeatedCompletionAndSnapshotEvidence()
+        verifyHarkProofRequiresOwnedCompleteText()
         try await verifyBoundedHarkRecoveryRead()
+    }
+
+    private static func verifyHarkProofRequiresOwnedCompleteText() {
+        var tracker = HarkReplyTracker(conversation: "sample", requiresScopedCompletion: true)
+        let unscoped = #"{"type":"snapshot","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed","text":"sample text"}}}}"#
+        tracker.apply(Data(unscoped.utf8), polling: true)
+        precondition(tracker.completedText("r") == nil)
+        let empty = #"{"type":"snapshot","conversationId":"sample","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed"}}}}"#
+        tracker.apply(Data(empty.utf8), polling: true)
+        precondition(tracker.completedText("r") == nil)
+        let complete = unscoped.replacingOccurrences(of: #""data":{"messages""#, with: #""conversationId":"sample","data":{"messages""#)
+        tracker.apply(Data(complete.utf8), polling: true)
+        precondition(tracker.completedText("r") == "sample text" && tracker.completedText("another-send") == nil)
+        tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
+        precondition(tracker.completedText("r") == nil)
     }
 
     private static func verifyBoundedHarkRecoveryRead() async throws {
