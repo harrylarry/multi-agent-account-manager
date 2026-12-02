@@ -1,0 +1,29 @@
+name: Isolated IPA from published Swift baseline
+
+on:
+  push:
+    branches: ['verify/issue-52-isolated-published-baseline']
+
+permissions:
+  contents: read
+
+jobs:
+  repackage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Pin the original unsigned release and verify only Info.plist changed
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/harrylarry/multi-agent-account-manager/releases/download/ios-v0.2.1/diehao-swift-upgrade-unsigned.ipa \
+            --output "$RUNNER_TEMP/diehao-original.ipa"
+          set -o pipefail
+          python3 scripts/repackage-isolated-baseline.py "$RUNNER_TEMP/diehao-original.ipa" "$RUNNER_TEMP" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-migration-test-baseline-unsigned
+          path: ${{ runner.temp }}/diehao-migration-test-baseline-unsigned.ipa*
+          if-no-files-found: error
