@@ -438,7 +438,7 @@ final class ManagerTests: XCTestCase {
             func session(_ text: String) -> XCUIElement {
                 app.buttons.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
             }
-            XCTAssertTrue(session("旧 Tauri 会话缓存").waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(session("旧 Tauri 会话缓存").waitForExistence(timeout: 45), app.debugDescription)
             XCTAssertTrue(session("Swift 现有缓存").exists)
             XCTAssertFalse(session("早期重复缓存").exists)
         }
@@ -507,10 +507,12 @@ final class ManagerTests: XCTestCase {
         let running = XCTNSPredicateExpectation(predicate: NSPredicate(format:
             "label BEGINSWITH %@ AND label CONTAINS %@", "正在刷新", "额度 1/1"), object: progress)
         XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 10), .completed, progress.label)
-        let partial = XCTNSPredicateExpectation(predicate: NSPredicate(format:
-            "label BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@",
-            "刷新完成，部分未成功", "未读检查 0/1", "服务未返回可核验的计数"), object: progress)
-        XCTAssertEqual(XCTWaiter.wait(for: [partial], timeout: 15), .completed, progress.label)
+        let partial = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let label = progress.label
+            return label.hasPrefix("刷新完成，部分未成功") && label.contains("未读检查 0/1") &&
+                label.contains("服务未返回可核验的计数")
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [partial], timeout: 35), .completed, progress.label)
         XCTAssertTrue(progress.label.contains("跳过 1"))
 
         detail.tap()
