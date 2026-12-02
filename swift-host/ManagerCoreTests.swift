@@ -712,6 +712,17 @@ final class ManagerCoreTests: XCTestCase {
         _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: freshChecksum,
                                              overwrite: true, confirmedCredentials: false)
         XCTAssertEqual(try ManagerAccountFile.load(url).storedProxyPool, [local, incoming])
+
+        try ManagerSnapshot.editFile(url) { $0.document["restoredProxyPool"] = "malformed fixture" }
+        let malformed = try Data(contentsOf: url)
+        do {
+            _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: freshChecksum,
+                                                 overwrite: true, confirmedCredentials: false)
+            XCTFail("Restore replaced an unreadable local proxy pool")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "本机备份代理池资料无法读取，已停止恢复")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), malformed)
     }
 
     @MainActor

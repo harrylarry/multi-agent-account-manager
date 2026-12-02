@@ -4,9 +4,15 @@ import Security
 
 extension ManagerAccountFile {
     var storedProxyPool: [ManagerBackup.ProxyProfile] {
-        guard let rows = document["restoredProxyPool"],
-              let data = try? JSONSerialization.data(withJSONObject: rows),
-              let pool = try? JSONDecoder().decode([ManagerBackup.ProxyProfile].self, from: data) else { return [] }
+        (try? readStoredProxyPool()) ?? []
+    }
+
+    private func readStoredProxyPool() throws -> [ManagerBackup.ProxyProfile] {
+        guard let rows = document["restoredProxyPool"] else { return [] }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows, options: [.fragmentsAllowed]),
+              let pool = try? JSONDecoder().decode([ManagerBackup.ProxyProfile].self, from: data) else {
+            throw SessionError(message: "本机备份代理池资料无法读取，已停止恢复")
+        }
         return pool
     }
 
@@ -19,10 +25,11 @@ extension ManagerAccountFile {
         hash.update(data: try JSONSerialization.data(withJSONObject: related.map { row in
             fields.map { row[$0] ?? NSNull() }
         }, options: [.sortedKeys]))
+        let localProxyPool = try readStoredProxyPool()
         if let incoming = backup.proxyPool, !incoming.isEmpty {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            hash.update(data: try encoder.encode(storedProxyPool))
+            hash.update(data: try encoder.encode(localProxyPool))
         }
 
         var existing = 0
@@ -53,7 +60,7 @@ extension ManagerAccountFile {
 
     mutating func mergeBackup(_ backup: ManagerBackup, overwrite: Bool) throws {
         try requireConsistentAccounts()
-        var pool = storedProxyPool
+        var pool = try readStoredProxyPool()
         for entry in backup.proxyPool ?? [] {
             if let previous = pool.first(where: { $0.id == entry.id }), previous != entry {
                 throw SessionError(message: "备份含已存在但资料不同的代理池标识")
