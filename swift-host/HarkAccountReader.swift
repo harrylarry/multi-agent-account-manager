@@ -468,8 +468,9 @@ struct HarkAccountReader {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return nil }
         return try await sendStage(seconds: seconds, cancellation: cancellation) {
             while !Task.isCancelled && !cancellation.isCancelled {
-                if let text = try? await self.replyTracker(conversation, requiresScopedCompletion: true).completedText(id) {
-                    return text
+                if let observation = try? await self.replyTracker(conversation, requiresScopedCompletion: true) {
+                    guard !observation.rejectedFrame else { return nil }
+                    if let text = observation.completedText(id) { return text }
                 }
                 try await Task.sleep(for: .seconds(2))
             }
