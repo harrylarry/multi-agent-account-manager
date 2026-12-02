@@ -47,6 +47,10 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ${{ github.head_ref == 'fix/swift-retired-room-migration' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(github.head_ref == 'fix/swift-retired-room-migration' && '["safety","native-ui"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,11 +68,14 @@ jobs:
           fi
           xcodegen generate --spec "$spec"
       - name: Test native manager and UIKit navigation
+        env:
+          SWIFT_SUITE: ${{ matrix.suite }}
         run: |
           device=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
-          device = next((d["udid"] for v in sorted(devices, reverse=True) if ".iOS-26" in v
+          runtimes = sorted(devices, key=lambda runtime: (runtime.endswith(".iOS-26-2"), runtime), reverse=True)
+          device = next((d["udid"] for v in runtimes if ".iOS-26" in v
                          for d in devices[v] if d["name"].startswith("iPhone")), None)
           if not device:
               sys.exit("No available iOS 26 iPhone simulator. Install an iOS 26 runtime in Xcode.")
@@ -77,16 +84,22 @@ jobs:
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
           set -o pipefail
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
+          tests=(
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
-            -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
-            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery )
+          if [[ "$SWIFT_SUITE" == safety ]]; then
+            tests=(-only-testing:DiehaoManagerCoreTests)
+          elif [[ "$SWIFT_SUITE" == all ]]; then
+            tests+=(-only-testing:DiehaoManagerCoreTests)
+          fi
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            "${tests[@]}" -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"
       - name: Print native simulator failure details
         if: failure()
         run: |
@@ -124,7 +137,7 @@ jobs:
             swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
           "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - name: Build unsigned Swift preview IPA
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.suite == 'all'
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
@@ -144,12 +157,13 @@ jobs:
           cd "$RUNNER_TEMP"
           shasum -a 256 diehao-swift-preview-unsigned.ipa > diehao-swift-preview-unsigned.ipa.sha256
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && matrix.suite == 'all'
         with:
           name: diehao-swift-preview-unsigned
           path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
           if-no-files-found: error
       - name: Build the unsigned same-identifier upgrade candidate
+        if: matrix.suite != 'native-ui'
         shell: bash
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
@@ -218,7 +232,7 @@ jobs:
                             f'IPA SHA-256: `{digest}`\n')
           PY
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' && matrix.suite != 'native-ui'
         with:
           name: diehao-swift-upgrade-unsigned
           path: ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa*
@@ -235,7 +249,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: native-manager-simulator
+          name: native-manager-simulator-${{ matrix.suite }}
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
 
