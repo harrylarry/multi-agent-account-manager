@@ -157,31 +157,32 @@ struct MuseAccountReader {
     static func fingerprintText(_ data: Data, message: SentMessage) -> String? {
         guard let object = try? successfulObject(200, data) else { return nil }
         let body = object["result"] as? [String: Any] ?? object
-        let sharedScope = body["session_id"] as? String
+        let scopes = [object["session_id"], body["session_id"]].compactMap { $0 }
         guard object["has_more"] as? Bool != true, body["has_more"] as? Bool != true,
-              sharedScope == nil || sharedScope == message.conversation,
+              scopes.allSatisfy({ ($0 as? String) == message.conversation }),
               let rows = body["chat_events"] as? [[String: Any]] else { return nil }
-        var received = false
+        var requestSequence: UInt64?
         var completion: (id: String, text: String)?
         for row in rows.sorted(by: { (uint($0["seq"]) ?? 0) < (uint($1["seq"]) ?? 0) }) {
             guard let event = row["event_name"] as? String,
                   ["message.user", "message.assistant"].contains(event) else { continue }
             let fields = row["payload"] as? [String: Any] ?? [:]
-            let scope = fields["session_id"] as? String ?? sharedScope
-            guard scope == message.conversation else { return nil }
+            let rowScopes = scopes + [row["session_id"], fields["session_id"]].compactMap { $0 }
+            guard !rowScopes.isEmpty, rowScopes.allSatisfy({ ($0 as? String) == message.conversation }),
+                  let sequence = uint(row["seq"]), sequence > 0 else { return nil }
             if event == "message.user" {
-                if received, row["message_id"] as? String != message.id { break }
-                received = row["message_id"] as? String == message.id
+                guard row["message_id"] as? String == message.id,
+                      requestSequence == nil || requestSequence == sequence else { return nil }
+                requestSequence = sequence
                 continue
             }
-            guard received, row["visibility"] as? String == "public",
-                  ["complete", "completed", "done", "finished"].contains(
-                    fields["status"] as? String ?? row["status"] as? String ?? "") else { continue }
-            let envelopeParent = field(row, ["reply_to_message_id"])
-            let payloadParent = field(fields, ["reply_to_message_id"])
-            if let envelopeParent, let payloadParent, envelopeParent != payloadParent { return nil }
-            let parent = envelopeParent ?? payloadParent
-            guard parent == nil || parent == message.id else { continue }
+            guard row["visibility"] as? String == "public" else { continue }
+            let terminal = ["complete", "completed", "done", "finished"]
+            let statuses = [row["status"], fields["status"]].compactMap { $0 }
+            guard let requestSequence, sequence > requestSequence, !statuses.isEmpty,
+                  statuses.allSatisfy({ terminal.contains($0 as? String ?? "") }) else { return nil }
+            let parents = [row["reply_to_message_id"], fields["reply_to_message_id"]].compactMap { $0 }
+            guard parents.allSatisfy({ ($0 as? String) == message.id }) else { return nil }
             guard let id = row["message_id"] as? String, !id.isEmpty, id != message.id,
                   let text = MuseFingerprintLiveReply.completeText(fields), !text.isEmpty,
                   text.utf8.count <= 64 * 1024 else { return nil }
