@@ -8,6 +8,8 @@ enum MuseApprovals {
     }
 
     struct Item: Codable {
+        private static let hardDenyPattern = #"delete (?:my |user )?account|account (?:delete|deletion)|log\s*out|sign\s*out|payment|pay (?:invoice|bill)|purchase|change (?:my )?password|reset (?:my )?password|password (?:change|reset)|删除(?:账号|账户)|退出登录|登出|付款|支付|购买|修改密码|重置密码"#
+
         let id: String
         let kind: String
         let displayName: String
@@ -36,12 +38,19 @@ enum MuseApprovals {
             status = state.isEmpty ? "pending" : state
             let scope = text(row, "session_scope_id")
             sessionScopeId = scope.isEmpty ? text(row["scope"] as? [String: Any] ?? [:], "session_scope_id") : scope
+            let display = row["display"] as? [String: Any] ?? [:]
+            let labels = [row["approval_type"], row["tool_id"], row["tool_name"], row["action_label"],
+                          display["action_label"], display["display_name"], row["display_name"]]
+                .compactMap { $0 as? String }
+            let normalized = labels.joined(separator: " ").lowercased()
+                .replacingOccurrences(of: #"[_-]+"#, with: " ", options: .regularExpression)
+            let blocked = normalized.range(of: Self.hardDenyPattern, options: .regularExpression) != nil
             choices = (row["decision_options"] as? [Any] ?? []).compactMap { option in
                 let fields = option as? [String: Any] ?? [:]
                 switch option as? String ?? fields["kind"] as? String {
-                case "allow_once": return Choice(decision: "allow_once", scope: nil)
+                case "allow_once" where !blocked: return Choice(decision: "allow_once", scope: nil)
                 case "deny": return Choice(decision: "deny", scope: nil)
-                case "allow_always":
+                case "allow_always" where !blocked:
                     let scope = (fields["label"] as? [String: Any])?["scope"] as? String
                     return Choice(decision: "allow_always", scope: ["destination_domain", "entity"].contains(scope ?? "") ? scope : nil)
                 default: return nil
