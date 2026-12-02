@@ -5,6 +5,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case backup = "DH-BACKUP"
     case platform = "DH-PLATFORM"
+    case notification = "DH-NOTIFY"
     case fingerprint = "DH-FP-STREAM"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
     case museAuth = "DH-MUSE-AUTH"
@@ -32,6 +33,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case museListening, museHistoryCompletion, museHistorySameCompletion
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
     case proxySubscriptionRefresh
+    case notificationSchedule, notificationSuppressedInForeground
     case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
 
     var feature: DiagnosticFeature {
@@ -50,6 +52,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         case .proxySubscriptionRefresh: return .proxySubscription
+        case .notificationSchedule, .notificationSuppressedInForeground: return .notification
         case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
         default: return .platform
         }
@@ -62,6 +65,7 @@ enum DiagnosticKind: String, Codable {
 
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
+    case notificationScheduleRejected
     case backupOperationFailed, backupRollbackUnverified
     case operationFailed, observationRejected, requestTimedOut, transportUnavailable
     case proxyAccountStoreUnreadable, proxyAccountUnavailable, proxyBindingMissing, proxyBindingDisabled

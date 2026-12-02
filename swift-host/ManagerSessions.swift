@@ -945,7 +945,7 @@ final class ManagerSessions {
             for notice in notices {
                 guard let data = try? JSONSerialization.data(withJSONObject: notice),
                       let args = try? JSONDecoder().decode(TaskNotificationArgs.self, from: data) else { continue }
-                deliverTaskNotification(args)
+                deliverTaskNotification(args, accountID: UUID(uuidString: key))
             }
             var activity = native["activity"] as? String
             var source: String? = activity == nil ? nil : "native"
@@ -978,7 +978,7 @@ final class ManagerSessions {
         }
     }
 
-    private func deliverTaskNotification(_ args: TaskNotificationArgs) {
+    private func deliverTaskNotification(_ args: TaskNotificationArgs, accountID: UUID?) {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         if usesTaskFixture {
             guard let approval = args.approval, fixtureNotificationsQueued.insert(approval.approvalId).inserted else { return }
@@ -991,7 +991,21 @@ final class ManagerSessions {
             return
         }
         #endif
-        ApprovalNotificationDelegate.post(args) {}
+        let recorder = DiagnosticRecorder.shared
+        let account = recorder.accountAlias(accountID)
+        let trace = UUID()
+        recorder.record(.notificationSchedule, .started, traceID: trace, account: account)
+        ApprovalNotificationDelegate.post(args) { outcome in
+            switch outcome {
+            case .foregroundSuppressed:
+                recorder.record(.notificationSuppressedInForeground, .observed, traceID: trace, account: account)
+            case .scheduled:
+                recorder.record(.notificationSchedule, .succeeded, traceID: trace, account: account)
+            case .rejected:
+                recorder.record(.notificationSchedule, .failed, traceID: trace, account: account,
+                                code: .notificationScheduleRejected)
+            }
+        }
     }
 
     func processApprovalNotificationActions() async -> [String] {

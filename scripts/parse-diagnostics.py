@@ -32,6 +32,7 @@ STAGES = {
     **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
                      "proxyConfigurationRejection"), "DH-PROXY-DNS"),
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
+    **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground"), "DH-NOTIFY"),
     **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
@@ -39,7 +40,7 @@ CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "accep
          "operationFailed", "observationRejected", "requestTimedOut", "transportUnavailable", "proxyAccountStoreUnreadable",
          "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled", "proxyBindingInvalid",
          "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported", "backupOperationFailed",
-         "backupRollbackUnverified"}
+         "backupRollbackUnverified", "notificationScheduleRejected"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
