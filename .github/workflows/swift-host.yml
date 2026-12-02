@@ -76,6 +76,7 @@ jobs:
           ')
           # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
           xcrun simctl bootstatus "$device" -b
+          set -o pipefail
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
@@ -85,13 +86,30 @@ jobs:
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery \
-            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
+            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test 2>&1 | tee "$RUNNER_TEMP/NativeManager.log"
       - name: Print native simulator failure details
         if: failure()
         run: |
           result="$RUNNER_TEMP/NativeManager.xcresult"
-          test -d "$result" || exit 0
-          xcrun xcresulttool get test-results summary --path "$result" || true
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/native-test-summary.json" || true
+          fi
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          result = temp / "native-test-summary.json"
+          failures = []
+          if result.is_file() and result.stat().st_size:
+              for test in json.loads(result.read_text()).get("testFailures", [])[:12]:
+                  failures.append(f'{test.get("testIdentifier", "XCTest")}: {test.get("failureText", "failed")}')
+          log = temp / "NativeManager.log"
+          if not failures and log.is_file():
+              failures = [line for line in log.read_text(errors="replace").splitlines()
+                          if re.search(r"(?:swift-host/|SwiftCompile|Xcode).*error:|timed out|\*\* TEST", line, re.I)][-12:]
+          for entry in failures:
+              entry = entry.replace(os.environ["GITHUB_WORKSPACE"] + "/", "")
+              print("::error::" + " ".join(entry.splitlines())[:450].replace("%", "%25"))
+          PY
           find "$HOME/Library/Logs/DiagnosticReports" -name 'DiehaoManager*.ips' -mmin -20 \
             -exec head -c 48000 {} \; || true
       - name: Compare Swift fingerprint scoring with the original Rust reference vector
