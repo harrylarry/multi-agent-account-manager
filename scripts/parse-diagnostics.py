@@ -272,6 +272,13 @@ def failure_key(result, events):
     return "/".join(parts)
 
 
+def expected_cleanup_injection(result, scenario):
+    return (scenario in ("engineIsolation", "engineRetest")
+            and result["testID"] == "DH-ENGINE-CLEANUP-01" and result["version"] == 1
+            and result["kind"] == "local" and result["outcome"] == "FAIL"
+            and result.get("reason") == "cleanup" and result["cleanupFailed"])
+
+
 def describe(manifest, events):
     build = manifest["build"]
     lines = [
@@ -296,7 +303,9 @@ def describe(manifest, events):
             blocked = f' · blocked by {", ".join(result["blockingTests"])}' if result["blockingTests"] else ""
             cleanup = " · cleanup failed" if result["cleanupFailed"] else ""
             lines.append(f'{result["testID"]}: {result["outcome"]}{reason}{blocked}{cleanup}')
-            if key := failure_key(result, events):
+            if expected_cleanup_injection(result, run.get("batch", {}).get("scenario")):
+                lines.append("  expected cleanup fault injected by the local rehearsal")
+            elif key := failure_key(result, events):
                 lines.append(f'  failure key: {key} · Issue #{result["issue"]}')
     traces = {}
     for event in events:

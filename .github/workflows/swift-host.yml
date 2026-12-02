@@ -23,8 +23,10 @@ on:
       - 'scripts/build-swift-preview.sh'
       - 'scripts/parse-diagnostics.py'
       - 'scripts/recommend-acceptance.py'
+      - 'scripts/compare-apple-app-identity.py'
       - 'tests/diagnostics_parser_test.py'
       - 'tests/acceptance_impact_test.py'
+      - 'tests/apple_app_identity_test.py'
       - 'tests/swift-sync-regression.swift'
       - 'vite.config.ts'
       - 'package*.json'
@@ -59,6 +61,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: python3 tests/acceptance_impact_test.py
+      - run: python3 tests/apple_app_identity_test.py
       - name: Record suggested regression cases
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}

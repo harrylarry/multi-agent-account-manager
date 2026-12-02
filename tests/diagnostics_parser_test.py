@@ -1,4 +1,5 @@
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,19 @@ class DiagnosticParserTest(unittest.TestCase):
     def parse(self, *flags):
         return subprocess.run([sys.executable, "-X", "utf8", str(PARSER), str(self.archive), *flags],
                               capture_output=True, text=True, encoding="utf-8")
+
+    def test_rehearsal_cleanup_is_distinguished_from_actual_failures(self):
+        describe = runpy.run_path(str(PARSER))["describe"]
+        result = {"testID": "DH-ENGINE-CLEANUP-01", "version": 1, "kind": "local", "outcome": "FAIL",
+                  "reason": "cleanup", "cleanupFailed": True, "blockingTests": [], "issue": 52}
+        run = {"build": self.manifest["build"], "results": [result],
+               "batch": {"scenario": "engineRetest", "authorizedTests": []}}
+        self.manifest["acceptanceRun"] = run
+        text = describe(self.manifest, [])
+        self.assertIn("expected cleanup fault injected", text)
+        self.assertNotIn("failure key:", text)
+        run["batch"]["scenario"] = "localOnly"
+        self.assertIn("failure key: DH-ENGINE-CLEANUP-01/v1/cleanup", describe(self.manifest, []))
 
     def test_links_success_with_precise_rejection_and_omits_summary_text(self):
         self.write_zip()
