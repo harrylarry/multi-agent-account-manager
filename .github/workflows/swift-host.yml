@@ -319,12 +319,12 @@ jobs:
 
   original-manager-regression:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ github.head_ref == 'feat/issue-52-m1-diagnostics' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.head_ref == 'feat/issue-52-m1-diagnostics' && '["storage","conversations","proxy"]' || '["all"]') }}
+        suite: ${{ fromJSON((github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && '["storage","conversations","proxy"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
