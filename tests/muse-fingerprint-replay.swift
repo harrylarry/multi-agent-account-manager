@@ -8,7 +8,7 @@ struct MuseFingerprintReplay {
             "payload": ["content": [["type": "text", "text": "full "], ["type": "text", "text": "reply"]]]]
         func text(_ rows: [[String: Any]]) throws -> String? {
             let lines = try rows.map { try JSONSerialization.data(withJSONObject: $0) }
-            return MuseFingerprintLiveReply.text(from: lines, conversation: "fixture", requestID: "ack")
+            return MuseFingerprintReplyEvidence.text(from: lines, conversation: "fixture", requestID: "ack")
         }
         func changing(_ fields: [String: Any]) -> [String: Any] {
             complete.merging(fields) { _, new in new }
@@ -24,6 +24,7 @@ struct MuseFingerprintReplay {
             [foreign],
             [changing(["payload": ["text": "full reply", "session_id": "other"]])],
             [changing(["payload": ["text": "full reply", "parent_message_id": "older-ack"]])],
+            [changing(["payload": ["text": "full reply", "chat_context": ["thread_id": "other"]]])],
             [changing(["payload": ["text": "full reply", "status": "running"]])],
             [changing(["event": "delta.message_done", "payload": ["delta": "tail only"]])],
             [complete, changing(["message_id": "different-reply"])],
@@ -31,6 +32,31 @@ struct MuseFingerprintReplay {
         ] {
             let rejected = try text(invalid)
             precondition(rejected == nil, "Ambiguous or incomplete Muse text is ineligible for fingerprint scoring")
+        }
+
+        let user: [String: Any] = ["event_name": "message.user", "seq": 1, "message_id": "ack"]
+        let historical = changing(["event_name": "message.assistant", "seq": 2, "visibility": "public"])
+        func history(_ reply: [String: Any], hasMore: Any = false) throws -> String? {
+            let body: [String: Any] = ["result": ["session_id": "fixture", "has_more": hasMore,
+                                                  "chat_events": [user, reply]]]
+            let bytes = try JSONSerialization.data(withJSONObject: body)
+            guard let envelope = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return nil }
+            return MuseFingerprintReplyEvidence.historyText(envelope, conversation: "fixture", requestID: "ack")
+        }
+        let confirmedHistory = try history(historical)
+        precondition(confirmedHistory == "full reply")
+        let pagedHistory = try history(historical, hasMore: true)
+        let malformedPaging = try history(historical, hasMore: "false")
+        precondition(pagedHistory == nil && malformedPaging == nil)
+        for context in [
+            ["thread_id": "other"],
+            ["parent_message_id": "older-ack"],
+            ["user_message_id": "older-ack"],
+            ["message_id": "different-reply"],
+        ] {
+            let conflicting = historical.merging(["payload": ["text": "full reply", "chat_context": context]]) { _, new in new }
+            let rejected = try history(conflicting)
+            precondition(rejected == nil, "Conflicting history ownership is ineligible for fingerprint scoring")
         }
     }
 }
