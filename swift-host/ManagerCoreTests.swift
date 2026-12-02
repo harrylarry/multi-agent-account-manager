@@ -569,6 +569,36 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
     }
 
+    func testHarkProofRequiresOwnedCompleteText() {
+        var tracker = HarkReplyTracker(conversation: "sample", requiresScopedCompletion: true)
+        let unscoped = #"{"type":"snapshot","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed","text":"sample text"}}}}"#
+        tracker.apply(Data(unscoped.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let empty = #"{"type":"snapshot","conversationId":"sample","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed"}}}}"#
+        tracker.apply(Data(empty.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let complete = unscoped.replacingOccurrences(of: #""data":{"messages""#, with: #""conversationId":"sample","data":{"messages""#)
+        tracker.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == "sample text" && tracker.completedText("another-send") == nil)
+        for field in [#""conversation_id":"another""#, #""isStreaming":true"#, #""messageId":"another-send""#] {
+            var contradicted = tracker
+            let frame = complete.replacingOccurrences(of: #""role":"assistant""#,
+                                                       with: #""role":"assistant","# + field)
+            contradicted.apply(Data(frame.utf8), polling: true)
+            XCTAssertTrue(contradicted.rejectedFrame && contradicted.completedText("r") == nil,
+                         "A contradictory message row left an earlier completion usable as proof")
+        }
+        var conflictingTerminal = tracker
+        conflictingTerminal.apply(Data(complete.replacingOccurrences(of: #""completed""#, with: #""failed""#).utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A conflicting terminal state left the earlier completion usable as proof")
+        conflictingTerminal.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A later clean observation cannot replace contradictory evidence")
+        tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))

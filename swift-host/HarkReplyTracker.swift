@@ -23,19 +23,23 @@ struct HarkReplyTracker {
     private enum State { case observed, running, completed, failed }
 
     let conversation: String
+    let requiresScopedCompletion: Bool
     var collectsReplies = true
     private(set) var rejectedFrame = false
     private(set) var sawSnapshot = false
+    private(set) var sawMessageSnapshot = false
     private(set) var completed: [String] = []
     private var states: [String: State] = [:]
     private var order: [String] = []
     private var storage: [String: Reply] = [:]
 
-    init(conversation: String) {
+    init(conversation: String, requiresScopedCompletion: Bool = false) {
         self.conversation = conversation
+        self.requiresScopedCompletion = requiresScopedCompletion
     }
 
     var replies: [Reply] { Array(order.reversed().prefix(20).compactMap { storage[$0] }) }
+    var terminalCompletions: Set<String> { Set(states.compactMap { $0.value == .completed ? $0.key : nil }) }
     func sawReply(_ id: String) -> Bool { states[id] != nil && !rejectedFrame }
     func completedText(_ id: String) -> String? {
         guard !rejectedFrame, let reply = storage[id], reply.completed, !reply.text.isEmpty else { return nil }
@@ -64,28 +68,33 @@ struct HarkReplyTracker {
         switch frame["type"] as? String {
         case "snapshot":
             guard let data = frame["data"] as? [String: Any] else { rejectedFrame = true; return }
+            let scoped = hasScope(frame) || hasScope(data)
             let baseline = !sawSnapshot
             sawSnapshot = true
             if let rows = data["messages"] as? [String: [String: Any]] {
-                for id in rows.keys.sorted() { observe(id, fields: rows[id] ?? [:], patch: false, polling: polling, baseline: baseline) }
-            } else {
-                for row in (data["messages"] ?? data["items"]) as? [[String: Any]] ?? [] {
+                sawMessageSnapshot = true
+                for id in rows.keys.sorted() { observe(id, fields: rows[id] ?? [:], patch: false, polling: polling, baseline: baseline, scoped: scoped) }
+            } else if let rows = (data["messages"] ?? data["items"]) as? [[String: Any]] {
+                sawMessageSnapshot = true
+                for row in rows {
                     if let id = row["id"] as? String ?? row["messageId"] as? String {
-                        observe(id, fields: row, patch: false, polling: polling, baseline: baseline)
+                        observe(id, fields: row, patch: false, polling: polling, baseline: baseline, scoped: scoped)
                     }
                 }
             }
         case "patches":
             guard let rows = frame["data"] as? [[String: Any]] else { rejectedFrame = true; return }
             for patch in rows {
+                guard belongs(patch) else { rejectedFrame = true; return }
+                let scoped = hasScope(frame) || hasScope(patch)
                 guard let id = patch["id"] as? String ?? patch["messageId"] as? String else { continue }
                 switch patch["op"] as? String {
                 case "entry_add", "message_add":
                     if (patch["entry"] as? String ?? "message") == "message" {
-                        observe(id, fields: patch["value"] as? [String: Any] ?? [:], patch: false, polling: polling)
+                        observe(id, fields: patch["value"] as? [String: Any] ?? [:], patch: false, polling: polling, scoped: scoped)
                     }
                 case "message_update":
-                    observe(id, fields: patch["fields"] as? [String: Any] ?? [:], patch: true, polling: polling)
+                    observe(id, fields: patch["fields"] as? [String: Any] ?? [:], patch: true, polling: polling, scoped: scoped)
                 case "entry_remove", "message_remove", "message_delete":
                     states[id] = nil
                     storage[id] = nil
@@ -99,14 +108,28 @@ struct HarkReplyTracker {
     }
 
     private func belongs(_ fields: [String: Any], contents: [String: Any]? = nil) -> Bool {
-        !["conversationId", "conversation_id"].contains { key in
-            ((fields[key] as? String) ?? (contents?[key] as? String)).map { $0 != conversation } == true
+        ["conversationId", "conversation_id"].allSatisfy { key in
+            [fields[key], contents?[key]].compactMap { $0 }.allSatisfy { ($0 as? String) == conversation }
         }
     }
 
-    private mutating func observe(_ id: String, fields: [String: Any], patch: Bool, polling: Bool, baseline: Bool = false) {
+    private func hasScope(_ fields: [String: Any]) -> Bool {
+        fields["conversationId"] as? String == conversation || fields["conversation_id"] as? String == conversation
+    }
+
+    private mutating func observe(_ id: String, fields: [String: Any], patch: Bool, polling: Bool, baseline: Bool = false,
+                                  scoped: Bool) {
+        guard belongs(fields) else {
+            if requiresScopedCompletion { rejectedFrame = true }
+            return
+        }
+        if requiresScopedCompletion, [fields["id"], fields["messageId"]].compactMap({ $0 })
+            .contains(where: { ($0 as? String) != id }) {
+            rejectedFrame = true
+            return
+        }
         let author = fields["role"] as? String ?? fields["author"] as? String
-        guard !id.isEmpty, id.utf8.count <= 256, belongs(fields),
+        guard !id.isEmpty, id.utf8.count <= 256,
               author.map({ ["assistant", "bot", "hark"].contains($0) }) ?? (patch && states[id] != nil) else { return }
         let state: State?
         switch fields["jobStatus"] as? String {
@@ -115,12 +138,30 @@ struct HarkReplyTracker {
         case "running", "pending", "queued", "active", "starting": state = .running
         default: state = fields["isStreaming"] as? Bool == true ? .running : nil
         }
+        if requiresScopedCompletion, state == .completed, fields["isStreaming"] as? Bool == true {
+            rejectedFrame = true
+            return
+        }
         let previous = states[id] ?? .observed
+        if requiresScopedCompletion,
+           (previous == .completed && state == .failed) || (previous == .failed && state == .completed) {
+            rejectedFrame = true
+            return
+        }
         let next = previous == .completed || previous == .failed ? previous : state ?? previous
         states[id] = next
         if !baseline, previous != .completed, next == .completed { completed.append(id) }
         guard collectsReplies else { return }
-        let text = Self.firstText(fields, keys: ["content", "text", "message"]).map { Self.cap($0, at: 24_000) }
+        let rawText = Self.firstText(fields, keys: ["content", "text", "message"])
+        if requiresScopedCompletion {
+            guard scoped || hasScope(fields), state == .completed, next == .completed,
+                  let rawText, rawText.unicodeScalars.count <= 24_000 else { return }
+            if let previous = storage[id], previous.completed, previous.text != rawText {
+                rejectedFrame = true
+                return
+            }
+        }
+        let text = rawText.map { Self.cap($0, at: 24_000) }
         let card = Self.card(fields["presentation"] as? [String: Any] ?? [:])
         let artifacts = Self.artifacts(fields)
         guard text != nil || card != nil || !artifacts.isEmpty || storage[id] != nil else { return }
