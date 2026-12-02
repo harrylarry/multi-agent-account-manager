@@ -4,6 +4,7 @@ import OSLog
 enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case platform = "DH-PLATFORM"
+    case fingerprint = "DH-FP-STREAM"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
     case museAuth = "DH-MUSE-AUTH"
     case noise = "DH-NOISE"
@@ -27,6 +28,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case museListening, museHistoryCompletion, museHistorySameCompletion
     case proxyBinding, proxyReachability, proxyExit, proxyWebExit, proxyConfigurationRejection
     case proxySubscriptionRefresh
+    case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
 
     var feature: DiagnosticFeature {
         switch self {
@@ -42,6 +44,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .quotaResponse: return .quota
         case .proxyBinding, .proxyReachability, .proxyExit, .proxyWebExit, .proxyConfigurationRejection: return .proxy
         case .proxySubscriptionRefresh: return .proxySubscription
+        case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
         default: return .platform
         }
     }

@@ -116,31 +116,37 @@ extension ManagerSessions {
         return try pool.view(restored: file.storedProxyPool)
     }
 
-    func refreshForegroundProxySubscriptions() async {
-        guard !proxyPoolUpdating else { return }
+    func refreshForegroundProxySubscriptions() async -> Bool {
+        guard !proxyPoolUpdating, !Task.isCancelled else { return false }
         proxyPoolUpdating = true
         defer { proxyPoolUpdating = false }
-        let probe = DiagnosticProbe(accountID: nil)
+        let trace = UUID()
+        let recorder = DiagnosticRecorder.shared
         do {
             var pool = try ManagerProxyPool.load()
             let originalIDs = Set(pool.entries.map(\.id))
             let result = try await pool.refreshDue(now: UInt64(Date.now.timeIntervalSince1970))
             try Task.checkCancellation()
             if result.updated > 0 {
-                try pool.save()
                 let removed = originalIDs.subtracting(pool.entries.map(\.id))
-                let latest = try ManagerAccountFile.load(accountFile)
-                let bound = latest.accounts.compactMap { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String }
-                let missing = removed.intersection(bound).count
+                var missing = 0
+                if !removed.isEmpty {
+                    let latest = try ManagerAccountFile.load(accountFile)
+                    let bound = latest.accounts.compactMap { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String }
+                    missing = removed.intersection(bound).count
+                }
+                try pool.save()
                 if missing > 0 { proxyPoolChanged(missing: missing) }
-                probe.record(.proxySubscriptionRefresh, .succeeded)
+                recorder.record(.proxySubscriptionRefresh, .succeeded, traceID: trace)
             }
-            if result.failed > 0 { probe.record(.proxySubscriptionRefresh, .failed, code: .operationFailed) }
+            if result.failed > 0 {
+                recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
+            }
         } catch {
-            if !Task.isCancelled, !(error is CancellationError) {
-                probe.record(.proxySubscriptionRefresh, .failed, code: .operationFailed)
-            }
+            guard !Task.isCancelled, !(error is CancellationError) else { return false }
+            recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
         }
+        return true
     }
 
     private func proxyView(_ setting: [String: Any]?) -> [String: Any]? {

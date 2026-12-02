@@ -29,6 +29,7 @@ STAGES = {
     **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
                      "proxyConfigurationRejection"), "DH-PROXY-DNS"),
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
+    **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",

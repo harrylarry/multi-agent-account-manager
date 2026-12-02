@@ -363,10 +363,12 @@ final class NativeManager: ObservableObject {
 
     private func checkProxySubscriptions() {
         guard proxySubscriptionRefresh == nil, ContinuousClock.now >= nextProxySubscriptionCheck else { return }
-        nextProxySubscriptionCheck = ContinuousClock.now.advanced(by: .seconds(30 * 60))
         proxySubscriptionRefresh = Task { [weak self] in
-            await self?.sessions.refreshForegroundProxySubscriptions()
-            self?.proxySubscriptionRefresh = nil
+            guard let self else { return }
+            if await sessions.refreshForegroundProxySubscriptions() {
+                nextProxySubscriptionCheck = ContinuousClock.now.advanced(by: .seconds(30 * 60))
+            }
+            proxySubscriptionRefresh = nil
         }
     }
 
