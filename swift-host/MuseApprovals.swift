@@ -115,13 +115,16 @@ enum MuseApprovals {
     }
 
     private static func detail(_ raw: [String: Any]) -> [String: Any] {
-        let root = (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+        let root = detailEnvelope(raw)
         return root["approval"] as? [String: Any] ?? root
     }
 
+    private static func detailEnvelope(_ raw: [String: Any]) -> [String: Any] {
+        (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+    }
+
     private static func validEnvelope(_ raw: [String: Any]) -> Bool {
-        let result = raw["result"] as? [String: Any]
-        return [raw, result, detail(raw)].compactMap { $0 }.allSatisfy { row in
+        [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }.allSatisfy { row in
             row["ok"] as? Bool != false && (row["error"] == nil || row["error"] is NSNull)
         }
     }
