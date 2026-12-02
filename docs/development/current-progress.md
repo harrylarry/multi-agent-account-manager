@@ -11,7 +11,7 @@
 ## 当前优先级
 
 1. 在独立分支推进 [#52 真机自动化验收、结构化诊断与反馈闭环](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。首个闭环将设备运行、功能 ID、提交与 IPA SHA、脱敏诊断和可重跑证据关联起来。
-2. 体系可用后优先用它完成 Swift 迁移回归和遗留问题修复。#41–#49 全部保留，按对应候选和场景回填。暂缓新增产品功能。
+2. 用已有体系优先推进 Swift 正式集成和遗留缺口。#41–#49 全部保留，按对应候选和场景回填。新增产品范围继续等裁决。
 3. [#44](https://github.com/harrylarry/multi-agent-account-manager/issues/44) 的已提交修复继续独立验证。Apple Runner 排队时记录阻断，#52 可以从合入审计文档后的 main 先行开发。
 
 ## #52 里程碑
@@ -65,6 +65,8 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 后续 M4 在独立提交 `08f4b2c` 增加无凭据恢复事务的跨服务冲突回滚用例，保留后续 Apple 回归。M5 的账号路由与 Hark 只读映射补充 `d2882ba` 已通过独立 CI。[M4 源码](https://github.com/harrylarry/multi-agent-account-manager/commit/08f4b2c) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46864888928)
 
 ## 迁移回归与遗留问题
+
+#49 在 `2e8e689` 加强用于隔离发送证明和指纹取样的 Hark 回执要求。状态回放验证显式会话归属、指定发送标识、终态随附的有效文本，并拒绝互相冲突的终态文本。真实发送、完整回复与服务帧格式继续等待受控样本。M5 的 `80b9633` 通过 CI，预检涵盖正式签名匹配和测试组与日用 App 的访问组隔离。[#49 状态回放](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46913781573) · [签名预检 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912559637)
 
 ### v10 回执后的正式集成进度
 
