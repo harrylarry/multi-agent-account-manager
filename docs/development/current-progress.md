@@ -70,9 +70,9 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 
 #51 的直接 Intel 首轮停在 `FingerprintSequence.swift` 的表达式类型推导。`2d6b6e6` 采用此前正式集成树已通过的等价拆分。直接安全作业已通过 Swift 核心 XCTest、指纹参考校验和正式 Bundle ID 的 arm64 构建。原生界面作业未完成，v11 正式标识集成通过证据单列。#51 继续暂缓合并。[首次直接失败](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875624226/job/143440905960) · [直接安全作业](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912067403/job/143569969198) · [v11 集成](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46875102149)
 
-#41 的 `638fa3d` 把恢复范围内的本地代理池元数据加入预览校验。新增隔离 XCTest 确认代理池在确认前变化时，旧预览被拒绝且资料原字节保留，重新预览后可恢复。正式标识分支 Swift 回归待回执，真实凭据恢复仍待验。[修复提交](https://github.com/harrylarry/multi-agent-account-manager/commit/638fa3d)
+#41 的 `638fa3d` 把恢复范围内的本地代理池元数据加入预览校验。新增隔离 XCTest 断言代理池在确认前变化时，旧预览须被拒绝且资料原字节保留，重新预览后可恢复。正式标识分支 Swift 回归待回执，真实凭据恢复仍待验。[Swift 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46918540436)
 
-#45 的 `1faf22d` 补齐错误、会话不符和矛盾审批回执回归，保留待核对的台账状态。#47 的 `ad04e75` 把定向 XCTest 的刷新时间戳修正为 `UInt64`，继续查正式刷新行为。代理独立 DNS 与故障后出口仍为 `UNVERIFIED`。[#45 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46911390303) · [#47 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912052331)
+#45 的 `1faf22d` 补齐错误、会话不符和矛盾审批回执断言，保留待核对的台账状态。#47 的 `ad04e75` 把定向 XCTest 的刷新时间戳修正为 `UInt64`，定向 Swift 作业通过，真实订阅及正式集成仍待验。代理独立 DNS 与故障后出口为 `UNVERIFIED`。M5 的 `7db7631` 已通过 CI，把 WebKit、审批、通知、代理订阅和账号界面的变更加入对应回归推荐，保留真实设备和远端授权门禁。[#45 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46911390303) · [#47 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912052331) · [M5 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46919133214)
 
 #49 在 `2e8e689` 加强用于隔离发送证明和指纹取样的 Hark 回执要求。状态回放验证显式会话归属、指定发送标识、终态随附的有效文本，并拒绝互相冲突的终态文本。真实发送、完整回复与服务帧格式继续等待受控样本。M5 的 `80b9633` 通过 CI，预检涵盖正式签名匹配和测试组与日用 App 的访问组隔离。[#49 状态回放](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46913781573) · [签名预检 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46912559637)
 

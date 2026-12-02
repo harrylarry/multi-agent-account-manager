@@ -27,7 +27,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、HTTPS、SOCKS5 绑定及本机非法配置拒绝均通过。重启绑定与账号隔离仍需取证 |
 | DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、SOCKS5 及最新 HTTPS 原生和临时 WebKit 出口均匹配预期。HTTPS 首次不匹配原因未知，DNS 与 fail-closed 仍待独立观察 |
 | DH-PROXY-NATIVE-QUOTA-01 / DH-PROXY-GATEWAY-01 | M3-B | `79dbccf` 原生额度通过、网关曾超时。`8de6746` HTTPS 定向复验的租约、令牌、三段 Noise 握手和 Ping 通过。旧超时根因、各业务出口与 DNS 待独立取证 |
-| DH-PROXY-SUB-01 | M4 | #47 前台到期刷新已实现，失败源保留原池，独立 XCTest 复跑中，真实订阅样本和正式集成待验 |
+| DH-PROXY-SUB-01 | M4 | #47 前台到期刷新已实现，失败源保留原池。`ad04e75` 的独立定向 Swift XCTest 已通过，真实订阅样本和正式集成待验 |
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
 | DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
@@ -48,7 +48,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-FP-STREAM-01 | M3 | 授权限频探针、每题隔离及完成回复，区分实时流与补采，保留 #46 |
 | DH-FP-SCORE-01 | M3 | CI 对照向量与获授权完整样本评分，保留不足和取消状态 |
 | DH-HARK-PROOF-01 | M3 | #49 的 Swift 状态回放确认显式会话归属、终态完整文本、发送标识以及矛盾完成分流。获准隔离账号的真实单发和完整回复仍待验 |
-| DH-BACKUP-01 | M4 | 隔离备份资料、坏包、错口令、恢复回滚及人工配对 |
+| DH-BACKUP-01 | M4 | `638fa3d` 加入本地代理池变更后的恢复重新预览及原资料不变断言，正式 Swift 回归待回执。真的凭据恢复、配对及回退仍须隔离容器证据 |
 | DH-BACKUP-CODEC-01 | M4 | 清单 v8 隔离资料调用正式加密子系统，断言往返、错误口令和认证标签被改动时的拒绝；恢复事务、钥匙串和局域网配对独立验收 |
 | DH-UPGRADE-01 | M4 | v11 已通过正式标识的未签名构建与合成集成回归。先在可恢复测试容器核对签名、资料读回和回退；实际日用同容器覆盖仍为 `UNVERIFIED`，受 #51 门禁 |
 | DH-ROOM-CLEANUP-01 | M4 | 仅核对清理和保留范围，以合成台账及隔离旧容器验证 #44 |
