@@ -2,7 +2,7 @@ name: Isolated Swift migration pair
 
 on:
   push:
-    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-simulator', 'verify/issue-52-migration-simulator-arm']
+    branches: ['verify/issue-52-consolidated-product', 'verify/issue-52-migration-simulator', 'verify/issue-52-migration-simulator-arm', 'verify/issue-52-migration-simulator-intel']
 
 permissions:
   contents: read
@@ -44,8 +44,8 @@ jobs:
           path: ${{ runner.temp }}/diehao-migration-test-${{ matrix.generation }}-unsigned.ipa*
           if-no-files-found: error
   simulator-upgrade:
-    if: github.ref_name == 'verify/issue-52-migration-simulator-arm'
-    runs-on: macos-15
+    if: github.ref_name == 'verify/issue-52-migration-simulator-arm' || github.ref_name == 'verify/issue-52-migration-simulator-intel'
+    runs-on: ${{ github.ref_name == 'verify/issue-52-migration-simulator-intel' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -60,6 +60,26 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path("migration-baseline/swift-host/FingerprintSequence.swift")
+          original = "            let correlation = (0..<count).reduce(0.0) { $0 + normalized[$1 + lag] * normalized[$1] } / Double(count)"
+          equivalent = """            let correlationSum = (0..<count).reduce(0.0) { (sum: Double, index: Int) in
+                          let product = normalized[index + lag] * normalized[index]
+                          return sum + product
+                      }
+                      let correlation = correlationSum / Double(count)"""
+          text = source.read_text()
+          if text.count(original) != 1:
+              raise SystemExit("Unexpected pinned baseline fingerprint source")
+          source.write_text(text.replace(original, equivalent))
+          PY
+            git -C migration-baseline diff --check
+            test "$(git -C migration-baseline diff --name-only)" = swift-host/FingerprintSequence.swift
+            echo 'Intel simulator baseline uses the equivalent fingerprint expression split from M1.' >> "$GITHUB_STEP_SUMMARY"
+          fi
           bash scripts/test-isolated-simulator-upgrade.sh
   simulator-restore:
     if: github.ref_name == 'verify/issue-52-migration-simulator'
