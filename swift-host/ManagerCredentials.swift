@@ -116,8 +116,8 @@ extension ManagerSessions {
         return try pool.view(restored: file.storedProxyPool)
     }
 
-    func refreshForegroundProxySubscriptions() async {
-        guard !proxyPoolUpdating else { return }
+    func refreshForegroundProxySubscriptions() async -> Bool {
+        guard !proxyPoolUpdating, !Task.isCancelled else { return false }
         proxyPoolUpdating = true
         defer { proxyPoolUpdating = false }
         let trace = UUID()
@@ -128,11 +128,14 @@ extension ManagerSessions {
             let result = try await pool.refreshDue(now: UInt64(Date.now.timeIntervalSince1970))
             try Task.checkCancellation()
             if result.updated > 0 {
-                try pool.save()
                 let removed = originalIDs.subtracting(pool.entries.map(\.id))
-                let latest = try ManagerAccountFile.load(accountFile)
-                let bound = latest.accounts.compactMap { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String }
-                let missing = removed.intersection(bound).count
+                var missing = 0
+                if !removed.isEmpty {
+                    let latest = try ManagerAccountFile.load(accountFile)
+                    let bound = latest.accounts.compactMap { ($0["proxy"] as? [String: Any])?["poolEntryId"] as? String }
+                    missing = removed.intersection(bound).count
+                }
+                try pool.save()
                 if missing > 0 { proxyPoolChanged(missing: missing) }
                 recorder.record(.proxySubscriptionRefresh, .succeeded, traceID: trace)
             }
@@ -140,10 +143,10 @@ extension ManagerSessions {
                 recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
             }
         } catch {
-            if !Task.isCancelled, !(error is CancellationError) {
-                recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
-            }
+            guard !Task.isCancelled, !(error is CancellationError) else { return false }
+            recorder.record(.proxySubscriptionRefresh, .failed, traceID: trace, code: .operationFailed)
         }
+        return true
     }
 
     private func proxyView(_ setting: [String: Any]?) -> [String: Any]? {

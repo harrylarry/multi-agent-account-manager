@@ -566,6 +566,13 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
         XCTAssertEqual(pool.entries.first { $0.id == "keep-ok" }?.uri, "https://good.example.test:443")
         XCTAssertTrue(pool.entries.contains { $0.uri == "socks5://new.example.test:1080" && $0.source == "ok" })
+
+        do {
+            _ = try await pool.refreshDue(now: 6 * 60 * 60) { _ in throw CancellationError() }
+            XCTFail("A cancelled subscription refresh must stop immediately")
+        } catch is CancellationError {}
+        XCTAssertEqual(pool.sources.map(\.refreshedAt), expectedRefreshTimes)
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
     }
 
     func testProxyPoolInputAndRedactedRouting() throws {
