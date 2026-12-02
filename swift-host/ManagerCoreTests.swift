@@ -569,6 +569,44 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
     }
 
+    func testBoundedHarkRecoveryRead() async throws {
+        enum Rejection: Error { case authorization }
+        var attempts = 0
+        let result = try await HarkRecoveryRead.poll(pause: {}) {
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return 200
+        }
+        XCTAssertTrue(result == 200 && attempts == 2)
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw URLError(.timedOut)
+            }
+            XCTFail("A persistent network failure was treated as success")
+        } catch let error as URLError { XCTAssertTrue(error.code == .timedOut && attempts == 2) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw Rejection.authorization
+            }
+            XCTFail("An authorization failure was treated as success")
+        } catch Rejection.authorization { XCTAssertTrue(attempts == 1) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: { throw CancellationError() }) {
+                attempts += 1
+                return 200
+            }
+            XCTFail("A cancelled recovery issued a request")
+        } catch is CancellationError { XCTAssertTrue(attempts == 0) }
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
