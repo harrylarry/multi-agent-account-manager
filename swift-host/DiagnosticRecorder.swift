@@ -4,17 +4,20 @@ import OSLog
 enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case platform = "DH-PLATFORM"
+    case fingerprint = "DH-FP-STREAM"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
 }
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
+    case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
     case acceptanceCase
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
+        case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
         case .acceptanceCase: return .acceptance
         default: return .platform
         }

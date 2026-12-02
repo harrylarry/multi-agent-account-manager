@@ -65,6 +65,21 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_fingerprint_source_is_reported_without_sample_text(self):
+        entry = self.events[0]
+        for stage in ("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"):
+            self.events.append(dict(entry, traceID=str(uuid.uuid4()), feature="DH-FP-STREAM", stage=stage))
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for stage in ("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"):
+            self.assertIn(f"observed {stage}", result.stdout)
+        self.events[-1]["sampleText"] = "PRIVATE MARKER"
+        self.write_zip()
+        result = self.parse()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("PRIVATE MARKER", result.stderr)
+
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
         self.assertNotEqual(self.parse().returncode, 0)

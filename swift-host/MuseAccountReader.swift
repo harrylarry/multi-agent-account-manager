@@ -90,9 +90,10 @@ struct MuseAccountReader {
     struct SentMessage {
         let conversation: String
         let id: String
+        var liveFingerprintText: String? = nil
     }
 
-    func sendConversation(_ text: String, cancellation: QueryCancellation,
+    func sendConversation(_ text: String, cancellation: QueryCancellation, captureFingerprint: Bool = false,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> SentMessage? {
         try await perform(cancellation: cancellation) { gateway in
             let target = try await allocateConversation(gateway)
@@ -103,8 +104,8 @@ struct MuseAccountReader {
             try await beforeWrite(target)
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
-            let id = try await gateway.sendChat(encoded, headers: Self.headers(json: true), conversation: target)
-            return id.map { SentMessage(conversation: target, id: $0) }
+            return try await gateway.sendChat(encoded, headers: Self.headers(json: true), conversation: target,
+                                              captureFingerprint: captureFingerprint)
         }
     }
 
@@ -176,30 +177,12 @@ struct MuseAccountReader {
             let parents = [row["reply_to_message_id"], fields["reply_to_message_id"]].compactMap { $0 }
             guard parents.allSatisfy({ ($0 as? String) == message.id }) else { return nil }
             guard let id = row["message_id"] as? String, !id.isEmpty, id != message.id,
-                  let text = completeFingerprintText(fields), !text.isEmpty,
+                  let text = MuseFingerprintLiveReply.completeText(fields), !text.isEmpty,
                   text.utf8.count <= 64 * 1024 else { return nil }
             if let completion, completion.id != id || completion.text != text { return nil }
             completion = (id, text)
         }
         return completion?.text
-    }
-
-    private static func completeFingerprintText(_ fields: [String: Any]) -> String? {
-        let inline = fields["text"] as? String
-        guard let content = fields["content"] else { return inline }
-        let complete: String
-        if let text = content as? String {
-            complete = text
-        } else {
-            guard let parts = content as? [[String: Any]], !parts.isEmpty else { return nil }
-            let text = parts.compactMap { part in
-                part["type"] as? String == "text" ? part["text"] as? String : nil
-            }
-            guard text.count == parts.count else { return nil }
-            complete = text.joined()
-        }
-        guard inline == nil || inline == complete else { return nil }
-        return complete
     }
 
     func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {
@@ -660,7 +643,8 @@ struct MuseAccountReader {
 
         func close() { socket.cancel(with: .goingAway, reason: nil) }
 
-        func sendChat(_ data: Data, headers: [(String, String)], conversation: String) async throws -> String? {
+        func sendChat(_ data: Data, headers: [(String, String)], conversation: String,
+                      captureFingerprint: Bool) async throws -> SentMessage? {
             let (stream, packets) = try transport.request(path: "/chat/stream", verb: "POST", headers: headers, body: data)
             for packet in packets {
                 try Task.checkCancellation()
@@ -669,6 +653,11 @@ struct MuseAccountReader {
             var line = Data()
             var status: Int?
             var total = 0
+            var acknowledgement: String?
+            var terminalLines: [Data] = []
+            var completeCapture = captureFingerprint
+            var settle: Task<Void, Never>?
+            defer { settle?.cancel() }
             func receipt(_ line: Data, _ status: Int?) -> String?? {
                 guard let raw = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                       raw["type"] as? String != "event" else { return nil }
@@ -687,22 +676,65 @@ struct MuseAccountReader {
                 guard let id = Self.nonempty(row["message_id"]) ?? Self.nonempty(row["user_message_id"]) else { return nil }
                 return .some(Self.nonempty(row["session_id"]) == conversation ? id : nil)
             }
-            while !Task.isCancelled {
-                guard case .data(let message) = try await socket.receive(),
-                      let reply = try transport.response(message), reply.stream == stream else { continue }
-                if let value = reply.status { status = value }
-                total += reply.body.count
-                guard total <= 2 * 1024 * 1024 else { return nil }
-                for byte in reply.body {
-                    if byte == 10 {
-                        if let outcome = receipt(line, status) { return outcome }
-                        line.removeAll(keepingCapacity: true)
-                    } else if line.count < 256 * 1024 { line.append(byte) }
-                    else { return nil }
-                }
-                if reply.end { return receipt(line, status) ?? nil }
+            func result(streamEnded: Bool = false) -> SentMessage? {
+                guard let id = acknowledgement else { return nil }
+                let text = streamEnded && completeCapture
+                    ? MuseFingerprintLiveReply.text(from: terminalLines, conversation: conversation, requestID: id) : nil
+                return SentMessage(conversation: conversation, id: id, liveFingerprintText: text)
             }
-            throw CancellationError()
+            func stopAfterLine(_ data: Data) -> Bool {
+                if let outcome = receipt(data, status) {
+                    guard let id = outcome, acknowledgement == nil || acknowledgement == id else {
+                        acknowledgement = nil
+                        return true
+                    }
+                    acknowledgement = id
+                    guard completeCapture else { return true }
+                    if settle == nil {
+                        settle = Task { [socket] in
+                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                            guard !Task.isCancelled else { return }
+                            socket.cancel(with: .goingAway, reason: nil)
+                        }
+                    }
+                } else if completeCapture && MuseFingerprintLiveReply.isTerminal(data) {
+                    guard terminalLines.count < 16 else {
+                        completeCapture = false
+                        terminalLines.removeAll()
+                        return acknowledgement != nil
+                    }
+                    terminalLines.append(data)
+                }
+                return false
+            }
+            do {
+                while !Task.isCancelled {
+                    guard case .data(let message) = try await socket.receive(),
+                          let reply = try transport.response(message), reply.stream == stream else { continue }
+                    if let value = reply.status {
+                        status = value
+                        if (300..<600).contains(value) { return nil }
+                    }
+                    total += reply.body.count
+                    guard total <= 2 * 1024 * 1024 else { return result() }
+                    for byte in reply.body {
+                        if byte == 10 {
+                            if stopAfterLine(line) { return result() }
+                            line.removeAll(keepingCapacity: true)
+                        } else if line.count < 256 * 1024 { line.append(byte) }
+                        else { return result() }
+                    }
+                    if reply.end {
+                        if !line.isEmpty, stopAfterLine(line) { return result() }
+                        return result(streamEnded: true)
+                    }
+                }
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                if let acknowledged = result() { return acknowledged }
+                throw error
+            }
         }
 
         private static func nonempty(_ value: Any?) -> String? {
