@@ -58,6 +58,10 @@ M5 的解析器输出稳定失败键及对应 Issue，要求清单版本时会�
 
 集中交付候选更新为清单 v10、提交 `7d4b5d0248ba48801812b453bce5c7bff76355ef`。v9 只保留内部构建证据。v10 修复备份无凭据被正常解码为空数组时的误报，纳入 #43 发前台账顺序和 Muse 历史增量关联。后者以订阅前实际返回的完成集合为基线，比较订阅后快照，确认新完成是否与实时事件重合。缺基线或缺样本保留 `UNVERIFIED`。[v10 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565) · [Muse 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46858744612)
 
+v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指纹参考向量对照通过。首轮 XCUITest 在批次历史行的定位断言处失败，后续 ZIP 解析与正式标识编译被跳过。定向提交 `82fc32f` 增加滚动定位，只改批次界面测试和流水线，保留 `7d4b5d0` 的预览产物。#51 直接 PR 的 ARM Runner 验证取消，保留临时树集成证据。[独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565/artifacts/15593513452) · [原回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565/job/143387411931) · [定向回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46866776867) · [#51 直接 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857347691)
+
+后续 M4 在独立提交 `08f4b2c` 增加无凭据恢复事务的跨服务冲突回滚用例，保留后续 Apple 回归。M5 的账号路由与 Hark 只读映射补充 `d2882ba` 已通过独立 CI。[M4 源码](https://github.com/harrylarry/multi-agent-account-manager/commit/08f4b2c) · [M5 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46864888928)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

@@ -78,7 +78,7 @@
 
 ### 清单 v10 集中验收
 
-Swift 独立预览候选 SHA 为 `7d4b5d0248ba48801812b453bce5c7bff76355ef`。安装前核对 Actions 中的 `diehao-swift-preview-unsigned`，同 Bundle ID 构建留作正式路径验证，正式覆盖仍需单独核对侧载签名与可恢复测试容器。[候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565)
+Swift 独立预览候选 SHA 为 `7d4b5d0248ba48801812b453bce5c7bff76355ef`。安装前核对 IPA 与产物内的校验文件。同 Bundle ID 构建留作正式路径验证，正式覆盖仍需单独核对侧载签名与可恢复测试容器。[独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565/artifacts/15593513452) · [候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565) · [定向复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46866776867)
 
 1. 在「管理 → 开发者验收 → 代理与批次验收」选择本轮已获准且需要取证的账号和代理。要验证 Hark 实际断网恢复，勾选对应开关。只在已有单独授权的任务或受控完成样本就绪时安排实时完成验收。
 2. 点「运行批次验收」，一次确认所选操作。账号路由、台账、只读对账匹配及备份编解码在隔离资料上运行。Hark 断网是可选的单次人工步骤，等待连接提示后短暂断网并恢复即可。已通过的取消、强退和代理出口场景可跳过。
