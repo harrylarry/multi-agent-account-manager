@@ -139,8 +139,12 @@ struct HarkReplyTracker {
 
     private mutating func observe(_ id: String, fields: [String: Any], patch: Bool, polling: Bool, baseline: Bool = false,
                                   scoped: Bool) {
+        guard belongs(fields) else {
+            if requiresScopedCompletion { rejectedFrame = true }
+            return
+        }
         let author = fields["role"] as? String ?? fields["author"] as? String
-        guard !id.isEmpty, id.utf8.count <= 256, belongs(fields),
+        guard !id.isEmpty, id.utf8.count <= 256,
               author.map({ ["assistant", "bot", "hark"].contains($0) }) ?? (patch && states[id] != nil) else { return }
         let state: State?
         switch fields["jobStatus"] as? String {
@@ -148,6 +152,10 @@ struct HarkReplyTracker {
         case "failed", "error", "cancelled", "canceled", "interrupted": state = .failed
         case "running", "pending", "queued", "active", "starting": state = .running
         default: state = fields["isStreaming"] as? Bool == true ? .running : nil
+        }
+        if requiresScopedCompletion, state == .completed, fields["isStreaming"] as? Bool == true {
+            rejectedFrame = true
+            return
         }
         let previous = states[id] ?? .observed
         let next = previous == .completed || previous == .failed ? previous : state ?? previous
