@@ -4,7 +4,13 @@
 
 用可恢复环境与非主力 Muse/Hark 账号。先记录旧 IPA、构建和脱敏数据清单，留备份。覆盖时保留原 App，使用与现有安装一致的侧载签名身份、Team、设备上实际 App ID、Keychain 访问组。首次覆盖异常时保留原安装和系统错误。测试结束可恢复备份。独立标识预览只验证自己的容器。覆盖结果按来源包独立记录，公开 Tauri 0.1.21 和 0.1.26 CI 日常候选不可代用。
 
-正式覆盖前，从实际已安装身份对应的签名包和已签名候选分别提取有效签名权限，运行 `python3 scripts/compare-apple-app-identity.py <baseline.plist> <candidate.plist>`。核对器报告应用标识、Team 和显式 Keychain 访问组是否一致。只在本机处理两份权限数据，归档脱敏的 PASS、FAIL 或 UNVERIFIED。核对通过后仍须在有备份的可恢复测试容器内验证覆盖、离线冷启动、数据和 Keychain 访问。候选签名证据或测试容器缺失时保留覆盖阻断。[签名核对工具](https://github.com/harrylarry/multi-agent-account-manager/blob/a1a2b2319e12fe2bbfb96b3775b1ab1843c2f8b6/scripts/compare-apple-app-identity.py)
+### 签名预检与回退
+
+1. 保留当前安装和当初实际用于安装的签名 IPA，另在本机用原签名流程签候选。为两份 IPA 各解压出 `Payload` 中的 `.app`。macOS 对两个 `.app` 各执行 `codesign --verify --strict <App.app>`，然后执行 `codesign -d --entitlements :- <App.app> > old.plist`，候选输出到 `new.plist`。缺少原安装对应的签名包时状态为 `UNVERIFIED`。
+2. 私下运行 `python3 scripts/compare-apple-app-identity.py old.plist new.plist`。只回报原版版本和候选 SHA、签名方式、两份签名校验是否通过，以及脚本的 PASS、FAIL 或 UNVERIFIED 和差异类别。私钥、密码、描述文件和完整 plist 留在本机。开发签名还要在本机检查描述文件有效期和设备适用性。[签名核对工具](https://github.com/harrylarry/multi-agent-account-manager/blob/de97f773f86d1c28811ff29eaa655c5fbb55479a/scripts/compare-apple-app-identity.py)
+3. 用可丢弃的测试账号记录基线并做加密备份。逐项记录账号 UUID 对应、分组、语言和时区、代理绑定、会话缓存、登录表现及台账是否含未决项。应用备份覆盖选定账号资料及所选代理元数据，登录 Cookie 和代理凭据须明确勾选。整个 WebKit 状态、设备绑定的 Keychain 项、发送台账和会话缓存需另行验明可恢复性。保留旧签名 IPA、校验值和恢复口令，口令与密文分开存放。先在隔离容器做恢复、冷启动和读回验证。
+4. 单台 iPhone 优先用独立测试标识，两代候选使用相同的测试标识和对应签名，确认两版的容器和 Keychain 访问组与正式版隔离，只放合成资料或专用账号。可证明测试容器内的覆盖、备份恢复及业务回归。正式 App 原容器、原 WebKit/Keychain 延续和真实未决台账仍是 `UNVERIFIED`。备用设备可以用正式标识的旧版先建立可回退的测试容器，再安装候选。
+5. 签名异动、备份不可读、无法恢复必需资料、首次启动失败、账号或台账归属变化、代理放行异常时立即停止。保留可读证据，停用网络写操作。回退只用已在测试容器演练过的恢复方式和已核验的旧签名包。沿用现有日用安装，正式覆盖另行确认。
 
 | 回填入口 | 设备场景 | 通过条件 |
 | --- | --- | --- |
