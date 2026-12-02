@@ -159,6 +159,36 @@ enum ManagerPlatform {
         return digest.utf8.count == 64 && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } ? digest : nil
     }
 
+    static func removeRetiredRoomData(beside accountFile: URL, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+        let manager = FileManager.default
+        let directory = accountFile.deletingLastPathComponent()
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
+        let roomFiles: Set<String> = ["rooms-v1.json", "backup-restore-v1.json", "send-ledger.json.tmp"]
+        let stored: [URL]
+        do {
+            stored = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
+        } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
+            stored = []
+        }
+        for file in stored where roomFiles.contains(file.lastPathComponent) {
+            let type = try file.resourceValues(forKeys: keys)
+            guard type.isRegularFile == true, type.isSymbolicLink != true else { continue }
+            try manager.removeItem(at: file)
+        }
+
+        let prefix = "diehao-"
+        let temp = temporaryDirectory.resolvingSymlinksInPath()
+        let shares = try manager.contentsOfDirectory(at: temp, includingPropertiesForKeys: Array(keys))
+        for folder in shares {
+            let name = folder.lastPathComponent
+            // The retired attachment exporter used a UUID directory. Backup exports are separate files.
+            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil else { continue }
+            let type = try folder.resourceValues(forKeys: keys)
+            guard type.isDirectory == true, type.isSymbolicLink != true else { continue }
+            try manager.removeItem(at: folder)
+        }
+    }
+
     static func protectAccountFiles(_ file: URL) throws -> [String: Any] {
         let targets = [("目录", file.deletingLastPathComponent()), ("accounts.json", file),
             ("send-ledger.json", file.deletingLastPathComponent().appending(path: "send-ledger.json")),
