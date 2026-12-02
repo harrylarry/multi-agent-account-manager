@@ -16,10 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: 56
-            head: 1ed5f6a1fe300037180fa38c93be8877b94a6f13
           - pr: 57
-            head: 4ca9b4b89a1d9ff51f8bc47d71212b0d4d21533b
+            head: 5fb0109295f49e11d6c69595132aff310d565d48
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,10 +143,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - pr: 56
-            head: 1ed5f6a1fe300037180fa38c93be8877b94a6f13
           - pr: 57
-            head: 4ca9b4b89a1d9ff51f8bc47d71212b0d4d21533b
+            head: 5fb0109295f49e11d6c69595132aff310d565d48
     steps:
       - uses: actions/checkout@v7
         with:
