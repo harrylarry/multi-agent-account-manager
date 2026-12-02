@@ -143,6 +143,11 @@ struct HarkReplyTracker {
             if requiresScopedCompletion { rejectedFrame = true }
             return
         }
+        if requiresScopedCompletion, [fields["id"], fields["messageId"]].compactMap({ $0 })
+            .contains(where: { ($0 as? String) != id }) {
+            rejectedFrame = true
+            return
+        }
         let author = fields["role"] as? String ?? fields["author"] as? String
         guard !id.isEmpty, id.utf8.count <= 256,
               author.map({ ["assistant", "bot", "hark"].contains($0) }) ?? (patch && states[id] != nil) else { return }
@@ -158,6 +163,11 @@ struct HarkReplyTracker {
             return
         }
         let previous = states[id] ?? .observed
+        if requiresScopedCompletion,
+           (previous == .completed && state == .failed) || (previous == .failed && state == .completed) {
+            rejectedFrame = true
+            return
+        }
         let next = previous == .completed || previous == .failed ? previous : state ?? previous
         states[id] = next
         if !baseline, previous != .completed, next == .completed { completed.append(id) }

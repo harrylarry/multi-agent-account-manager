@@ -20,7 +20,7 @@ struct SwiftSyncRegression {
         let complete = unscoped.replacingOccurrences(of: #""data":{"messages""#, with: #""conversationId":"sample","data":{"messages""#)
         tracker.apply(Data(complete.utf8), polling: true)
         precondition(tracker.completedText("r") == "sample text" && tracker.completedText("another-send") == nil)
-        for field in [#""conversation_id":"another""#, #""isStreaming":true"#] {
+        for field in [#""conversation_id":"another""#, #""isStreaming":true"#, #""messageId":"another-send""#] {
             var contradicted = tracker
             let frame = complete.replacingOccurrences(of: #""role":"assistant""#,
                                                        with: #""role":"assistant","# + field)
@@ -28,6 +28,10 @@ struct SwiftSyncRegression {
             precondition(contradicted.rejectedFrame && contradicted.completedText("r") == nil,
                          "A contradictory message row left an earlier completion usable as proof")
         }
+        var conflictingTerminal = tracker
+        conflictingTerminal.apply(Data(complete.replacingOccurrences(of: #""completed""#, with: #""failed""#).utf8), polling: true)
+        precondition(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A conflicting terminal state left the earlier completion usable as proof")
         tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
         precondition(tracker.completedText("r") == nil)
     }
