@@ -7,9 +7,9 @@
 ### 签名预检与回退
 
 1. 保留当前安装和当初实际用于安装的签名 IPA，另在本机用原签名流程签候选。为两份 IPA 各解压出 `Payload` 中的 `.app`。macOS 对两个 `.app` 各执行 `codesign --verify --strict <App.app>`，然后执行 `codesign -d --entitlements :- <App.app> > old.plist`，候选输出到 `new.plist`。缺少原安装对应的签名包时状态为 `UNVERIFIED`。
-2. 私下运行 `python3 scripts/compare-apple-app-identity.py old.plist new.plist`。只回报原版版本和候选 SHA、签名方式、两份签名校验是否通过，以及脚本的 PASS、FAIL 或 UNVERIFIED 和差异类别。私钥、密码、描述文件和完整 plist 留在本机。开发签名还要在本机检查描述文件有效期和设备适用性。[签名核对工具](https://github.com/harrylarry/multi-agent-account-manager/blob/de97f773f86d1c28811ff29eaa655c5fbb55479a/scripts/compare-apple-app-identity.py)
+2. 私下运行 `python3 scripts/compare-apple-app-identity.py old.plist new.plist`。只回报原版版本和候选 SHA、签名方式、两份签名校验是否通过，以及脚本的 PASS、FAIL 或 UNVERIFIED 和差异类别。私钥、密码、描述文件和完整 plist 留在本机。开发签名还要在本机检查描述文件有效期和设备适用性。[签名核对工具](https://github.com/harrylarry/multi-agent-account-manager/blob/80b963307b5632c7d958b7a62826af314a2655a9/scripts/compare-apple-app-identity.py)
 3. 用可丢弃的测试账号记录基线并做加密备份。逐项记录账号 UUID 对应、分组、语言和时区、代理绑定、会话缓存、登录表现及台账是否含未决项。应用备份覆盖选定账号资料及所选代理元数据，登录 Cookie 和代理凭据须明确勾选。整个 WebKit 状态、设备绑定的 Keychain 项、发送台账和会话缓存需另行验明可恢复性。保留旧签名 IPA、校验值和恢复口令，口令与密文分开存放。先在隔离容器做恢复、冷启动和读回验证。
-4. 单台 iPhone 优先用独立测试标识，两代候选使用相同的测试标识和对应签名，确认两版的容器和 Keychain 访问组与正式版隔离，只放合成资料或专用账号。可证明测试容器内的覆盖、备份恢复及业务回归。正式 App 原容器、原 WebKit/Keychain 延续和真实未决台账仍是 `UNVERIFIED`。备用设备可以用正式标识的旧版先建立可回退的测试容器，再安装候选。
+4. 单台 iPhone 优先用 `com.ldjx.accountmanager.migration-test`，两代测试包使用相同的测试标识和对应签名。在前述脚本追加 `--isolated-bundle com.ldjx.accountmanager.migration-test --formal-reference daily.plist`，用日用正式包的有效签名权限检查两代测试包均与其隔离。只放合成资料或专用账号。可证明测试容器内的覆盖、备份恢复及业务回归。正式 App 原容器、原 WebKit/Keychain 延续和真实未决台账仍是 `UNVERIFIED`。备用设备可以用正式标识的旧版先建立可回退的测试容器，再安装候选。系统整机加密备份可作额外防线，单 App 所需资料的恢复能力以实测为准。[Apple 加密备份](https://support.apple.com/en-us/108353)
 5. 签名异动、备份不可读、无法恢复必需资料、首次启动失败、账号或台账归属变化、代理放行异常时立即停止。保留可读证据，停用网络写操作。回退只用已在测试容器演练过的恢复方式和已核验的旧签名包。沿用现有日用安装，正式覆盖另行确认。
 
 | 回填入口 | 设备场景 | 通过条件 |
