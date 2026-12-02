@@ -1,0 +1,44 @@
+name: Isolated Swift migration pair
+
+on:
+  push:
+    branches: ['verify/issue-52-consolidated-product']
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-migration-pair:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - generation: baseline
+            source: 6fef3051b40df5934ef0653b440b4caa370f5a0e
+          - generation: candidate
+            source: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.source }}
+          path: migration-source
+      - name: Build a version of the isolated migration app
+        working-directory: migration-source
+        env:
+          GENERATION: ${{ matrix.generation }}
+          SOURCE_SHA: ${{ matrix.source }}
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bash ../scripts/build-isolated-migration-ipa.sh "$GENERATION" "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-migration-test-${{ matrix.generation }}-unsigned
+          path: ${{ runner.temp }}/diehao-migration-test-${{ matrix.generation }}-unsigned.ipa*
+          if-no-files-found: error
