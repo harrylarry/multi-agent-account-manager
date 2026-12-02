@@ -92,15 +92,10 @@ struct MuseAccountReader {
         let id: String
     }
 
-    func sendConversation(_ text: String, cancellation: QueryCancellation, existing: String? = nil,
+    func sendConversation(_ text: String, cancellation: QueryCancellation,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> SentMessage? {
         try await perform(cancellation: cancellation) { gateway in
-            let target: String
-            if let existing, let id = UUID(uuidString: existing) {
-                target = id.uuidString.lowercased()
-            } else {
-                target = try await allocateConversation(gateway)
-            }
+            let target = try await allocateConversation(gateway)
             let params: [String: Any] = ["items": [["type": "text", "text": text]], "node_id": "", "session_id": target,
                 "capabilities": ["hotel_results", "chat_cancel", "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]]
             let encoded = try JSONSerialization.data(withJSONObject: params)
@@ -154,34 +149,57 @@ struct MuseAccountReader {
     static func fingerprintText(_ data: Data, message: SentMessage) -> String? {
         guard let object = try? successfulObject(200, data) else { return nil }
         let body = object["result"] as? [String: Any] ?? object
-        let sharedScope = body["session_id"] as? String
-        guard sharedScope == nil || sharedScope == message.conversation,
+        let scopes = [object["session_id"], body["session_id"]].compactMap { $0 }
+        guard object["has_more"] as? Bool != true, body["has_more"] as? Bool != true,
+              scopes.allSatisfy({ ($0 as? String) == message.conversation }),
               let rows = body["chat_events"] as? [[String: Any]] else { return nil }
-        var received = false
-        var completion: String?
+        var requestSequence: UInt64?
+        var completion: (id: String, text: String)?
         for row in rows.sorted(by: { (uint($0["seq"]) ?? 0) < (uint($1["seq"]) ?? 0) }) {
             guard let event = row["event_name"] as? String,
                   ["message.user", "message.assistant"].contains(event) else { continue }
             let fields = row["payload"] as? [String: Any] ?? [:]
-            let scope = fields["session_id"] as? String ?? sharedScope
-            guard scope == message.conversation else { return nil }
+            let rowScopes = scopes + [row["session_id"], fields["session_id"]].compactMap { $0 }
+            guard !rowScopes.isEmpty, rowScopes.allSatisfy({ ($0 as? String) == message.conversation }),
+                  let sequence = uint(row["seq"]), sequence > 0 else { return nil }
             if event == "message.user" {
-                if received, row["message_id"] as? String != message.id { break }
-                received = row["message_id"] as? String == message.id
+                guard row["message_id"] as? String == message.id,
+                      requestSequence == nil || requestSequence == sequence else { return nil }
+                requestSequence = sequence
                 continue
             }
-            guard received, row["visibility"] as? String == "public",
-                  ["complete", "completed", "done", "finished"].contains(
-                    fields["status"] as? String ?? row["status"] as? String ?? "") else { continue }
-            let parent = field(row, ["reply_to_message_id"]) ?? field(fields, ["reply_to_message_id"])
-            guard parent == nil || parent == message.id else { continue }
-            let parts = fields["content"] as? [[String: Any]] ?? []
-            let text = field(fields, ["text", "content"]) ?? parts.compactMap { part in
-                part["type"] as? String == "text" ? part["text"] as? String : nil
-            }.joined()
-            if !text.isEmpty, text.utf8.count <= 64 * 1024 { completion = text }
+            guard row["visibility"] as? String == "public" else { continue }
+            let terminal = ["complete", "completed", "done", "finished"]
+            let statuses = [row["status"], fields["status"]].compactMap { $0 }
+            guard let requestSequence, sequence > requestSequence, !statuses.isEmpty,
+                  statuses.allSatisfy({ terminal.contains($0 as? String ?? "") }) else { return nil }
+            let parents = [row["reply_to_message_id"], fields["reply_to_message_id"]].compactMap { $0 }
+            guard parents.allSatisfy({ ($0 as? String) == message.id }) else { return nil }
+            guard let id = row["message_id"] as? String, !id.isEmpty, id != message.id,
+                  let text = completeFingerprintText(fields), !text.isEmpty,
+                  text.utf8.count <= 64 * 1024 else { return nil }
+            if let completion, completion.id != id || completion.text != text { return nil }
+            completion = (id, text)
         }
-        return completion
+        return completion?.text
+    }
+
+    private static func completeFingerprintText(_ fields: [String: Any]) -> String? {
+        let inline = fields["text"] as? String
+        guard let content = fields["content"] else { return inline }
+        let complete: String
+        if let text = content as? String {
+            complete = text
+        } else {
+            guard let parts = content as? [[String: Any]], !parts.isEmpty else { return nil }
+            let text = parts.compactMap { part in
+                part["type"] as? String == "text" ? part["text"] as? String : nil
+            }
+            guard text.count == parts.count else { return nil }
+            complete = text.joined()
+        }
+        guard inline == nil || inline == complete else { return nil }
+        return complete
     }
 
     func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {
