@@ -52,6 +52,10 @@ v7 真机回执已通过构建 SHA 和清单一致性检查。53 条事件证实
 
 M5 的解析器输出稳定失败键及对应 Issue，要求清单版本时会核对导出、运行和全部事件。CI 按实际 Git 变更生成 `acceptance-impact.json`，给出本机夹具回归、需门禁的用例以及尚未映射的文件。工具可在仓库中运行 `python3 scripts/recommend-acceptance.py --base <baseline> --head <candidate>`。
 
+清单 v9 集成提交 `3dfa82d6e73ab81714bc1237b6d83502033c9ae7` 增加账号路由隔离回归，并采用 #51 的最新发送台账校验。#51 的 `4f97c4b` 在裁剪旧房间记录前验证完整日志的唯一 ID，合成样本覆盖旧房间和普通发送 ID 冲突，断言台账不可用、禁止新发送且日志逐字节保留。M2 的 `0f77660` 只更新两份记录，与 `eb952e0` 的 XCTest 代码一致。#51、#53 仍是以 `main` 为目标的独立草稿。M2 的建议 PR 以 `feat/issue-52-m1-diagnostics` 为基准，待 M1 合入再同步和验证增量。[v9 集成 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857593976) · [M5 定向 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857015614) · [#51](https://github.com/harrylarry/multi-agent-account-manager/pull/51) · [#53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) · [M2 递增差异](https://github.com/harrylarry/multi-agent-account-manager/compare/feat/issue-52-m1-diagnostics...feat/issue-52-m2-engine)
+
+#43 的独立修复 `089313e` 把 Hark 会话分配前的 `PREPARED` 记账与发消息前的目标绑定顺序统一到正式发送入口。重启用例断言按同一目标核对 `UNKNOWN`，同内容发送受未决项阻断。保留实时 ACK、完整回复和实测指纹前置条件。[#43 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857873952)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

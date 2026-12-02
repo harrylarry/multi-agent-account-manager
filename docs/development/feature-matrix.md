@@ -31,6 +31,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
 | DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证导入回读、失败回滚、导出确认和剪贴板到期 |
 | DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
+| DH-ACCOUNT-ROUTING-01 | M4 | 清单 v9 的隔离账号文件通过正式持久化入口检查跨账号和过期路由拒绝，核对未读状态及原文件内容。WebKit、Keychain 和真机隔离另验 |
 | DH-ACCOUNT-UI-01 | M4 | 账号编辑、分组、时区、语言、搜索与返回，保留 #48 |
 | DH-QUOTA-01 | M3 | 观测原生额度与 WebView 回退，比对来源、未见值、陈旧数据和后台代理 |
 | DH-QUOTA-NATIVE-01 | M3-A | `e4f706b` 独立预览真机两次授权通过原生额度断言，并证实未授权时未启动 |
