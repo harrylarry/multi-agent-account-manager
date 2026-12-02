@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "Migration verification failed at script line $LINENO" >&2' ERR
 
 bundle=com.ldjx.accountmanager.migration-test
 arch=$(uname -m)
@@ -32,10 +33,13 @@ xcrun simctl launch "$device" "$bundle"
 xcrun simctl terminate "$device" "$bundle"
 baseline=$(xcrun simctl get_app_container "$device" "$bundle" data)
 python3 scripts/check-isolated-migration-data.py seed "$baseline"
+echo 'Installed baseline and seeded its simulator data container.'
 
 xcrun simctl install "$device" "$RUNNER_TEMP/MigrationSimulator-3/Build/Products/Release-iphonesimulator/DiehaoManager.app"
 candidate=$(xcrun simctl get_app_container "$device" "$bundle" data)
-test "$baseline" = "$candidate"
+# CoreSimulator can relocate a container during install. Check the retained data directly.
+python3 scripts/check-isolated-migration-data.py preserved "$candidate"
+echo 'Installed candidate over the baseline and verified data before candidate launch.'
 xcrun simctl launch "$device" "$bundle"
 for ((attempt=0; attempt<30; attempt++)); do
   if digest=$(python3 scripts/check-isolated-migration-data.py verify "$candidate" 2> "$RUNNER_TEMP/migration-check.log"); then

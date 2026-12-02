@@ -36,10 +36,7 @@ def seed(data):
 
 
 def verify(data):
-    if (data / "accounts.json").read_bytes() != encoded(ACCOUNT_FILE):
-        raise ValueError("Account metadata changed during startup")
-    if (data / "sessions-cache-v2.json").read_bytes() != CACHE:
-        raise ValueError("Session cache changed during startup")
+    verify_retained_files(data)
     if any((data / filename).exists() for filename in RETIRED):
         raise ValueError("Retired local data still exists")
     journal = json.loads((data / "send-ledger.json").read_bytes())
@@ -53,14 +50,33 @@ def verify(data):
     return hashlib.sha256((data / "send-ledger.json").read_bytes()).hexdigest()
 
 
+def verify_retained_files(data):
+    if (data / "accounts.json").read_bytes() != encoded(ACCOUNT_FILE):
+        raise ValueError("Account metadata changed during startup")
+    if (data / "sessions-cache-v2.json").read_bytes() != CACHE:
+        raise ValueError("Session cache changed during startup")
+
+
+def verify_preserved(data):
+    verify_retained_files(data)
+    if any(not (data / filename).is_file() for filename in RETIRED):
+        raise ValueError("Some pre-migration data did not survive the update install")
+    journal = json.loads((data / "send-ledger.json").read_bytes())
+    attempts = journal.get("attempts", [])
+    if journal.get("version") != 1 or [entry.get("send_id") for entry in attempts] != ["ordinary", "retired"]:
+        raise ValueError("The original journal did not survive the update install")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("seed", "verify"))
+    parser.add_argument("mode", choices=("seed", "preserved", "verify"))
     parser.add_argument("container", type=Path)
     args = parser.parse_args()
     data = args.container / "Library" / "Application Support" / "com.ldjx.accountmanager"
     if args.mode == "seed":
         seed(data)
+    elif args.mode == "preserved":
+        verify_preserved(data)
     else:
         print(verify(data))
 
