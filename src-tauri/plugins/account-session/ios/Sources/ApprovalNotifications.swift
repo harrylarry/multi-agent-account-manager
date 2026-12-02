@@ -82,7 +82,7 @@ final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDele
     guard UIApplication.shared.applicationState == .active else { return [] }
     let store = UserDefaults.standard
     var actions = store.array(forKey: queueKey) as? [[String: Any]] ?? []
-    let legacy = actions.indices.filter { actions[$0]["actionId"] == nil }
+    let legacy = actions.indices.filter { (actions[$0]["actionId"] as? String)?.isEmpty != false }
     for index in legacy { actions[index]["actionId"] = UUID().uuidString }
     if !legacy.isEmpty { store.set(actions, forKey: queueKey) }
     return actions
