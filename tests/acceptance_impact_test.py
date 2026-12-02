@@ -20,6 +20,12 @@ class AcceptanceImpactTest(unittest.TestCase):
         self.assertIn("DH-PROXY-DNS-01", result["gatedCases"])
         self.assertEqual(result["unmappedPaths"], ["swift-host/unmapped.swift"])
 
+    def test_account_store_change_recommends_fixture_and_device_boundaries(self):
+        result = RECOMMEND(["swift-host/ManagerAccountFile.swift"])
+        self.assertIn("DH-ACCOUNT-ROUTING-01", result["localFixtures"])
+        self.assertIn("DH-SECRETS-01", result["gatedCases"])
+        self.assertIn("DH-UPGRADE-01", result["gatedCases"])
+
 
 if __name__ == "__main__":
     unittest.main()

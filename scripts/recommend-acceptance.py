@@ -19,7 +19,8 @@ RULES = (
      ("DH-SEND-01", "DH-RECONCILE-01", "DH-FP-STREAM-01", "DH-FP-SCORE-01", "DH-HARK-PROOF-01")),
     (("swift-host/Muse*.swift", "swift-host/HarkAccountReader.swift", "swift-host/HarkReplyTracker.swift",
       "swift-host/ManagerSessionCache.swift", "swift-host/ManagerSessions.swift"), (),
-     ("DH-MUSE-SUB-01", "DH-HARK-LIVE-01", "DH-HARK-OUTAGE-01", "DH-QUOTA-NATIVE-01", "DH-NOISE-01")),
+     ("DH-MUSE-SUB-01", "DH-HARK-LIST-01", "DH-HARK-UNREAD-01", "DH-HARK-REST-01", "DH-HARK-LIVE-01",
+      "DH-HARK-OUTAGE-01", "DH-QUOTA-NATIVE-01", "DH-NOISE-01")),
     (("swift-host/ManagerProxy*.swift", "swift-host/ProxyAcceptance.swift", "swift-host/ManagerSessions.swift",
       "src-tauri/plugins/account-session/ios/Sources/AccountProxy.swift"), (),
      ("DH-PROXY-BINDING-01", "DH-PROXY-NATIVE-EXIT-01", "DH-PROXY-WEBVIEW-EXIT-01", "DH-PROXY-DNS-01")),
@@ -28,6 +29,8 @@ RULES = (
       "swift-host/ManagerSendLedger.swift", "swift-host/App.swift"),
      ("DH-BACKUP-CODEC-01", "DH-SEND-LEDGER-01"),
      ("DH-BACKUP-01", "DH-SECRETS-01", "DH-ACCOUNT-ISOLATION-01", "DH-UPGRADE-01", "DH-ROOM-CLEANUP-01")),
+    (("swift-host/AcceptanceLocalSafety.swift", "swift-host/ManagerAccountFile.swift", "swift-host/ManagerSnapshot.swift"),
+     ("DH-ACCOUNT-ROUTING-01",), ("DH-SECRETS-01", "DH-ACCOUNT-ISOLATION-01", "DH-UPGRADE-01")),
 )
 
 
