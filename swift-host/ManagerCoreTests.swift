@@ -451,11 +451,11 @@ final class ManagerCoreTests: XCTestCase {
           {"seq":1,"event_name":"message.user","message_id":"u","payload":{}}
         ]}}
         """.utf8)
-        let observed = try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 100))
-        XCTAssertEqual(observed, "a")
-        XCTAssertNil(try XCTUnwrap(MuseAccountReader.historyCompletion(history, thread: thread, after: 201)))
-        let unmatched = MuseAccountReader.historyCompletion(history, thread: other, after: 100)
-        XCTAssertTrue(unmatched == nil)
+        let observed = try XCTUnwrap(MuseAccountReader.historyEvidence(history, thread: thread, after: 100))
+        XCTAssertEqual(observed.latest, "a")
+        XCTAssertEqual(observed.completed, ["a"])
+        XCTAssertNil(try XCTUnwrap(MuseAccountReader.historyEvidence(history, thread: thread, after: 201)).latest)
+        XCTAssertNil(MuseAccountReader.historyEvidence(history, thread: other, after: 100))
         let artifacts = Data("""
         {"items":[
           {"thread_id":"\(thread.uuidString)","id":"a","name":"folder/report.pdf?hidden=token"},
@@ -466,6 +466,25 @@ final class ManagerCoreTests: XCTestCase {
         let report = try MuseAccountReader.artifacts(artifacts, thread: thread)
         XCTAssertEqual(report["names"] as? [String], ["report.pdf"])
         XCTAssertEqual(report["unscoped"] as? Int, 1)
+    }
+
+    func testMuseHistoryRecognizesNewLiveMatchAmongMultipleCompletions() throws {
+        let thread = UUID()
+        let updated = Data("""
+        {"result":{"session_id":"\(thread.uuidString)","chat_events":[
+          {"seq":1,"event_name":"message.user","message_id":"u1"},
+          {"seq":2,"event_name":"message.assistant","message_id":"old","visibility":"public","occurred_at_ms":10,"status":"completed"},
+          {"seq":3,"event_name":"message.user","message_id":"u2"},
+          {"seq":4,"event_name":"message.assistant","message_id":"live","visibility":"public","occurred_at_ms":20,"status":"completed"},
+          {"seq":5,"event_name":"message.user","message_id":"u3"},
+          {"seq":6,"event_name":"message.assistant","message_id":"later","visibility":"public","occurred_at_ms":30,"status":"completed"}
+        ]}}
+        """.utf8)
+        let result = try XCTUnwrap(MuseAccountReader.historyEvidence(updated, thread: thread, after: 1))
+        XCTAssertEqual(result.latest, "later")
+        XCTAssertEqual(MuseAccountReader.newHistoryCompletions(before: ["old"], after: result.completed), ["live", "later"])
+        XCTAssertEqual(MuseAccountReader.newHistoryCompletions(before: result.completed, after: result.completed), [])
+        XCTAssertNil(MuseAccountReader.newHistoryCompletions(before: nil, after: result.completed))
     }
 
     func testMuseTaskObservationUsesLiveCompletionOnly() {
