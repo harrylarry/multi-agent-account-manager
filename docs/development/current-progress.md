@@ -56,6 +56,8 @@ M5 的解析器输出稳定失败键及对应 Issue，要求清单版本时会�
 
 #43 的独立修复 `089313e` 把 Hark 会话分配前的 `PREPARED` 记账与发消息前的目标绑定顺序统一到正式发送入口。重启用例断言按同一目标核对 `UNKNOWN`，同内容发送受未决项阻断。保留实时 ACK、完整回复和实测指纹前置条件。[#43 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857873952)
 
+集中交付候选更新为清单 v10、提交 `7d4b5d0248ba48801812b453bce5c7bff76355ef`。v9 只保留内部构建证据。v10 修复备份无凭据被正常解码为空数组时的误报，纳入 #43 发前台账顺序和 Muse 历史增量关联。后者以订阅前实际返回的完成集合为基线，比较订阅后快照，确认新完成是否与实时事件重合。缺基线或缺样本保留 `UNVERIFIED`。[v10 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565) · [Muse 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46858744612)
+
 ## 迁移回归与遗留问题
 
 | 优先级 | 当前行动 | 完成条件 |

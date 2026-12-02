@@ -76,10 +76,10 @@
 
 清单 v8 起，批次可同时选 Hark、Muse 及代理场景，一次授权并导出一份 ZIP。Hark 实时完成与跨传输重叠用例独立记录。勾选实际断网恢复时，等独立用例显示已连接即可断网，可在没有实时完成样本时验证。真实完成仍需准备已获授权的测试任务。批次不会自行发起消息或审批。
 
-### 清单 v9 集中验收
+### 清单 v10 集中验收
 
-Swift 独立预览候选 SHA 为 `3dfa82d6e73ab81714bc1237b6d83502033c9ae7`。安装前核对 Actions 中的 `diehao-swift-preview-unsigned`，同 Bundle ID 构建留作正式路径验证，正式覆盖仍需单独核对侧载签名与可恢复测试容器。[候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46857593976)
+Swift 独立预览候选 SHA 为 `7d4b5d0248ba48801812b453bce5c7bff76355ef`。安装前核对 Actions 中的 `diehao-swift-preview-unsigned`，同 Bundle ID 构建留作正式路径验证，正式覆盖仍需单独核对侧载签名与可恢复测试容器。[候选 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46859818565)
 
 1. 在「管理 → 开发者验收 → 代理与批次验收」选择本轮已获准且需要取证的账号和代理。要验证 Hark 实际断网恢复，勾选对应开关。只在已有单独授权的任务或受控完成样本就绪时安排实时完成验收。
 2. 点「运行批次验收」，一次确认所选操作。账号路由、台账、只读对账匹配及备份编解码在隔离资料上运行。Hark 断网是可选的单次人工步骤，等待连接提示后短暂断网并恢复即可。已通过的取消、强退和代理出口场景可跳过。
-3. 在批次历史点「导出整个批次 ZIP」并私下交接。解析使用 `python3 scripts/parse-diagnostics.py <ZIP> --require-sha 3dfa82d6e73ab81714bc1237b6d83502033c9ae7 --require-catalog 9`。真实发送、指纹、正式容器写入及真实凭据恢复留待相应授权与前置条件。DNS 和 fail-closed 继续 `UNVERIFIED`。
+3. 在批次历史点「导出整个批次 ZIP」并私下交接。解析使用 `python3 scripts/parse-diagnostics.py <ZIP> --require-sha 7d4b5d0248ba48801812b453bce5c7bff76355ef --require-catalog 10`。真实发送、指纹、正式容器写入及真实凭据恢复留待相应授权与前置条件。DNS 和 fail-closed 继续 `UNVERIFIED`。
