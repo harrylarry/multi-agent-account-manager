@@ -587,7 +587,7 @@ final class ManagerSessions {
         guard !sendLedger.unavailable else { return receipt(.unknown) }
         let pending = sendLedger.pending(account: id, kind: kind, text: text)
         if verify != (pending != nil) { return receipt(.unknown) }
-        func verifyRoute() throws {
+        @MainActor func verifyRoute() throws {
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
             guard let current = try? ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id), current == routing else {
@@ -631,7 +631,7 @@ final class ManagerSessions {
             var museMessage: String?
             if provider == "muse" {
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
-                let sent = try await reader.sendConversation(text, cancellation: cancellation) { conversation in
+                let sent = try await reader.sendConversation(text, cancellation: cancellation, beforeAllocation: verifyRoute) { conversation in
                     try verifyRoute()
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
@@ -641,7 +641,9 @@ final class ManagerSessions {
             } else {
                 let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
                 defer { reader.close() }
-                let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) { try await reader.allocateConversation() }
+                let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) {
+                    try await reader.allocateConversation(beforeAllocation: verifyRoute)
+                }
                 try verifyRoute()
                 try sendLedger.transition(prepared.sendID, to: .inFlight, conversation: target)
                 writing = true

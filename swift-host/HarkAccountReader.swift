@@ -421,10 +421,12 @@ struct HarkAccountReader {
         try await readJSON(path, items: items).value
     }
 
-    func allocateConversation() async throws -> String {
+    func allocateConversation(beforeAllocation: @MainActor () throws -> Void) async throws -> String {
         let previous = try Self.projects(await read("/conversations"))
         let main = try await mainID()
         let title = "新对话 " + UUID().uuidString.prefix(8).lowercased()
+        try await beforeAllocation()
+        try Task.checkCancellation()
         let payload = try await readJSON("/conversations", items: [], body: ["title": title, "timezone": timezone, "autoTitle": false])
         guard let row = payload.value as? [String: Any], let id = Self.projectID(row), id != main,
               !previous.contains(where: { Self.projectID($0) == id }) else {
