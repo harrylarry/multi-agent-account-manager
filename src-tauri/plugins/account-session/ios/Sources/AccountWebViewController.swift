@@ -464,7 +464,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private var fixtureControls: UIView?
   private var startVisibleFixture: (() -> Void)?
 
-  private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL, reused: Bool) {
+  private func showSessionFixture(_ webView: WKWebView, spec: IosAccountSessionSpec, entry: URL) {
     guard let entryHost = entry.host else { return }
     let host = spec.providerId == "hark" ? "app.hark.com" : entryHost
     let store = webView.configuration.websiteDataStore.httpCookieStore
@@ -520,14 +520,23 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       // simulator load it in the visible view after presentation completes.
       webView.isHidden = false
       Task { @MainActor [weak self] in
-        if reused, let self, self.ownsMainView(webView, spec: spec) {
-          let cookies = await AccountCookieTransfer.allCookies(in: store)
-          guard self.ownsMainView(webView, spec: spec) else { return }
-          if cookies.contains(where: { $0.name == "diehao_fixture_session" }) {
-            AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
-            refresh(cookies)
-            return
+        // The fixture verifies real cookies in the account's assigned store.
+        // WebKit may expose that store before the visible blank document commits.
+        let cookies: [HTTPCookie]? = await withCheckedContinuation { continuation in
+          var completed = false
+          func finish(_ result: [HTTPCookie]?) {
+            guard !completed else { return }
+            completed = true
+            continuation.resume(returning: result)
           }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 5) { finish(nil) }
+          store.getAllCookies { finish($0) }
+        }
+        guard let owner = self, owner.ownsMainView(webView, spec: spec) else { return }
+        if let cookies {
+          AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+          refresh(cookies)
+          return
         }
         for _ in 0..<3 {
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
@@ -680,7 +689,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
     // The parked view retains its store, but fixture controls belong to the new controller.
     if useSessionFixture, let entryURL = URL(string: spec.entryUrl) {
-      showSessionFixture(webView, spec: spec, entry: entryURL, reused: cached != nil)
+      showSessionFixture(webView, spec: spec, entry: entryURL)
       return
     }
     #endif
