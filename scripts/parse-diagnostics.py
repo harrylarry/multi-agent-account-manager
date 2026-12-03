@@ -436,16 +436,15 @@ def main():
             require(not args.expect_cookie_preview, "Cookie fixture flag expects a single report")
             planned, seen, reports = load_batch(args.archive)
             missing = [item for item in planned if item not in seen]
+            for manifest, events in reports:
+                verify_build(manifest, events, args.require_sha, args.require_catalog)
             if args.triage_json:
-                for manifest, events in reports:
-                    verify_build(manifest, events, args.require_sha, args.require_catalog)
                 print(json.dumps({"schemaVersion": 1, "unrecordedScenarios": missing,
                                   "reports": [triage(manifest, events) for manifest, events in reports]}, indent=2))
                 return 0
             print(f'Batch: {len(reports)}/{len(planned)} exported scenarios')
             print(f'Unrecorded scenarios: {", ".join(missing) or "none"}')
             for manifest, events in reports:
-                verify_build(manifest, events, args.require_sha, args.require_catalog)
                 print()
                 print(describe(manifest, events))
             return 0

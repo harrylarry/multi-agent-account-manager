@@ -291,9 +291,11 @@ class DiagnosticParserTest(unittest.TestCase):
                 self.assertEqual(triage["reports"][0]["recordedAuthorizedTests"], [])
                 self.assertEqual(triage["reports"][0]["results"][0]["reportedIssue"], 54)
                 self.assertNotIn(run_id, machine.stdout)
-                wrong_build = self.parse("--require-sha", "fe" * 20, "--triage-json")
-                self.assertNotEqual(wrong_build.returncode, 0)
-                self.assertEqual(wrong_build.stdout, "")
+                for flags in ((), ("--triage-json",)):
+                    wrong_build = self.parse("--require-sha", "fe" * 20, *flags)
+                    self.assertNotEqual(wrong_build.returncode, 0)
+                    self.assertIn("Build SHA mismatch", wrong_build.stderr)
+                    self.assertEqual(wrong_build.stdout, "")
 
     def test_batch_retest_requires_same_build_and_a_failed_local_source_case(self):
         source_id, retest_id, batch_id = (str(uuid.uuid4()) for _ in range(3))
