@@ -114,6 +114,20 @@ struct HarkReplyTracker {
         return reply.text
     }
 
+    struct FingerprintSample {
+        enum Source: Equatable { case stream, poll }
+        let text: String
+        let source: Source
+    }
+
+    func fingerprintSample(polled: String?, responseID: String) -> FingerprintSample? {
+        guard !rejectedFrame, let polled else { return nil }
+        let streamed = completedText(responseID)
+        guard streamed == nil || streamed == polled else { return nil }
+        let fresh = streamed != nil && completed.contains(responseID)
+        return .init(text: polled, source: fresh ? .stream : .poll)
+    }
+
     func taskActivity(partial: Bool) -> String? {
         let known = states.values.filter { $0 != .observed }
         guard !rejectedFrame, !known.isEmpty else { return nil }

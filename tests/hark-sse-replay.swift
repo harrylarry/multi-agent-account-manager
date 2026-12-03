@@ -42,6 +42,21 @@ struct HarkSSEReplay {
         precondition(proof.completedText("reply") == "complete reply")
         proof.apply(Data(scopedCompletion.replacingOccurrences(of: "fixture", with: "foreign").utf8), polling: true)
         precondition(!proof.sawOwnedReply("reply") && proof.completedText("reply") == nil)
+        precondition(proof.fingerprintSample(polled: "complete reply", responseID: "reply") == nil)
+
+        var live = HarkReplyTracker(conversation: "fixture", requiresScopedCompletion: true)
+        live.apply(Data(snapshot.utf8), polling: false)
+        precondition(live.fingerprintSample(polled: "complete reply", responseID: "reply")?.source == .poll)
+        live.apply(Data(scopedCompletion.utf8), polling: false)
+        precondition(live.fingerprintSample(polled: "complete reply", responseID: "reply")?.source == .stream)
+        precondition(live.fingerprintSample(polled: "contradiction", responseID: "reply") == nil)
+        precondition(live.fingerprintSample(polled: nil, responseID: "reply") == nil)
+        let initialTerminal = snapshot.replacingOccurrences(of: #""content":"draft""#,
+            with: #""content":"complete reply","jobStatus":"completed""#)
+        var baseline = HarkReplyTracker(conversation: "fixture", requiresScopedCompletion: true)
+        baseline.apply(Data(initialTerminal.utf8), polling: false)
+        precondition(baseline.completedText("reply") == "complete reply")
+        precondition(baseline.fingerprintSample(polled: "complete reply", responseID: "reply")?.source == .poll)
 
         for oversized in ["data: 12345678901234567\n\n", String(repeating: "data: 12345\n", count: 4) + "\n"] {
             do {

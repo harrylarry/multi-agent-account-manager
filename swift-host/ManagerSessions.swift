@@ -1167,7 +1167,13 @@ final class ManagerSessions {
                     let reader = try HarkAccountReader(timezone: Self.resolvedTimezone(account.timezone), cookies: cookies,
                         proxy: account.proxy, uuid: uuid, timeout: 90)
                     defer { reader.close() }
-                    sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
+                    let captured = try? await reader.fingerprintSample(conversation: thread, sendID: sendID, cancellation: cancellation)
+                    sample = captured?.text
+                    let usable = sample.flatMap { FingerprintSequence.accepted($0, expected: challenge.expected) } != nil
+                    let stage: DiagnosticStage = if usable {
+                        captured?.source == .stream ? .fingerprintLiveTerminal : .fingerprintHistoryTerminal
+                    } else { .fingerprintSampleUnavailable }
+                    recorder.record(stage, .observed, traceID: token, account: diagnosticAccount)
                 } else { sample = nil }
                 guard let sample, FingerprintSequence.accepted(sample, expected: challenge.expected) != nil else { break }
                 replies.append((text: sample, expected: challenge.expected))
