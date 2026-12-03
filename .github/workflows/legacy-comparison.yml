@@ -1,4 +1,4 @@
-name: PR 59 Hark unread comparison on the exact head
+name: PR 76 native fingerprint result on the exact head
 
 on:
   push:
@@ -8,15 +8,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: integrated-manager-ui-${{ github.ref }}
+  group: fingerprint-result-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 16f6d94cfcb2c879e470ce76fc02d54895a50f26
-  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+  REVIEWED_SHA: 548fa8275d204517308ee95f2d500704d0e95f7a
 
 jobs:
-  original-manager-regression:
+  native-fingerprint-result-compile:
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
@@ -26,43 +25,21 @@ jobs:
           fetch-depth: 0
           ref: ${{ env.REVIEWED_SHA }}
       - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build:swift-manager
-      - name: Build and exercise the original manager comparison
+      - name: Compile the formal native result view for iPhoneOS
         run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          python3 - <<'PY'
-          from pathlib import Path
-          import platform
-          path = Path("swift-host/project.yml")
-          spec = path.read_text()
-          entry = "      - App.swift\n"
-          assert spec.count(entry) == 1
-          spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
-          spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
-          if platform.machine() == "x86_64":
-              spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
-          path.with_name("project-original-test.yml").write_text(spec)
-          PY
-          xcodegen generate --spec swift-host/project-original-test.yml
-          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
-          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
-          device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
-          xcrun simctl bootstatus "$device" -b
-          tests=(
-            -only-testing:DiehaoManagerTests/ManagerTests/testHarkUnreadUsesOriginalAccountRefresh
-          )
+          xcodegen generate --spec swift-host/project.yml
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            "${tests[@]}" -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/FingerprintCompile" \
+            -resultBundlePath "$RUNNER_TEMP/FingerprintCompile.xcresult" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager build
+          app="$RUNNER_TEMP/FingerprintCompile/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(xcrun lipo -archs "$app/DiehaoManager")" = arm64
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pr-59-hark-unread-xcresult
-          path: ${{ runner.temp }}/OriginalManager.xcresult
+          name: pr-76-fingerprint-compile-xcresult
+          path: ${{ runner.temp }}/FingerprintCompile.xcresult
           if-no-files-found: ignore
