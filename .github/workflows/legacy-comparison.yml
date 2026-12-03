@@ -1,5 +1,4 @@
-name: PR 65 Hark timezone and reply attribution on the exact head
-
+name: Exact main candidate on Intel
 on:
   push:
     branches: ['verify/issue-52-formal-quota-apple']
@@ -7,84 +6,55 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: integrated-manager-ui-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
-  REVIEWED_SHA: 37b93226fe3adf3531752519d561f1f7b83a2aa1
-  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+  CANDIDATE_SHA: d601a59fc797c80cc1b98c87c41fcf860c7dd3df
+  CANDIDATE_TREE: 43c1a67b2e6bf8dfa505e92ab186ca53e92d4b97
+  SWIFT_SUITE: all
+  M1_DIAGNOSTICS_PREVIEW: 'false'
+  M2_ACCEPTANCE_ENGINE: 'false'
 
 jobs:
-  hark-timezone-and-reply-attribution:
+  native-main-candidate:
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.REVIEWED_SHA }}
-          fetch-depth: 0
+          ref: ${{ env.CANDIDATE_SHA }}
           persist-credentials: false
-      - name: Prepare Intel simulator and formal Xcode project
-        id: simulator
+      - name: Extract the exact main verification and packaging commands
         run: |
-          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          command -v xcodegen >/dev/null || brew install xcodegen
-          spec=swift-host/project-intel-simulator.yml
-          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
-              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
-              swift-host/project.yml > "$spec"
-          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
-          xcodegen generate --spec "$spec"
-          project=swift-host/DiehaoManager.xcodeproj
-          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
-          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
-          device=$(bash "$helper" "$project" DiehaoManager x86_64)
-          xcrun simctl bootstatus "$device" -b
-          echo "TEST_SIMULATOR=$device" >> "$GITHUB_ENV"
-      - name: Verify configured and device timezone, Hark proof and read recovery
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          ruby -ryaml -e '
+            steps = YAML.load_file(".github/workflows/swift-host.yml").fetch("jobs").fetch("native-manager").fetch("steps")
+            ARGV.drop(1).each_with_index do |name, index|
+              matches = steps.select { |step| step["name"] == name }
+              abort("Expected one workflow step: #{name}") unless matches.length == 1
+              File.write(File.join(ARGV.first, "candidate-stage-#{index}.sh"), matches.first.fetch("run"))
+            end
+          ' "$RUNNER_TEMP" 'Generate the Swift Xcode project' 'Test native manager and UIKit navigation' 'Parse the synthetic Swift diagnostic ZIP' 'Compare Swift fingerprint scoring with the original Rust reference vector' 'Build the unsigned same-identifier upgrade candidate' 'Prepare iOS update manifest from the Swift IPA'
+      - name: Run the main Swift and UIKit regression
         run: |
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$TEST_SIMULATOR" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkTimezoneUsesDeviceOnlyWhenNoAccountTimezoneIsConfigured \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkReadResponseValidation \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkProofRequiresOwnedCompleteText \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBoundedHarkRecoveryRead \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkRecoveryKeepsNewerReplyAndVerifiesConversation \
-            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
-      - uses: actions/setup-node@v6
-        id: node
-        if: "!cancelled() && steps.simulator.outcome == 'success'"
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-0.sh"
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-1.sh"
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-2.sh"
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-3.sh"
+      - name: Produce and validate the unsigned formal candidate
+        run: |
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-4.sh"
+          GITHUB_SHA="$CANDIDATE_SHA" bash -eo pipefail "$RUNNER_TEMP/candidate-stage-5.sh"
+      - uses: actions/upload-artifact@v7
         with:
-          node-version: 22
-          cache: npm
-      - name: Verify the original Hark account refresh
-        if: "!cancelled() && steps.node.outcome == 'success'"
-        run: |
-          npm ci
-          npm run build:swift-manager
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("swift-host/project-intel-simulator.yml")
-          project = path.read_text()
-          entry = "      - App.swift\n"
-          assert project.count(entry) == 1
-          project = project.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
-          project = project.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
-          path.with_name("project-original-test.yml").write_text(project)
-          PY
-          xcodegen generate --spec swift-host/project-original-test.yml
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$TEST_SIMULATOR" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerTests/ManagerTests/testHarkUnreadUsesOriginalAccountRefresh \
-            -derivedDataPath "$RUNNER_TEMP/Original" -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+          name: diehao-swift-release-unsigned
+          path: |
+            ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa
+            ${{ runner.temp }}/diehao-swift-upgrade-unsigned.ipa.sha256
+            ${{ runner.temp }}/latest.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pr65-hark-timezone-xcresult
-          path: ${{ runner.temp }}/*Manager.xcresult
+          name: native-main-candidate-xcresult
+          path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
