@@ -999,8 +999,9 @@ final class ManagerSessions {
         let recorder = DiagnosticRecorder.shared
         let account = recorder.accountAlias(accountID)
         let trace = UUID()
-        recorder.record(.notificationSchedule, .started, traceID: trace, account: account)
-        ApprovalNotificationDelegate.post(args) { outcome in
+        ApprovalNotificationDelegate.post(args, willSchedule: {
+            recorder.record(.notificationSchedule, .started, traceID: trace, account: account)
+        }) { outcome in
             switch outcome {
             case .foregroundSuppressed:
                 recorder.record(.notificationSuppressedInForeground, .observed, traceID: trace, account: account)

@@ -96,13 +96,15 @@ final class ApprovalNotificationDelegate: NSObject, UNUserNotificationCenterDele
   }
 
   @MainActor
-  static func post(_ args: TaskNotificationArgs, completion: @escaping (PostOutcome) -> Void) {
+  static func post(_ args: TaskNotificationArgs, willSchedule: () -> Void = {},
+                   completion: @escaping (PostOutcome) -> Void) {
       guard UIApplication.shared.applicationState != .active || args.approval != nil else {
         completion(.foregroundSuppressed)
         return
       }
       let content = Self.content(for: args)
       let request = UNNotificationRequest(identifier: args.identifier, content: content, trigger: nil)
+      willSchedule()
       UNUserNotificationCenter.current().add(request) { error in completion(error == nil ? .scheduled : .rejected) }
   }
 
