@@ -65,6 +65,32 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
+        event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
+        suppressed = dict(event, traceID=str(uuid.uuid4()))
+        self.events.extend([event, dict(event, kind="failed", code="notificationScheduleRejected"),
+                            dict(suppressed, stage="notificationSuppressedInForeground", kind="observed")])
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("notificationSchedule/notificationScheduleRejected", result.stdout)
+        self.assertIn("observed notificationSuppressedInForeground", result.stdout)
+        self.assertNotIn("missing terminal evidence", result.stdout)
+
+    def test_notification_approval_separates_preflight_rejection_from_unconfirmed_receipt(self):
+        codes = ("notificationActionInvalid", "notificationActionExpired", "notificationDecisionUnconfirmed")
+        template = self.events[0]
+        self.events = [
+            dict(template, feature="DH-NOTIFY", traceID=str(uuid.uuid4()), stage="notificationApprovalDecision",
+                 kind="failed", code=code) for code in codes
+        ]
+        self.write_zip()
+        parsed = self.parse()
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        for code in codes:
+            self.assertIn(f"notificationApprovalDecision/{code}", parsed.stdout)
+        self.assertIn("root cause: UNVERIFIED", parsed.stdout)
+
     def test_fingerprint_source_is_reported_without_sample_text(self):
         entry = self.events[0]
         for stage in ("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"):

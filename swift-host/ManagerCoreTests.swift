@@ -461,6 +461,9 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     func testTaskNotificationsAreScopedAndDeduplicated() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
             "authState": "authenticated", "taskNotifications": true]])
@@ -480,8 +483,16 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(shortcut["deny"] as? Bool, true)
         XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
         XCTAssertEqual(file.accounts[0]["pendingApprovalCount"] as? Int, 1)
-        XCTAssertTrue(try file.applyTaskObservation(provider: "muse", id: id, context: context,
-            automatic: false, active: false, observed: observation).isEmpty)
+        try file.save(url)
+        var restarted = try ManagerAccountFile.load(url)
+        XCTAssertTrue(try restarted.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: true, active: false, observed: observation).isEmpty)
+        XCTAssertEqual(restarted.accounts[0]["hasUnreadReply"] as? Bool, true)
+
+        restarted.accounts[0]["taskNotifications"] = false
+        XCTAssertThrowsError(try restarted.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: true, active: false, observed: ["completed": ["new-after-resume"]]))
+        XCTAssertEqual(restarted.accounts[0]["taskNoticeKeys"] as? [String], file.accounts[0]["taskNoticeKeys"] as? [String])
     }
 
     func testApprovalHardDenyAppliesToListAndWriteRevalidation() throws {

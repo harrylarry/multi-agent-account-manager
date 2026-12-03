@@ -350,6 +350,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 14), app.debugDescription)
         XCTAssertFalse(note.label.contains("通知选择无效"))
         XCTAssertTrue(note.label.contains("通知审批已允许一次"))
+        XCTAssertEqual(note.label.components(separatedBy: "通知审批已允许一次").count, 3)
         XCTAssertEqual(note.label.components(separatedBy: "审批结果未知").count, 2)
 
         select("Hark", whileShowing: "Muse", in: app)
@@ -618,6 +619,45 @@ final class ManagerTests: XCTestCase {
         app.buttons["返回"].tap()
         XCTAssertTrue(network.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(app.webViews.count, 0)
+    }
+
+    @MainActor
+    func testNativeSearchReadsBothServicesWithoutOpeningSessionLists() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launch()
+
+        func signInFromManager(_ alias: String) {
+            let account = app.buttons["manager.open.\(alias)"]
+            XCTAssertTrue(account.waitForExistence(timeout: 30), app.debugDescription)
+            account.tap()
+            signIn(in: app)
+            assertFixtureState("已保留本账号登录态", in: app)
+            returnToManager(app)
+        }
+        signInFromManager("Muse A")
+        select("Hark", whileShowing: "Muse", in: app)
+        signInFromManager("Hark A")
+
+        app.buttons["全局搜索"].tap()
+        let query = app.textFields["全局搜索"]
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        query.tap()
+        query.typeText("a")
+        for title in ["Muse 缓存会话", "Hark 缓存会话"] {
+            let hit = app.buttons.containing(.staticText, identifier: title).firstMatch
+            XCTAssertTrue(hit.waitForExistence(timeout: 15), app.debugDescription)
+        }
+        app.buttons["Hark A详情"].tap()
+        let back = app.buttons["返回"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        back.tap()
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(query.value as? String, "a")
+        app.buttons["取消搜索"].tap()
+        XCTAssertTrue(app.buttons["manager.open.Hark A"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     @MainActor

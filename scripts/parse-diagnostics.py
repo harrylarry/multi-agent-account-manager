@@ -21,10 +21,14 @@ STAGES = {
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
     **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
+    **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground",
+                     "notificationApprovalDecision"), "DH-NOTIFY"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed", "backupOperationFailed",
-         "backupRollbackUnverified", "operationFailed"}
+         "backupRollbackUnverified", "operationFailed",
+         "notificationScheduleRejected", "notificationActionInvalid", "notificationActionExpired",
+         "notificationDecisionUnconfirmed"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}

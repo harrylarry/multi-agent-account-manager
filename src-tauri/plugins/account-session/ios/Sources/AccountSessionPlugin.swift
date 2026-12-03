@@ -389,7 +389,7 @@ class AccountSessionPlugin: Plugin {
   @objc public func postTaskNotification(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(TaskNotificationArgs.self)
     DispatchQueue.main.async {
-      ApprovalNotificationDelegate.post(args) { invoke.resolve() }
+      ApprovalNotificationDelegate.post(args) { _ in invoke.resolve() }
     }
   }
 

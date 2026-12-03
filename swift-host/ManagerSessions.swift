@@ -322,7 +322,12 @@ final class ManagerSessions {
                 }
                 switch (choice["approvalId"] as? String, choice["decision"] as? String) {
                 case ("fixture-once", "allow_once"): return [:]
-                case ("fixture-notification", "deny"): throw SessionError(message: "审批结果未知，请打开会话核对")
+                case ("fixture-late-once", "allow_once"): return [:]
+                case ("fixture-notification", "deny"):
+                    ApprovalNotificationDelegate.enqueue(action: ApprovalNotificationDelegate.allow,
+                        category: "diehao.approval.allow", info: ["uuid": uuid, "approvalId": "fixture-late-once",
+                            "sessionScopeId": "fixture-scope", "expiresAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000) + 60_000])
+                    throw SessionError(message: "审批结果未知，请打开会话核对")
                 default: throw SessionError(message: "通知选择无效。")
                 }
             default:
@@ -926,7 +931,7 @@ final class ManagerSessions {
             for notice in notices {
                 guard let data = try? JSONSerialization.data(withJSONObject: notice),
                       let args = try? JSONDecoder().decode(TaskNotificationArgs.self, from: data) else { continue }
-                deliverTaskNotification(args)
+                deliverTaskNotification(args, accountID: UUID(uuidString: key))
             }
             var activity = native["activity"] as? String
             var source: String? = activity == nil ? nil : "native"
@@ -959,7 +964,7 @@ final class ManagerSessions {
         }
     }
 
-    private func deliverTaskNotification(_ args: TaskNotificationArgs) {
+    private func deliverTaskNotification(_ args: TaskNotificationArgs, accountID: UUID?) {
         #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
         if usesTaskFixture {
             guard let approval = args.approval, fixtureNotificationsQueued.insert(approval.approvalId).inserted else { return }
@@ -972,7 +977,22 @@ final class ManagerSessions {
             return
         }
         #endif
-        ApprovalNotificationDelegate.post(args) {}
+        let recorder = DiagnosticRecorder.shared
+        let account = recorder.accountAlias(accountID)
+        let trace = UUID()
+        ApprovalNotificationDelegate.post(args, willSchedule: {
+            recorder.record(.notificationSchedule, .started, traceID: trace, account: account)
+        }) { outcome in
+            switch outcome {
+            case .foregroundSuppressed:
+                recorder.record(.notificationSuppressedInForeground, .observed, traceID: trace, account: account)
+            case .scheduled:
+                recorder.record(.notificationSchedule, .succeeded, traceID: trace, account: account)
+            case .rejected:
+                recorder.record(.notificationSchedule, .failed, traceID: trace, account: account,
+                                code: .notificationScheduleRejected)
+            }
+        }
     }
 
     func processApprovalNotificationActions() async -> [String] {
@@ -980,22 +1000,31 @@ final class ManagerSessions {
         drainingApprovalActions = true
         defer { drainingApprovalActions = false }
         var notes: [String] = []
-        for action in ApprovalNotificationDelegate.pendingActions() {
-            guard UIApplication.shared.applicationState == .active else { break }
-            guard let id = action["actionId"] as? String else { continue }
+        while let action = ApprovalNotificationDelegate.pendingActions().first {
+            guard let id = action["actionId"] as? String else { break }
             defer { ApprovalNotificationDelegate.finishAction(id) }
+            let account = (action["uuid"] as? String).flatMap(UUID.init(uuidString:))
+            let trace = DiagnosticTrace(accountID: account)
+            trace.start(.notificationApprovalDecision)
             guard let uuid = action["uuid"] as? String, let approval = action["approvalId"] as? String,
                   let scope = action["sessionScopeId"] as? String, let expiry = action["expiresAtMs"] as? NSNumber,
-                  let decision = action["decision"] as? String, ["allow_once", "deny"].contains(decision) else { continue }
+                  let decision = action["decision"] as? String, ["allow_once", "deny"].contains(decision) else {
+                trace.finish(.failed, code: .notificationActionInvalid)
+                continue
+            }
             guard expiry.int64Value > Int64(Date().timeIntervalSince1970 * 1_000) else {
+                trace.finish(.failed, code: .notificationActionExpired)
                 notes.append("审批已停止或过期，尚未提交")
                 continue
             }
             do {
                 try await decideApproval(uuid: uuid, decision: ["approvalId": approval, "sessionScopeId": scope,
                     "expiresAtMs": expiry, "decision": decision, "scope": NSNull(), "permanentConfirmed": false])
+                trace.finish(.succeeded)
                 notes.append(decision == "allow_once" ? "通知审批已允许一次" : "通知审批已拒绝")
             } catch {
+                if Task.isCancelled || error is CancellationError { trace.finish(.cancelled) }
+                else { trace.finish(.failed, code: .notificationDecisionUnconfirmed) }
                 notes.append(error.localizedDescription)
             }
         }
