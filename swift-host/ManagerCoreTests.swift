@@ -378,6 +378,14 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(decision.stillMatches(detail, now: 100))
         XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
                        ["allow_once", "deny", "allow_always"])
+        var conflicting = detail
+        conflicting["scope"] = ["session_scope_id": "another-session"]
+        XCTAssertFalse(decision.stillMatches(conflicting, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [conflicting]])?.first?.choices.count, 0)
+        XCTAssertFalse(decision.stillMatches(["session_scope_id": "another-session", "result": ["approval": detail]], now: 100))
+        let receipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
+        XCTAssertTrue(decision.acknowledges(["result": receipt]))
+        XCTAssertFalse(decision.acknowledges(["session_scope_id": "another-session", "result": receipt]))
         for (field, value) in [("tool_id", "delete_account"), ("action_label", "重置密码"), ("approval_type", "payment")] {
             var blocked = detail
             blocked[field] = value

@@ -75,8 +75,10 @@ enum MuseApprovals {
             expiresAtMs = expiry > 0 ? expiry : milliseconds("expires_at_ms")
             let state = text(row, "status")
             status = state.isEmpty ? "pending" : state
-            let scope = text(row, "session_scope_id")
-            sessionScopeId = scope.isEmpty ? text(row["scope"] as? [String: Any] ?? [:], "session_scope_id") : scope
+            let scopes = MuseApprovals.sessionScopes(row)
+            let scope = scopes.first as? String ?? ""
+            let scopeValid = !scope.isEmpty && scopes.allSatisfy { ($0 as? String) == scope }
+            sessionScopeId = scopeValid ? scope : ""
             let display = row["display"] as? [String: Any] ?? [:]
             let labels = [row["approval_type"], row["tool_id"], row["tool_name"], row["action_label"],
                           display["action_label"], display["display_name"], row["display_name"]]
@@ -97,7 +99,7 @@ enum MuseApprovals {
                 }
             }
             let hasUniqueBinding = offered.filter { $0.binding != nil }.count == 1
-            choices = offered.filter { $0.binding == nil || hasUniqueBinding }
+            choices = scopeValid ? offered.filter { $0.binding == nil || hasUniqueBinding } : []
         }
     }
 
@@ -122,7 +124,8 @@ enum MuseApprovals {
         }
 
         func stillMatches(_ raw: [String: Any], now: Int64) -> Bool {
-            guard MuseApprovals.validEnvelope(raw) else { return false }
+            guard MuseApprovals.validEnvelope(raw),
+                  MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) else { return false }
             let row = MuseApprovals.detail(raw)
             let item = Item(row)
             return row["status"] as? String == "pending" && item.id == approvalId &&
@@ -141,12 +144,10 @@ enum MuseApprovals {
         }
 
         func acknowledges(_ raw: [String: Any]) -> Bool {
-            guard MuseApprovals.validEnvelope(raw) else { return false }
+            guard MuseApprovals.validEnvelope(raw),
+                  MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) else { return false }
             let row = MuseApprovals.detail(raw)
             guard row["approval_id"] as? String == approvalId, row["decision"] as? String == decision else { return false }
-            if let receivedScope = row["session_scope_id"], receivedScope as? String != sessionScopeId { return false }
-            if let scopeDetails = row["scope"] as? [String: Any], let receivedScope = scopeDetails["session_scope_id"],
-               receivedScope as? String != sessionScopeId { return false }
             let expectedStatus = decision == "deny" ? "denied" : "approved"
             return [expectedStatus, "decided"].contains(row["status"] as? String ?? "")
         }
@@ -173,6 +174,15 @@ enum MuseApprovals {
 
     private static func detailEnvelope(_ raw: [String: Any]) -> [String: Any] {
         (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+    }
+
+    private static func sessionScopes(_ row: [String: Any]) -> [Any] {
+        [row["session_scope_id"], (row["scope"] as? [String: Any])?["session_scope_id"]].compactMap { $0 }
+    }
+
+    private static func matchesEnvelopeScope(_ raw: [String: Any], session: String) -> Bool {
+        let rows = [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }
+        return rows.flatMap(sessionScopes).allSatisfy { ($0 as? String) == session }
     }
 
     private static func validEnvelope(_ raw: [String: Any]) -> Bool {
