@@ -118,6 +118,13 @@ struct ManagerProxyPool: Codable {
         try ManagerKeychain.set(Self.key, String(decoding: JSONEncoder().encode(self), as: UTF8.self))
     }
 
+    func backupProfiles(matching ids: Set<String>) throws -> [ManagerBackup.ProxyProfile] {
+        try entries.filter { ids.contains($0.id) }.sorted { $0.id < $1.id }.map { entry in
+            let route = try ManagerProxyEndpoint(entry.uri)
+            return .init(entryId: entry.id, endpoint: route.address, requiresAuth: route.username != nil)
+        }
+    }
+
     func view(restored: [ManagerBackup.ProxyProfile]) throws -> [String: Any] {
         var rows = try entries.map { entry -> [String: Any] in
             let route = try ManagerProxyEndpoint(entry.uri)
@@ -198,13 +205,37 @@ struct ManagerProxyPool: Codable {
 
     mutating func refresh(_ id: String?) async throws -> Bool {
         let now = UInt64(Date.now.timeIntervalSince1970)
-        let due = sources.filter { source in
-            if let id { return source.id == id }
-            return now >= source.refreshedAt && now - source.refreshedAt >= 6 * 60 * 60
-        }
+        let due = id.map { id in sources.filter { $0.id == id } } ?? dueSources(now: now)
         if due.isEmpty, id != nil { throw SessionError(message: "订阅不存在") }
         for source in due { try await subscribe(source.url) }
         return !due.isEmpty
+    }
+
+    private func dueSources(now: UInt64) -> [Source] {
+        sources.filter { now < $0.refreshedAt || now - $0.refreshedAt >= 6 * 60 * 60 }
+    }
+
+    mutating func refreshDue(now: UInt64, fetch: (URL) async throws -> [String] = ManagerProxyPool.fetch)
+        async throws -> (updated: Int, failed: Int) {
+        var result = (updated: 0, failed: 0)
+        for source in dueSources(now: now) {
+            try Task.checkCancellation()
+            do {
+                guard let url = ManagerPlatform.httpsURL(source.url), url.fragment == nil else {
+                    throw SessionError(message: "订阅需要有效的 HTTPS 地址")
+                }
+                let incoming = try await fetch(url)
+                try Task.checkCancellation()
+                try replaceEntries(source: source.id, incoming: incoming)
+                if let index = sources.firstIndex(where: { $0.id == source.id }) { sources[index].refreshedAt = now }
+                result.updated += 1
+            } catch {
+                if error is CancellationError { throw error }
+                try Task.checkCancellation()
+                result.failed += 1
+            }
+        }
+        return result
     }
 
     private mutating func replaceEntries(source: String?, incoming: [String]) throws {
@@ -244,6 +275,13 @@ struct ManagerProxyPool: Codable {
         return result
     }
 
+    static func validateSubscriptionResponse(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.statusCode != 206, http.value(forHTTPHeaderField: "Content-Range") == nil else {
+            throw SessionError(message: "订阅响应不完整或异常，保留旧数据")
+        }
+    }
+
     private static func fetch(_ url: URL) async throws -> [String] {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
@@ -253,9 +291,7 @@ struct ManagerProxyPool: Codable {
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (body, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw SessionError(message: "订阅返回异常，保留旧数据")
-        }
+        try validateSubscriptionResponse(response)
         var data = Data()
         for try await byte in body {
             guard data.count < 32 * 1024 else { throw SessionError(message: "订阅过大，保留旧数据") }

@@ -266,6 +266,14 @@ class DiagnosticParserTest(unittest.TestCase):
         notification = next(failure for failure in failures if failure["fingerprint"].startswith("DH-NOTIFY/"))
         self.assertEqual(notification["relatedIssues"], [52])
 
+    def test_proxy_subscription_failure_is_parsed_alongside_cookie_events(self):
+        self.events.append(dict(self.events[-1], traceID=str(uuid.uuid4()), feature="DH-PROXY-SUB",
+                                stage="proxySubscriptionRefresh", code="operationFailed"))
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("proxySubscriptionRefresh/operationFailed", result.stdout)
+
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
         self.assertNotEqual(self.parse().returncode, 0)
