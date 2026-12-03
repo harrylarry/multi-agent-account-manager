@@ -192,6 +192,7 @@ actor AcceptanceEngine {
     private let recorder: DiagnosticRecorder
     private let build: DiagnosticBuild
     private var active: Task<[AcceptanceRun], Error>?
+    private var quarantinedResources: Set<AcceptanceResource> = []
 
     init(catalog: AcceptanceCatalog, store: AcceptanceStore,
          recorder: DiagnosticRecorder = .shared, build: DiagnosticBuild = .current) {
@@ -301,6 +302,9 @@ actor AcceptanceEngine {
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]
             var quarantined: [String: Set<AcceptanceResource>] = [:]
+            defer {
+                for resources in running.values { quarantinedResources.formUnion(resources) }
+            }
             while run.results.contains(where: { $0.outcome == nil }) {
                 if Task.isCancelled { group.cancelAll() }
                 let recorded = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0.outcome) })
@@ -315,7 +319,7 @@ actor AcceptanceEngine {
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
                     else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
                     else if !test.afterIfSelected.intersection(selectedIDs).allSatisfy({ (recorded[$0] ?? nil) != nil }) { continue }
-                    else if !cleanupBlockers.isEmpty { immediate = .init(.blocked, .cleanup) }
+                    else if !quarantinedResources.isDisjoint(with: test.resources) { immediate = .init(.blocked, .cleanup) }
                     else if [.sideEffect, .remoteRead].contains(test.kind) && !authorized.contains(test.id) {
                         immediate = .init(.blocked, .authorization)
                     }
@@ -338,6 +342,7 @@ actor AcceptanceEngine {
                 if !running.isEmpty, let (index, completion) = try await group.next() {
                     if let resources = running.removeValue(forKey: index), completion.cleanupFailed {
                         quarantined[selection[index].id] = resources
+                        quarantinedResources.formUnion(resources)
                     }
                     try finish(&run, index: index, completion: completion)
                 }
@@ -384,7 +389,10 @@ actor AcceptanceEngine {
             do { try await test.cleanup(context); return false }
             catch { return true }
         }.value
-        let verdict = cleanupFailed && first.outcome == .pass ? AcceptanceVerdict(.fail, .cleanup) : first
+        let verdict: AcceptanceVerdict
+        if cleanupFailed && first.outcome == .pass { verdict = .init(.fail, .cleanup) }
+        else if Task.isCancelled && first.outcome == .pass { verdict = .init(.cancelled, .cancellation) }
+        else { verdict = first }
         return Completion(verdict: verdict, cleanupFailed: cleanupFailed)
     }
 
