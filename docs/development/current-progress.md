@@ -1,6 +1,8 @@
 # 当前开发进度
 
-2026-12-02（北京时间）。正式 iPhone 路线是同容器 Swift。发布基线 Swift 0.2.1 (2) 为 6fef305，arm64、iOS 26.0+。公开 IPA 已核对哈希和包体。完整 PR 回归在 ff1f44c，最终主线打包在 6fef305。设备逐项待验。[Release](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46295758427) · [打包](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46298000508)
+2026-12-03（北京时间）。`main` 已合入 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区，接续基线为 `286369b`。正式 iPhone 路线仍为同容器 Swift。已发布基线 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待取得实际证据。[主线提交](https://github.com/harrylarry/multi-agent-account-manager/commit/286369b) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
+
+清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的发送诊断、Hark 隔离用例与扩展报告走独立的正式 Swift 回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47020966274)
 
 ## 当前入口
 
@@ -16,22 +18,22 @@
 | --- | --- |
 | 可直接开发 | #43/#46 把完整回复、发送归属和取样来源沿正式发送服务串联。#45 按有效规格补风险门禁、持久审计及故障回退。#41 补凭据恢复、缓存保留和旧资料夹具。#42 补受控实时完成触发、传输关联与恢复诊断。通知与后台保留生命周期和去重测试。 |
 | 可做自动化 | 继续跑正式标识下的备份事务、启动迁移、发送台账中断和不重放、账号 UI、审批回执、订阅刷新、协议回放与解析器。用两个隔离版本准备覆盖和回退演练。查看本分支 `swift-host.yml` 和 `isolated-migration-pair.yml`。 |
-| 可做合并准备 | #53 门禁通过后单独合入。M2 当前 #53 基线的流水线冲突已在 `verify/issue-52-m2-current-base` 解决，实际主线合入后再验证。#45、#47、#48 已有独立 CI，合并以产品提交和对应回归为增量，集中验证树只纳入这些代码和测试。#51 继续暂缓合并。 |
+| 可做合并准备 | #56 相对 `286369b` 只剩审批服务和对应测试，组合树等同已通过的树。核对精确 HEAD 的原生附件与预览构建后按已有授权合入。#58、#59、#63、#64、#65、#66、#69、#70 可与当前 main 无冲突组合，完成各自门禁后集中呈报。 |
 | 需要外部证据 | #41 日用同容器需原签名及恢复演练，隔离演练使用测试标识。#42 线上实时完成需受控事件。#43/#45/#46/#49 真实发送、审批及指纹需授权隔离账号和完整回执。代理 DNS 与故障阻断需独立观察，继续 `UNVERIFIED`。发布和其余功能 PR 分别受现有授权约束。 |
 
 1. 在独立分支推进 [#52 真机自动化验收、结构化诊断与反馈闭环](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。首个闭环将设备运行、功能 ID、提交与 IPA SHA、脱敏诊断和可重跑证据关联起来。
 2. 用已有体系优先推进 Swift 正式集成和遗留缺口。#41–#49 全部保留，按对应候选和场景回填。新增产品范围继续等裁决。
-3. [#44](https://github.com/harrylarry/multi-agent-account-manager/issues/44) 的已提交修复继续独立验证。Apple Runner 排队时记录阻断，#52 可以从合入审计文档后的 main 先行开发。
+3. [#44](https://github.com/harrylarry/multi-agent-account-manager/issues/44) 的修复已随 #51 合入。保留原容器签名、数据读回和覆盖回退的独立验收。
 
 ## #52 里程碑
 
 | 里程碑 | 状态与验收门禁 |
 | --- | --- |
-| M1 结构化诊断 | `DEVICE_VERIFIED`（独立预览的 Cookie 诊断与私有交接）。Swift 0.2.1 (2) / `ea301907de0fd56d67d01717adad43d580a5b35d` 的原生 CI 通过 29 项 XCTest、7 项 XCUITest 和 Swift ZIP 解析。真实 iPhone 导出的 24 条事件包含两次完整预览，重启前写入、重启后导出。外域拒绝在 `validateInput`，`decodeInput` 是最后成功阶段。下载的未签名 IPA SHA-256 与随附文件一致，实际侧载签名仍为 `UNVERIFIED`。原 PR 的对照作业曾被取消。以原 PR HEAD `90a35c5` 运行的三组旧版管理页测试均通过，草稿合并待授权。[旧版分组 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710233447)[草稿 PR #53](https://github.com/harrylarry/multi-agent-account-manager/pull/53) · [原生 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46653072231/job/142662350857) · [#54](https://github.com/harrylarry/multi-agent-account-manager/issues/54) |
-| M2 验收引擎 | Swift CI 通过，独立草稿 PR 待创建。提交 `eb952e0a02b7381b17a9323db2d047e2b944a4ad` 的 iOS 26.2 XCTest、Cookie 验收界面的启动与重启回归、v1/v2 Swift ZIP 解析通过。注册、依赖、互斥、授权、超时、取消、中断持久化、清理与失败隔离均有自动化验证。[验收引擎契约](../acceptance/acceptance-engine.md) · [CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46667766903) |
+| M1 结构化诊断 | #53 已合入。独立预览 `ea30190` 的两次 Cookie 预览、外域拒绝、重启持久与私有文件交接为 `DEVICE_VERIFIED`。扩展格式增加脱敏协议事件、原生阶段耗时和导出时账号聚合状态，Linux 解析器通过 19 项。新版 Swift 导出与真实签名分别待验。[验收与格式](../acceptance/diagnostics-m1.md) · [#54](https://github.com/harrylarry/multi-agent-account-manager/issues/54) |
+| M2 验收引擎 | #55 已合入。独立预览 `4c23d28` 的本机取消、强退后状态保留、清理隔离和重测有真机证据。新版 Linux 回放补验写盘失败、清理期间取消与时钟回拨，真实远端副作用仍走各业务的授权和取证。[验收引擎契约](../acceptance/acceptance-engine.md) · [组合 Linux CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47020483062) |
 | M3 核心业务 | M3-A 独立预览构建 `e4f706b` 已有真机回执。本机 Muse 账号、原生额度、授权后的 VM、认证、Noise、Ping，以及依赖阻断与独立 Cookie 用例通过。运行中取消等未观察场景分别待验。[M3-A 验收](../acceptance/muse-basics-m3a.md) · [CI 与预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46676437136)。M3-B/C/D 保留代理和独立出口、同步、发送台账、ACK、回复与指纹。 |
-| M4 全功能验收 | 待推进。账号、凭据、迁移、备份、通知、后台、审批和人工辅助取证。 |
-| M5 CI 与维护 | 待推进。变更影响、定向回归、真机 Runner 接口、稳定错误指纹、故障归属和 Issue 联动。 |
+| M4 全功能验收 | #57 分组与时区已合入。#63 增加代理凭据读回，通知、前台订阅、审批审计以及覆盖与恢复保留各自的独立门禁。已有双代隔离迁移包用于签名和数据演练。 |
+| M5 CI 与维护 | 变更影响、稳定错误指纹和批次依赖已可解析，#64 补诊断工具变更的保守 CI 分类。真机 Runner 接口、正式故障归属和完整接续证据继续沿 #52 维护。 |
 
 M3-B 首批代理与 M2 中断演练纳入同一批次。报告格式支持批次索引、独立 run ID、授权范围和一键导出。HTTP、HTTPS、SOCKS5、原生和非持久 WebKit 探测、授权后的 Muse 额度与网关已接入。实际设备结果、正式账号 WebView、网页额度回退、DNS 泄漏与故障出站、重启和代理切换留独立证据。候选功能提交 `3a54f5d` 的 Swift 模拟器作业退出 65，`cc92c76` 再现，未产出 IPA。`467fd82` 的设备编译也失败，独立作业确认为诊断包初始化在 manifest 赋值前捕获 self。`d7237eb` 修正后通过独立 arm64 编译，完整模拟器作业随后取消。`4c23d28` 已通过独立设备作业，构建了未签名的 arm64 IPA 并生成 SHA-256 文件。相同 SHA 的 Swift 模拟器 XCTest、XCUITest 与真实 Swift 生成的日常、单次、批次 ZIP 解析通过。独立预览真机已验证 M2 本机取消、强退恢复及哨兵未见重放、清理隔离和定向重测。三种代理在绑定阶段阻断，实际出口未验证。[脱敏真机回执](../acceptance/proxy-batch-m3b.md#独立预览真机回执2026-12-02)#53 原版管理页首次复跑失败，二次整套复跑取消，拆分为三组后全部通过。#51 临时集成树的旧版对照二次复跑通过。[M3-B 批次指南](../acceptance/proxy-batch-m3b.md) · [当前 Swift CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233) · [独立预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710140233/artifacts/15521666043) · [已定位的编译错误](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46707314589/job/142858289868) · [旧版管理页首次复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46693276137) · [#53 旧版分组复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46710233447)
 
