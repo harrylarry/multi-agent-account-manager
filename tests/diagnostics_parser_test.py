@@ -216,6 +216,27 @@ class DiagnosticParserTest(unittest.TestCase):
         self.write_zip(run=run)
         self.assertNotEqual(self.parse().returncode, 0)
 
+    def test_historical_triage_preserves_execution_build_and_catalog_without_events(self):
+        self.manifest["schemaVersion"] = 2
+        self.manifest["build"] = dict(self.manifest["build"], gitSHA="fe" * 20, testCatalogVersion=2)
+        self.events = []
+        run_build = dict(self.manifest["build"], gitSHA=SHA, testCatalogVersion=1)
+        result = {"testID": "DH-LOCAL-01", "traceID": str(uuid.uuid4()), "feature": "DH-COOKIE",
+                  "issue": 54, "version": 1, "kind": "local", "outcome": "PASS",
+                  "startedAt": 1000, "finishedAt": 1100, "blockingTests": [], "cleanupFailed": False}
+        run = {"id": str(uuid.uuid4()), "schemaVersion": 1, "build": run_build,
+               "startedAt": 999, "finishedAt": 1100, "results": [result]}
+        self.write_zip(run=run)
+
+        parsed = self.parse("--triage-json")
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        output = json.loads(parsed.stdout)
+        self.assertEqual((output["exportBuild"], output["exportCatalog"]), ("fe" * 20, 2))
+        self.assertEqual((output["runBuild"], output["runCatalog"]), (SHA, 1))
+        self.assertEqual(output["failures"], [])
+        self.assertIn(f"Run build: {SHA} · catalog 1", self.parse().stdout)
+        self.assertIn("Build SHA mismatch", self.parse("--require-sha", "fe" * 20).stderr)
+
 
     def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):
         run_id = str(uuid.uuid4()).upper()

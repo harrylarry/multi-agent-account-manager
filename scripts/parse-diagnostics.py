@@ -344,7 +344,12 @@ def triage(manifest, events):
                         "cleanupFailed": case["cleanupFailed"],
                         "fingerprint": failure_fingerprint(linked) if linked else None,
                         "failureKey": failure_key(case, events)})
-    return {"schemaVersion": 1, "exportBuild": manifest["build"].get("gitSHA") or "UNVERIFIED",
+    export_build = manifest["build"]
+    run_build = run["build"] if run else {}
+    return {"schemaVersion": 1, "exportBuild": export_build.get("gitSHA") or "UNVERIFIED",
+            "exportCatalog": export_build["testCatalogVersion"],
+            "runBuild": (run_build.get("gitSHA") or "UNVERIFIED") if run else None,
+            "runCatalog": run_build.get("testCatalogVersion"),
             "scenario": context.get("scenario"), "recordedAuthorizedTests": context.get("authorizedTests"),
             "retestCandidates": retests(run) if run else [],
             "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
@@ -362,7 +367,7 @@ def describe(manifest, events):
     if warning := manifest.get("persistenceIssue"):
         lines.append(f"Journal: {warning}")
     if run := manifest.get("acceptanceRun"):
-        lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")}')
+        lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")} · catalog {run["build"]["testCatalogVersion"]}')
         if context := run.get("batch"):
             tests = ", ".join(context["authorizedTests"]) or "none"
             lines.append(f'Scenario: {context["scenario"]} · authorized tests: {tests}')

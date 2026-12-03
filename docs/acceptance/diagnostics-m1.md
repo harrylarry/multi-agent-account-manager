@@ -26,6 +26,7 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 - 两条完整 trace 均应从点击进入。成功路径完成读入、解码、校验。外域样本在 `validateInput` 失败，最后成功阶段为 `decodeInput`，代码为 `domainOutsideProvider`。
 - 应观察到重开后的新进程及重开前的两条记录。设备、系统、构建 SHA、IPA 哈希和实际安装方式分别核对。
 - 检查 ZIP 无输入、日志自由文本或真实账号标识。完成真实交接及解析后才标为 `DEVICE_VERIFIED`。Swift XCTest、模拟器和解析器合成数据只作为 E2 证据。
+- 自动归档历史验收使用 `--triage-json` 中的 `runBuild` 和 `runCatalog` 标识实际运行。导出应用的构建和清单记录在 `exportBuild` 和 `exportCatalog`，日常报告的运行字段为空。需要同构建证据时，`--require-sha` 和 `--require-catalog` 一并检查导出应用、运行和事件。
 
 ## ZIP 格式 v1
 
