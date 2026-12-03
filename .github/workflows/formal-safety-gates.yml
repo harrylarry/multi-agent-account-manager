@@ -1,0 +1,69 @@
+name: Verify native safety changes at the reviewed SHA
+
+on:
+  push:
+    branches: ['verify/issue-52-hark-ownership']
+    paths: ['.github/workflows/formal-safety-gates.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  safety:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      REVIEWED_SHA: 0c69b9854763fdd162f22c158b3a4d3582e42342
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REVIEWED_SHA }}
+          persist-credentials: false
+      - name: Generate the formal Swift project at the exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project-formal-safety.yml
+          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
+              swift-host/project.yml > "$spec"
+          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
+          xcodegen generate --spec "$spec"
+      - name: Run native safety XCTest with isolated fixtures
+        run: |
+          project=swift-host/DiehaoManager.xcodeproj
+          destinations="$RUNNER_TEMP/formal-safety-destinations.txt"
+          xcodebuild -project "$project" -scheme DiehaoManager ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES \
+            -showdestinations > "$destinations" 2>&1
+          device=$(sed -nE '/Available destinations/,/Ineligible destinations/{
+            /platform:iOS Simulator.*OS:26\.2.*name:iPhone/{
+              s/.*id:([[:xdigit:]-]{36}),.*/\1/p
+              q
+            }
+          }' "$destinations")
+          if [[ -z "$device" ]]; then
+            cat "$destinations"
+            exit 1
+          fi
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project "$project" -scheme DiehaoManager -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests -resultBundlePath "$RUNNER_TEMP/FormalSafety.xcresult" \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - name: Compile the formal unsigned iPhoneOS application
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/FormalSafety" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS build
+          app="$RUNNER_TEMP/FormalSafety/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: formal-safety-xcresult
+          path: ${{ runner.temp }}/FormalSafety.xcresult
+          if-no-files-found: ignore
