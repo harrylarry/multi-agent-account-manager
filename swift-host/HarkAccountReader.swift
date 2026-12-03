@@ -9,6 +9,10 @@ struct HarkAccountReader {
     private let session: URLSession
     private let timeout: TimeInterval
 
+    static func accountTimezone(_ configured: String?, device: TimeZone = .current) -> String {
+        configured ?? device.identifier
+    }
+
     init(timezone: String, cookies: [[String]], proxy: AccountProxyConfig?, uuid: String, timeout: TimeInterval) throws {
         guard !timezone.isEmpty, timezone.utf8.count <= 96, timezone.utf8.allSatisfy({
             Self.isIdentifierByte($0) || [47, 43].contains($0)
