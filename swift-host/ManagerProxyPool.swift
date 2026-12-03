@@ -275,6 +275,13 @@ struct ManagerProxyPool: Codable {
         return result
     }
 
+    static func validateSubscriptionResponse(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.statusCode != 206, http.value(forHTTPHeaderField: "Content-Range") == nil else {
+            throw SessionError(message: "订阅响应不完整或异常，保留旧数据")
+        }
+    }
+
     private static func fetch(_ url: URL) async throws -> [String] {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 12
@@ -284,9 +291,7 @@ struct ManagerProxyPool: Codable {
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (body, response) = try await session.bytes(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw SessionError(message: "订阅返回异常，保留旧数据")
-        }
+        try validateSubscriptionResponse(response)
         var data = Data()
         for try await byte in body {
             guard data.count < 32 * 1024 else { throw SessionError(message: "订阅过大，保留旧数据") }
