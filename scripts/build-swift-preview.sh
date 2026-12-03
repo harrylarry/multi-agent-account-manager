@@ -6,13 +6,18 @@ if [[ "${1:-}" == --diagnostics ]]; then
 fi
 
 build_sha=$(git rev-parse HEAD)
+preview_bundle_id=com.ldjx.accountmanager.migration-preview
 xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$RUNNER_TEMP/SwiftPreview" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-  DIEHAO_GIT_SHA="$build_sha" "$@" build
+  DIEHAO_GIT_SHA="$build_sha" "$@" PRODUCT_BUNDLE_IDENTIFIER="$preview_bundle_id" build
 
 app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app"
-test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+actual_bundle_id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+if [[ "$actual_bundle_id" != "$preview_bundle_id" ]]; then
+  echo "Preview app bundle identifier is $actual_bundle_id; expected $preview_bundle_id." >&2
+  exit 1
+fi
 test "$(lipo -archs "$app/DiehaoManager")" = arm64
 test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
 test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0

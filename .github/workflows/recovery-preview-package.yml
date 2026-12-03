@@ -1,0 +1,65 @@
+name: Package the reviewed isolated Swift preview
+
+on:
+  push:
+    branches: ['verify/issue-52-recovery-packaging']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  packaging:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      REVIEWED_SHA: d1e530757ab647b74dd129fc85e5f65bf4818b10
+      REVIEWED_RUN: 47001820540
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact source and previous native regression
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor "$REVIEWED_SHA" HEAD
+          git diff --quiet "$REVIEWED_SHA" HEAD -- . \
+            ':(exclude)scripts/build-swift-preview.sh' ':(exclude).github/workflows/recovery-preview-package.yml'
+          git diff --check "$REVIEWED_SHA" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REVIEWED_RUN" > "$RUNNER_TEMP/reviewed-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REVIEWED_RUN/jobs?per_page=100" > "$RUNNER_TEMP/reviewed-jobs.json"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          directory = Path(os.environ["RUNNER_TEMP"])
+          run = json.loads((directory / "reviewed-run.json").read_text())
+          assert run["status"] == "completed" and run["head_sha"] == os.environ["REVIEWED_SHA"]
+          jobs = json.loads((directory / "reviewed-jobs.json").read_text())["jobs"]
+          required = ("sync-state-regression", "hark-sse-replay", "diagnostics-parser", "acceptance-impact")
+          assert all(any(job["name"] == name and job["conclusion"] == "success" for job in jobs) for name in required)
+          (native,) = (job for job in jobs if job["name"] == "native-manager")
+          steps = {step["name"]: step["conclusion"] for step in native["steps"]}
+          for name in ("Test native manager and UIKit navigation",
+                       "Compare Swift fingerprint scoring with the original Rust reference vector",
+                       "Compile formal Muse and Hark integration for iPhoneOS"):
+              assert steps.get(name) == "success", name
+          assert steps.get("Build unsigned Swift preview IPA") == "failure"
+          PY
+      - name: Build an isolated IPA after generating the formal application project
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project-formal-package-test.yml
+          sed 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' swift-host/project.yml > "$spec"
+          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
+          xcodegen generate --spec "$spec"
+          bash scripts/build-swift-preview.sh --diagnostics
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-swift-preview-unsigned
+          path: ${{ runner.temp }}/diehao-swift-preview-unsigned.ipa*
+          if-no-files-found: error
