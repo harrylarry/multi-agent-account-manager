@@ -486,7 +486,10 @@ final class NativeManager: ObservableObject {
         guard eligibleKeys.contains(account.key) else { throw SessionError(message: "账号已不可用。") }
         let timezone = account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone
         switch stage {
-        case .quota: try await refreshQuota(account)
+        case .quota:
+            guard try await refreshQuota(account) else {
+                throw SessionError(message: "本次未观测到额度使用量。")
+            }
         case .unread:
             _ = try await sessions.refreshUnread(provider: account.provider, uuid: account.id, timezone: timezone)
         case .tasks:
@@ -501,7 +504,6 @@ final class NativeManager: ObservableObject {
         }
     }
 
-    @discardableResult
     func refreshQuota(_ account: Account) async throws -> Bool {
         if account.provider == "muse" {
             let file = try ManagerAccountFile.load(sessions.accountFile)
