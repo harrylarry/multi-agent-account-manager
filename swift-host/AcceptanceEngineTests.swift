@@ -49,9 +49,17 @@ final class AcceptanceEngineTests: XCTestCase {
         let engine = try engine(root, plan.catalog.cases)
         let runs = try await engine.runBatch([plan])
         let run = try XCTUnwrap(runs.first)
-        XCTAssertEqual(Set(run.results.map(\.testID)), plan.selected)
-        XCTAssertEqual(run.results.map(\.outcome), [.pass, .pass, .pass, .pass])
-        XCTAssertTrue(run.results.allSatisfy { !$0.cleanupFailed })
+        let expected: Set<String> = [
+            "DH-SEND-LEDGER-01", "DH-ROOM-CLEANUP-LOCAL-01", "DH-RECONCILE-MATCH-01",
+            "DH-BACKUP-CODEC-01", "DH-BACKUP-RESTORE-LOCAL-01", "DH-ACCOUNT-ROUTING-01",
+        ]
+        XCTAssertEqual(plan.selected, expected)
+        XCTAssertEqual(run.results.count, expected.count)
+        XCTAssertEqual(Set(run.results.map(\.testID)), expected)
+        for result in run.results {
+            XCTAssertEqual(result.outcome, .pass, result.testID)
+            XCTAssertFalse(result.cleanupFailed, result.testID)
+        }
         XCTAssertEqual(run.batch?.authorizedTests, [])
     }
 
