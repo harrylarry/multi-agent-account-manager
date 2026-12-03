@@ -39,6 +39,7 @@ final class ManagerSendLedger {
         var error: String?
         let kind: Kind
         let missionID: String?
+        let harkMainDigest: String?
 
         enum CodingKeys: String, CodingKey {
             case sendID = "send_id"
@@ -47,6 +48,7 @@ final class ManagerSendLedger {
             case digest, status, error, kind
             case startedAt = "started_at_ms"
             case missionID = "mission_id"
+            case harkMainDigest = "hark_main_digest"
         }
     }
 
@@ -94,20 +96,20 @@ final class ManagerSendLedger {
         }
     }
 
-    func hasHarkIsolationProof(account: String) -> Bool {
+    func hasHarkIsolationProof(account: String, mainDigest: String) -> Bool {
         !unavailable && journal.attempts.contains {
-            $0.accountID == account && $0.kind == .harkVerified && $0.status == .confirmed
+            $0.accountID == account && $0.kind == .harkVerified && $0.status == .confirmed && $0.harkMainDigest == mainDigest
         }
     }
 
-    func begin(account: String, kind: Kind, text: String, conversation: String) throws -> Entry {
+    func begin(account: String, kind: Kind, text: String, conversation: String, harkMainDigest: String? = nil) throws -> Entry {
         guard pending(account: account, kind: kind, text: text) == nil,
               !journal.attempts.contains(where: { $0.accountID == account && [.prepared, .inFlight].contains($0.status) }) else {
             throw SessionError(message: "该账号已有待核对的发送")
         }
         let entry = Entry(sendID: UUID().uuidString.lowercased(), accountID: account,
             conversationID: conversation, digest: Self.digest(text), startedAt: UInt64(Date.now.timeIntervalSince1970 * 1_000),
-            status: .prepared, error: nil, kind: kind, missionID: nil)
+            status: .prepared, error: nil, kind: kind, missionID: nil, harkMainDigest: harkMainDigest)
         var next = journal
         next.attempts.append(entry)
         try save(next)

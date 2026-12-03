@@ -1518,7 +1518,7 @@ async function callCommand(
     // another command is in flight is queued (only the latest one
     // matters) and runs as soon as the current command finishes;
     // other commands keep the old drop behavior.
-    if (cmd === "switch_account" || cmd === "open_muse_thread") {
+    if (cmd === "switch_account" || cmd === "open_muse_thread" || cmd === "open_hark_thread") {
       pendingSwitch = { cmd, args, optimisticTarget };
       if (optimisticTarget) {
         optimisticSwitching = optimisticTarget;

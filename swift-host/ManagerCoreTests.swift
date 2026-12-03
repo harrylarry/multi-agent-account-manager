@@ -165,6 +165,37 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let scopedMain = "hark-fixture-main"
+        let scope = ManagerSendLedger.digest(scopedMain)
+        let otherScope = ManagerSendLedger.digest("other-fixture-main")
+        let ledger = ManagerSendLedger(accountFile: file)
+
+        let old = try ledger.begin(account: account, kind: .harkVerified, text: "legacy", conversation: "new")
+        try ledger.transition(old.sendID, to: .inFlight, conversation: "legacy-project")
+        try ledger.transition(old.sendID, to: .confirmed)
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+
+        let proof = try ledger.begin(account: account, kind: .harkVerified, text: "scoped", conversation: "new",
+                                     harkMainDigest: scope)
+        try ledger.transition(proof.sendID, to: .inFlight, conversation: "isolated-project")
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+        try ledger.transition(proof.sendID, to: .confirmed)
+
+        let restarted = ManagerSendLedger(accountFile: file)
+        XCTAssertTrue(restarted.hasHarkIsolationProof(account: account, mainDigest: scope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: account, mainDigest: otherScope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: other, mainDigest: scope))
+        let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
+        XCTAssertFalse(journal.contains(scopedMain))
+    }
+
+    @MainActor
     func testLegacySendLedgerRemovesRoomEntriesAndPreservesOrdinaryUnknown() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -743,7 +774,118 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
     }
 
+    func testHarkProofRequiresOwnedCompleteText() {
+        var tracker = HarkReplyTracker(conversation: "sample", requiresScopedCompletion: true)
+        let unscoped = #"{"type":"snapshot","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed","text":"sample text"}}}}"#
+        tracker.apply(Data(unscoped.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let empty = #"{"type":"snapshot","conversationId":"sample","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed"}}}}"#
+        tracker.apply(Data(empty.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let complete = unscoped.replacingOccurrences(of: #""data":{"messages""#, with: #""conversationId":"sample","data":{"messages""#)
+        tracker.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == "sample text" && tracker.completedText("another-send") == nil)
+        for field in [#""conversation_id":"another""#, #""isStreaming":true"#, #""messageId":"another-send""#] {
+            var contradicted = tracker
+            let frame = complete.replacingOccurrences(of: #""role":"assistant""#,
+                                                       with: #""role":"assistant","# + field)
+            contradicted.apply(Data(frame.utf8), polling: true)
+            XCTAssertTrue(contradicted.rejectedFrame && contradicted.completedText("r") == nil,
+                         "A contradictory message row left an earlier completion usable as proof")
+        }
+        var conflictingTerminal = tracker
+        conflictingTerminal.apply(Data(complete.replacingOccurrences(of: #""completed""#, with: #""failed""#).utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A conflicting terminal state left the earlier completion usable as proof")
+        conflictingTerminal.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A later clean observation cannot replace contradictory evidence")
+        tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+    }
+
+    func testHarkSendReceiptRequiresExactNonContradictoryOwnership() {
+        func accepted(_ row: [String: Any]) -> Bool {
+            HarkAccountReader.matchesSendReceipt(row, conversation: "thread", sendID: "send", responseID: "reply")
+        }
+        XCTAssertTrue(accepted(["responseMessageId": "reply"]))
+        XCTAssertTrue(accepted(["conversation_id": "thread", "idempotency_key": "send"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "userMessageId": "unrelated"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "conversation_id": "other", "responseMessageId": "reply"]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "response_message_id": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "responseMessageId": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "idempotency_key": 1]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "success": false]))
+    }
+
+    func testHarkReadOnlyReconciliationRequiresAnExplicitlyOwnedReply() {
+        var proof = HarkReplyTracker(conversation: "thread", requiresScopedCompletion: true)
+        proof.apply(Data(#"{"type":"snapshot","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#.utf8),
+                    polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+        let scoped = #"{"type":"snapshot","conversationId":"thread","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#
+        proof.apply(Data(scoped.utf8), polling: true)
+        XCTAssertTrue(proof.sawOwnedReply("reply"))
+        XCTAssertFalse(proof.sawOwnedReply("other"))
+        XCTAssertNil(proof.completedText("reply"))
+
+        let conflict = scoped.replacingOccurrences(of: #""role":"assistant""#,
+                                                   with: #""role":"assistant","conversation_id":"other""#)
+        proof.apply(Data(conflict.utf8), polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+    }
+
+    func testBoundedHarkRecoveryRead() async throws {
+        enum Rejection: Error { case authorization }
+        var attempts = 0
+        let result = try await HarkRecoveryRead.poll(pause: {}) {
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return 200
+        }
+        XCTAssertTrue(result == 200 && attempts == 2)
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw URLError(.timedOut)
+            }
+            XCTFail("A persistent network failure was treated as success")
+        } catch let error as URLError { XCTAssertTrue(error.code == .timedOut && attempts == 2) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw Rejection.authorization
+            }
+            XCTFail("An authorization failure was treated as success")
+        } catch Rejection.authorization { XCTAssertTrue(attempts == 1) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: { throw CancellationError() }) {
+                attempts += 1
+                return 200
+            }
+            XCTFail("A cancelled recovery issued a request")
+        } catch is CancellationError { XCTAssertTrue(attempts == 0) }
+    }
+
+    func testHarkTimezoneUsesDeviceOnlyWhenNoAccountTimezoneIsConfigured() throws {
+        let device = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        XCTAssertEqual(HarkAccountReader.accountTimezone(nil, device: device), "Asia/Shanghai")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("America/New_York", device: device), "America/New_York")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("UTC", device: device), "UTC")
+    }
+
     func testHarkReadResponseValidation() throws {
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["main": ["id": "fixture-main"]]), "fixture-main")
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": "fixture-main"]), "fixture-main")
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "main": ["id": "other"]]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": 7]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "ok": false]))
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
         XCTAssertEqual(HarkAccountReader.unreadCount(["result": ["unread_count": NSNumber(value: 3)]]), NSNumber(value: 3))

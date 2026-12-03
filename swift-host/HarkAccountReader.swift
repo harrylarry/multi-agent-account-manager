@@ -9,6 +9,10 @@ struct HarkAccountReader {
     private let session: URLSession
     private let timeout: TimeInterval
 
+    static func accountTimezone(_ configured: String?, device: TimeZone = .current) -> String {
+        configured ?? device.identifier
+    }
+
     init(timezone: String, cookies: [[String]], proxy: AccountProxyConfig?, uuid: String, timeout: TimeInterval) throws {
         guard !timezone.isEmpty, timezone.utf8.count <= 96, timezone.utf8.allSatisfy({
             Self.isIdentifierByte($0) || [47, 43].contains($0)
@@ -116,14 +120,23 @@ struct HarkAccountReader {
         }
     }
 
-    private func mainID() async throws -> String {
+    func mainID() async throws -> String {
         let raw = try await read("/conversations/main", items: [URLQueryItem(name: "timezone", value: timezone)])
-        let row = raw as? [String: Any] ?? [:]
-        guard let main = Self.projectID(row) ?? ((row["main"] as? [String: Any])?["id"] as? String),
-              Self.validID(main) else {
+        guard let row = raw as? [String: Any], let main = Self.authenticatedMainID(row) else {
             throw SessionError(message: "Hark 主会话不可核验")
         }
         return main
+    }
+
+    static func authenticatedMainID(_ row: [String: Any]) -> String? {
+        guard row["ok"] as? Bool != false, row["success"] as? Bool != false,
+              row["error"] == nil || row["error"] is NSNull else { return nil }
+        let claims = [row["conversationId"], row["conversation_id"], row["id"],
+                      (row["conversation"] as? [String: Any])?["id"], (row["main"] as? [String: Any])?["id"]]
+            .compactMap { $0 }.filter { !($0 is NSNull) }
+        guard let id = claims.first as? String, validID(id),
+              claims.allSatisfy({ ($0 as? String) == id }) else { return nil }
+        return id
     }
 
     private func syncItems(_ thread: String) -> [URLQueryItem] {
@@ -132,9 +145,9 @@ struct HarkAccountReader {
                 ("dial", "initial")].map { URLQueryItem(name: $0.0, value: $0.1) }
     }
 
-    private func poll(_ thread: String) async throws -> (frames: [String], status: Int) {
+    private func poll(_ thread: String, recoverySession: URLSession? = nil) async throws -> (frames: [String], status: Int) {
         let items = syncItems(thread) + [URLQueryItem(name: "first", value: "1")]
-        let (json, status) = try await readJSON("/sync/poll", items: items)
+        let (json, status) = try await readJSON("/sync/poll", items: items, recoverySession: recoverySession)
         guard let frames = (json as? [String: Any])?["frames"] as? [String] else {
             throw SessionError(message: "Hark poll 未返回 frames")
         }
@@ -145,7 +158,11 @@ struct HarkAccountReader {
         let thread = try await mainID()
         let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic)
         let streamEnd = await withTaskGroup(of: String.self) { group in
-            group.addTask { await streamReplies(thread, collector: captured) }
+            group.addTask {
+                await HarkRecoveryRead.reconnect(interrupted: { await captured.markInterrupted() }) {
+                    await streamReplies(thread, collector: captured)
+                }
+            }
             group.addTask {
                 do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
                 return "observation_window"
@@ -155,15 +172,26 @@ struct HarkAccountReader {
         }
         try Task.checkCancellation()
         var tracker = await captured.tracker
+        let interrupted = await captured.interrupted
         var output: [String: Any] = ["streamEnd": streamEnd]
         if diagnostic {
             output["restStatus"] = 200
             output["sseStatus"] = await captured.status as Any? ?? NSNull()
             output["sseFrames"] = await captured.frames
+            output["sseInterrupted"] = interrupted
         }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
-            let result = try await poll(thread)
+            let result: (frames: [String], status: Int)
+            if interrupted || HarkRecoveryRead.needsRecovery(after: streamEnd) {
+                let configuration = session.configuration
+                configuration.waitsForConnectivity = false
+                let recovery = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+                defer { recovery.invalidateAndCancel() }
+                result = try await HarkRecoveryRead.poll { try await poll(thread, recoverySession: recovery) }
+            } else {
+                result = try await poll(thread)
+            }
             output["pollStatus"] = result.status
             if diagnostic { output["pollFrames"] = result.frames.count }
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
@@ -189,6 +217,7 @@ struct HarkAccountReader {
         private(set) var tracker: HarkReplyTracker
         private(set) var status: Int?
         private(set) var frames = 0
+        private(set) var interrupted = false
 
         init(conversation: String, collectsReplies: Bool) {
             var observed = HarkReplyTracker(conversation: conversation)
@@ -196,6 +225,7 @@ struct HarkAccountReader {
             tracker = observed
         }
         func response(_ status: Int) { self.status = status }
+        func markInterrupted() { interrupted = true }
         func consume(_ frame: Data) {
             tracker.apply(frame, polling: false)
             frames += 1
@@ -210,31 +240,18 @@ struct HarkAccountReader {
             await collector.response(status)
             if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
             guard (200..<300).contains(status) else { return "Hark SSE HTTP \(status)" }
-            var line = Data()
-            var frame = Data()
-            var skip = false
+            var frames = HarkSSEFrames()
             var observed = 0
             for try await byte in bytes {
                 observed += 1
                 guard observed <= 4 * 1024 * 1024 else { return "Hark SSE 响应超出诊断容量" }
-                if byte != 10 {
-                    if line.count < 1_048_576 { line.append(byte) } else { skip = true }
-                    continue
-                }
-                if line.last == 13 { line.removeLast() }
-                if line.isEmpty {
-                    if !skip && !frame.isEmpty { await collector.consume(frame) }
-                    frame.removeAll(keepingCapacity: true)
-                    skip = false
-                } else if !skip && line.starts(with: Data("data:".utf8)) {
-                    var value = line.dropFirst(5)
-                    if value.first == 32 { value = value.dropFirst() }
-                    if !frame.isEmpty { frame.append(10) }
-                    if frame.count + value.count <= 1_048_576 { frame.append(contentsOf: value) } else { skip = true }
-                }
-                line.removeAll(keepingCapacity: true)
+                if let frame = try frames.consume(byte), !frame.isEmpty { await collector.consume(frame) }
             }
-            return "closed"
+            return frames.hasUndispatchedData ? "incomplete_frame" : "closed"
+        } catch is HarkSSEFrames.LimitExceeded {
+            return "Hark SSE 响应超出诊断容量"
+        } catch where HarkRecoveryRead.isTransient(error) {
+            return "network_interruption"
         } catch {
             return "Hark SSE 连接已停止"
         }
@@ -260,9 +277,12 @@ struct HarkAccountReader {
         try await readJSON(path, items: items).value
     }
 
-    func allocateConversation(beforeAllocation: @MainActor () throws -> Void) async throws -> String {
+    func allocateConversation(expectedMain: String? = nil, beforeAllocation: @MainActor () throws -> Void) async throws -> String {
         let previous = try Self.projects(await read("/conversations"))
         let main = try await mainID()
+        guard expectedMain == nil || expectedMain == main else {
+            throw SessionError(message: "Hark 主会话已变化，尚未新建隔离会话")
+        }
         let title = "新对话 " + UUID().uuidString.prefix(8).lowercased()
         try await beforeAllocation()
         try Task.checkCancellation()
@@ -291,34 +311,44 @@ struct HarkAccountReader {
         let response = try await readJSON("/messages/send", items: [.init(name: "cid", value: conversation)],
             body: ["timezone": timezone, "conversationId": conversation, "message": text,
                    "idempotencyKey": sendID, "responseMessageId": reply])
-        guard let row = response.value as? [String: Any], row["ok"] as? Bool != false,
-              row["success"] as? Bool != false, row["error"] == nil || row["error"] is NSNull else { return false }
-        let scope = row["conversationId"] as? String ?? row["conversation_id"] as? String
-        guard scope == nil || scope == conversation else { return false }
-        return row["responseMessageId"] as? String == reply || row["response_message_id"] as? String == reply ||
-            row["idempotencyKey"] as? String == sendID ||
-            (scope == conversation && (row["userMessageId"] as? String)?.isEmpty == false)
+        guard let row = response.value as? [String: Any] else { return false }
+        return Self.matchesSendReceipt(row, conversation: conversation, sendID: sendID, responseID: reply)
+    }
+
+    static func matchesSendReceipt(_ row: [String: Any], conversation: String, sendID: String, responseID: String) -> Bool {
+        guard row["ok"] as? Bool != false, row["success"] as? Bool != false,
+              row["error"] == nil || row["error"] is NSNull else { return false }
+        let scopes = [row["conversationId"], row["conversation_id"]].compactMap { $0 }
+        let replies = [row["responseMessageId"], row["response_message_id"]].compactMap { $0 }
+        let sends = [row["idempotencyKey"], row["idempotency_key"]].compactMap { $0 }
+        guard scopes.allSatisfy({ ($0 as? String) == conversation }),
+              replies.allSatisfy({ ($0 as? String) == responseID }),
+              sends.allSatisfy({ ($0 as? String) == sendID }) else { return false }
+        return !replies.isEmpty || !sends.isEmpty
     }
 
     func reconcile(conversation: String, sendID: String) async throws -> Bool {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return false }
-        return try await replyTracker(conversation).sawReply(id)
+        return try await replyTracker(conversation, requiresScopedCompletion: true).sawOwnedReply(id)
     }
 
     func fingerprintReply(conversation: String, sendID: String, cancellation: QueryCancellation, seconds: Int = 90) async throws -> String? {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return nil }
         return try await sendStage(seconds: seconds, cancellation: cancellation) {
             while !Task.isCancelled && !cancellation.isCancelled {
-                if let text = try? await self.replyTracker(conversation).completedText(id) { return text }
+                if let observation = try? await self.replyTracker(conversation, requiresScopedCompletion: true) {
+                    guard !observation.rejectedFrame else { return nil }
+                    if let text = observation.completedText(id) { return text }
+                }
                 try await Task.sleep(for: .seconds(2))
             }
             return nil
         }
     }
 
-    private func replyTracker(_ conversation: String) async throws -> HarkReplyTracker {
+    private func replyTracker(_ conversation: String, requiresScopedCompletion: Bool = false) async throws -> HarkReplyTracker {
         let frames = try await poll(conversation).frames
-        var tracker = HarkReplyTracker(conversation: conversation)
+        var tracker = HarkReplyTracker(conversation: conversation, requiresScopedCompletion: requiresScopedCompletion)
         for frame in frames { tracker.apply(Data(frame.utf8), polling: true) }
         return tracker
     }
@@ -343,7 +373,8 @@ struct HarkAccountReader {
         }
     }
 
-    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil) async throws -> (value: Any, status: Int) {
+    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil,
+                          recoverySession: URLSession? = nil) async throws -> (value: Any, status: Int) {
         do {
             var request = try request(path, items: items, accept: "application/json")
             if let document {
@@ -351,7 +382,7 @@ struct HarkAccountReader {
                 request.httpBody = try JSONSerialization.data(withJSONObject: document)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            let (body, response) = try await session.bytes(for: request)
+            let (body, response) = try await (recoverySession ?? session).bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw SessionError(message: "Hark 回执无效") }
             guard (200..<300).contains(http.statusCode) else { throw SessionError(message: "Hark HTTP \(http.statusCode)") }
             var data = Data()
@@ -366,6 +397,8 @@ struct HarkAccountReader {
         } catch let error as SessionError {
             throw error
         } catch {
+            try Task.checkCancellation()
+            if recoverySession != nil, HarkRecoveryRead.isTransient(error) { throw error }
             throw SessionError(message: "Hark 隔离会话：\((error as? URLError)?.code == .timedOut ? "timeout" : "request")")
         }
     }
