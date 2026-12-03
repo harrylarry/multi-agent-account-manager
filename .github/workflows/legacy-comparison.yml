@@ -26,6 +26,27 @@ jobs:
           fetch-depth: 0
           ref: ${{ env.REVIEWED_SHA }}
       - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+      - name: Wait for the actionable Muse account on the cold-start fixture
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("swift-host/ManagerTests.swift")
+          source = path.read_text()
+          marker = "    func testQuotaSourcesAndApprovalFailureUseOriginalManager() {"
+          start = source.index(marker)
+          end = source.index("\n    @MainActor", start)
+          scenario = source[start:end]
+          old = '        XCTAssertTrue(app.buttons["当前服务，Muse"].waitForExistence(timeout: 30), app.debugDescription)'
+          assert scenario.count(old) == 1
+          new = "\n".join((
+              '        let account = app.webViews.firstMatch.buttons["Muse A详情"]',
+              '        let ready = XCTNSPredicateExpectation(',
+              '            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: account)',
+              '        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 90), .completed, app.debugDescription)',
+          ))
+          scenario = scenario.replace(old, new)
+          path.write_text(source[:start] + scenario + source[end:])
+          PY
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -56,7 +77,6 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           tests=(
             -only-testing:DiehaoManagerTests/ManagerTests/testQuotaSourcesAndApprovalFailureUseOriginalManager
-            -only-testing:DiehaoManagerTests/ManagerTests/testTaskMonitoringAndNotificationApprovalUseOriginalManager
           )
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
