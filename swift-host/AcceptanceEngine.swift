@@ -209,6 +209,10 @@ actor AcceptanceEngine {
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
             var running: [Int: Set<AcceptanceResource>] = [:]
+            // A write failure can leave child cleanup results unobserved.
+            defer {
+                for resources in running.values { quarantined.formUnion(resources) }
+            }
             while run.results.contains(where: { $0.outcome == nil }) {
                 if Task.isCancelled { group.cancelAll() }
                 let recorded = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0.outcome) })

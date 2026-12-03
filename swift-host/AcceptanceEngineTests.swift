@@ -161,6 +161,42 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(observed, ["independent"])
     }
 
+    func testWriteFailureQuarantinesResourcesWithUnobservedCleanup() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "runs")
+        let saved = root.appending(path: "saved-runs")
+        let ready = Calls()
+        let resource = AcceptanceResource.account(UUID())
+        var active = test("ACTIVE") { _ in
+            await ready.record("active")
+            try await Task.sleep(for: .seconds(20))
+            return .init(.pass)
+        }
+        active.resources = [resource]
+        let preventWrite = test("PREVENT-WRITE") { _ in
+            await ready.waitForEntry()
+            try FileManager.default.moveItem(at: directory, to: saved)
+            try Data([0]).write(to: directory)
+            return .init(.pass)
+        }
+        var follower = test("FOLLOWER") { _ in .init(.pass) }
+        follower.resources = [resource]
+        let engine = try engine(root, [active, preventWrite, follower])
+        do {
+            _ = try await engine.run(selecting: [active.id, preventWrite.id])
+            XCTFail("The run should fail once the journal folder is unavailable")
+        } catch {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path))
+        }
+        try FileManager.default.removeItem(at: directory)
+        try FileManager.default.moveItem(at: saved, to: directory)
+        let run = try await engine.run(selecting: [follower.id])
+        XCTAssertEqual(run.results.first?.outcome, .blocked)
+        XCTAssertEqual(run.results.first?.reason, .cleanup)
+        XCTAssertNil(run.results.first?.startedAt)
+    }
+
     func testCatalogRejectsCyclesAndIncludesTransitiveDependencies() throws {
         var a = test("A") { _ in .init(.pass) }
         var b = test("B") { _ in .init(.pass) }
