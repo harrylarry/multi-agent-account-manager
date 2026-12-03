@@ -121,7 +121,9 @@ extension ManagerAccountFile {
         var pool = existing
         for entry in incoming {
             if let previous = pool.first(where: { $0.id == entry.id }) {
-                guard previous == entry else { throw SessionError(message: "备份含已存在但资料不同的代理池标识") }
+                guard previous.endpoint == entry.endpoint, previous.requiresAuth == entry.requiresAuth else {
+                    throw SessionError(message: "备份含已存在但资料不同的代理池标识")
+                }
             } else {
                 pool.append(entry)
             }
