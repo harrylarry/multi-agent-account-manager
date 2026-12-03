@@ -95,6 +95,21 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("first observed failure: DH-NOISE/noiseServerHello/requestTimedOut", result.stdout)
 
+    def test_later_observation_and_retry_keep_earlier_evidence_and_open_stages(self):
+        event = dict(self.events[0], feature="DH-PLATFORM", traceID=str(uuid.uuid4()))
+        self.events = [dict(event, kind="observed", stage="crashDelivery", observedCount=2),
+                       dict(event, kind="started", stage="readAccountSnapshot"),
+                       dict(event, kind="started", stage="readAccountSnapshot"),
+                       dict(event, kind="succeeded", stage="readAccountSnapshot"),
+                       dict(event, kind="observed", stage="background")]
+        self.write_zip()
+        result = self.parse("--require-sha", SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("observed crashDelivery · aggregate 2", result.stdout)
+        self.assertIn("observed background", result.stdout)
+        self.assertIn("missing terminal evidence: readAccountSnapshot", result.stdout)
+        self.assertNotIn("preview tap", result.stdout)
+
     def test_proxy_binding_reason_codes_are_allowed_and_rendered(self):
         codes = ("proxyAccountStoreUnreadable", "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled",
                  "proxyBindingInvalid", "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported")
