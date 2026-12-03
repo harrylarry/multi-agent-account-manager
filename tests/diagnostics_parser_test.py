@@ -223,6 +223,7 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertEqual(output["results"][0]["failureKey"], "DH-COOKIE-PREVIEW-01/v1/timeout")
         self.assertIsNone(output["results"][0]["fingerprint"])
         self.assertEqual(output["results"][-1]["kind"], "sideEffect")
+        self.assertEqual(output["results"][0]["eventEvidenceGaps"], ["acceptanceStart", "acceptanceVerdict"])
         event.update(stage="validateInput", kind="failed", code="domainOutsideProvider")
         result.update(outcome="PASS")
         result.pop("reason")
@@ -266,8 +267,20 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertEqual((output["exportBuild"], output["exportCatalog"]), ("fe" * 20, 2))
         self.assertEqual((output["runBuild"], output["runCatalog"]), (SHA, 1))
         self.assertEqual(output["failures"], [])
+        self.assertEqual(output["results"][0]["eventEvidenceGaps"], ["acceptanceStart", "acceptanceVerdict"])
         self.assertIn(f"Run build: {SHA} · catalog 1", self.parse().stdout)
         self.assertIn("Build SHA mismatch", self.parse("--require-sha", "fe" * 20).stderr)
+        started = {"timestamp": 1000, "processID": str(uuid.uuid4()), "traceID": result["traceID"],
+                   "build": run_build, "feature": "DH-DEVICE-ACCEPTANCE-INFRA", "stage": "acceptanceCase",
+                   "kind": "started", "runID": run["id"], "testID": result["testID"]}
+        self.events = [started, dict(started, timestamp=1100, kind="succeeded")]
+        self.write_zip(run=run)
+        self.assertEqual(json.loads(self.parse("--triage-json").stdout)["results"][0]["eventEvidenceGaps"], [])
+
+        result.update(outcome="UNVERIFIED", reason="interruption")
+        self.events = [started]
+        self.write_zip(run=run)
+        self.assertEqual(json.loads(self.parse("--triage-json").stdout)["results"][0]["eventEvidenceGaps"], [])
 
 
     def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):

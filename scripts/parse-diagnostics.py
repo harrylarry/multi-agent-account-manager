@@ -316,9 +316,12 @@ def triage(manifest, events):
     cases = run["results"] if run else []
     verdicts = {identifier(case["traceID"]): case["outcome"] for case in cases}
     first_failures = {}
+    acceptance_events = {}
     for event in events:
         if event["kind"] == "failed":
             first_failures.setdefault(event["traceID"], event)
+        if event["stage"] == "acceptanceCase":
+            acceptance_events.setdefault(event["traceID"], set()).add(event["kind"])
     grouped = {}
     for event in first_failures.values():
         fingerprint = failure_fingerprint(event)
@@ -339,10 +342,19 @@ def triage(manifest, events):
         group["tests"] = sorted(group["tests"])
     results = []
     for case in cases:
-        linked = first_failures.get(identifier(case["traceID"]))
+        trace = identifier(case["traceID"])
+        linked = first_failures.get(trace)
+        recorded_kinds = acceptance_events.get(trace, set())
+        expected_terminal = {"PASS": "succeeded", "FAIL": "failed", "CANCELLED": "cancelled"}.get(
+            case["outcome"], "observed")
+        event_gaps = []
+        if "startedAt" in case and "started" not in recorded_kinds:
+            event_gaps.append("acceptanceStart")
+        if case.get("reason") != "interruption" and expected_terminal not in recorded_kinds:
+            event_gaps.append("acceptanceVerdict")
         results.append({"testID": case["testID"], "outcome": case["outcome"], "reason": case.get("reason"),
                         "kind": case["kind"], "reportedIssue": case["issue"], "blockingTests": case["blockingTests"],
-                        "cleanupFailed": case["cleanupFailed"],
+                        "cleanupFailed": case["cleanupFailed"], "eventEvidenceGaps": event_gaps,
                         "fingerprint": failure_fingerprint(linked) if linked else None,
                         "failureKey": failure_key(case, events)})
     export_build = manifest["build"]
