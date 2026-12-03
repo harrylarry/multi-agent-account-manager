@@ -1,0 +1,58 @@
+name: Approved product combination regression
+
+on:
+  push:
+    branches: ['verify/issue-52-approved-product-combination']
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the exact combined product tree
+        run: |
+          base=75c885490a2d264c43a9f14fe46cf08c87610729
+          approval=bcaf350a8572a5a6e89e53ab97fbac25d367d939
+          accounts=82ba3f1393ff1b26da4697b7ef9d43f59ceee4f1
+          combination=$(git rev-parse HEAD^)
+          test "$(git merge-base "$approval" "$accounts")" = "$base"
+          test "$(git rev-parse "$combination^1")" = "$approval"
+          test "$(git rev-parse "$combination^2")" = "$accounts"
+          test "$(git merge-tree --write-tree "$approval" "$accounts")" = "$(git rev-parse "$combination^{tree}")"
+          git diff --quiet "$combination" HEAD -- . ':(exclude).github/workflows/approved-product-combination.yml'
+          git diff --check "$base" "$combination"
+      - name: Test combined approval receipts and account settings
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project-intel-simulator.yml
+          sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' swift-host/project.yml > "$spec"
+          grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          xcodegen generate --spec "$spec"
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, group in devices.items() if runtime.endswith(".iOS-26-2")
+                     for d in group if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
+            -resultBundlePath "$RUNNER_TEMP/ApprovedProduct.xcresult" \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD^)" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: approved-product-combination-xcresult
+          path: ${{ runner.temp }}/ApprovedProduct.xcresult
+          if-no-files-found: ignore
