@@ -7,6 +7,9 @@ enum AcceptanceLocalSafety {
                 kind: .local, operation: { context in
                     try await checkLedger(context)
                 }, cleanup: { context in try removeFixture(context) }),
+            AcceptanceCase(id: "DH-ROOM-CLEANUP-LOCAL-01", feature: "DH-SEND-LEDGER", issue: 44, version: 1,
+                kind: .local, operation: { context in try await checkRetiredRoomMigration(context) },
+                cleanup: { context in try removeFixture(context) }),
             AcceptanceCase(id: "DH-RECONCILE-MATCH-01", feature: "DH-RECONCILE", issue: 43, version: 1,
                 kind: .local, operation: { _ in checkReconciliation() }),
             AcceptanceCase(id: "DH-BACKUP-CODEC-01", feature: "DH-BACKUP", issue: 41, version: 1,
@@ -53,6 +56,50 @@ enum AcceptanceLocalSafety {
         return verdict(!reopened.unavailable &&
             reopened.pending(account: account, kind: .muse, text: sample)?.status == .unknown &&
             reopened.pending(account: other, kind: .muse, text: sample) == nil)
+    }
+
+    @MainActor
+    private static func checkRetiredRoomMigration(_ context: AcceptanceContext) throws -> AcceptanceVerdict {
+        let root = fixtureDirectory(context)
+        let data = root.appending(path: "old-data")
+        let temporary = root.appending(path: "old-temporary")
+        let manager = FileManager.default
+        let retiredShare = temporary.appending(path: "diehao-\(UUID().uuidString)")
+        try manager.createDirectory(at: data, withIntermediateDirectories: true)
+        try manager.createDirectory(at: retiredShare, withIntermediateDirectories: true)
+
+        let accounts = data.appending(path: "accounts.json")
+        let journal = data.appending(path: "send-ledger.json")
+        let retired = [data.appending(path: "rooms-v1.json"), data.appending(path: "backup-restore-v1.json")]
+        let kept = [accounts, data.appending(path: "sessions-cache-v2.json"),
+                    temporary.appending(path: "diehao-fixture.maambackup")]
+        let marker = Data("isolated migration fixture".utf8)
+        for file in retired + kept { try marker.write(to: file) }
+        let digest = ManagerSendLedger.digest("fixture")
+        let legacy = Data("""
+        {"version":1,"attempts":[
+          {"send_id":"room","account_uuid":"account","conversation_id":"room","digest":"retired","started_at_ms":1,
+           "status":"IN_FLIGHT","kind":"ROOM_MESSAGE","mission_id":"legacy"},
+          {"send_id":"ordinary","account_uuid":"account","conversation_id":"thread","digest":"\(digest)","started_at_ms":2,
+           "status":"IN_FLIGHT","kind":"NEW_MUSE_CONVERSATION"}
+        ]}
+        """.utf8)
+        try legacy.write(to: journal)
+
+        let migrated = ManagerSendLedger(accountFile: accounts)
+        try ManagerPlatform.removeRetiredRoomData(beside: accounts, temporaryDirectory: temporary)
+        guard !migrated.unavailable,
+              migrated.pending(account: "account", kind: .muse, text: "fixture")?.status == .unknown,
+              rejects({ try migrated.begin(account: "account", kind: .muse, text: "fixture", conversation: "thread") }),
+              (retired + [retiredShare]).allSatisfy({ !manager.fileExists(atPath: $0.path) }),
+              try kept.allSatisfy({ try Data(contentsOf: $0) == marker }) else { return .init(.fail, .assertion) }
+        let migratedBytes = try Data(contentsOf: journal)
+        try ManagerPlatform.removeRetiredRoomData(beside: accounts, temporaryDirectory: temporary)
+        let reopened = ManagerSendLedger(accountFile: accounts)
+        let unchanged = try Data(contentsOf: journal) == migratedBytes
+        return verdict(!String(decoding: migratedBytes, as: UTF8.self).contains("ROOM_MESSAGE") &&
+                       !reopened.unavailable && unchanged &&
+                       reopened.pending(account: "account", kind: .muse, text: "fixture")?.sendID == "ordinary")
     }
 
     private static func checkReconciliation() -> AcceptanceVerdict {

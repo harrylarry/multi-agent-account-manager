@@ -27,7 +27,7 @@ RULES = (
     (("swift-host/AcceptanceLocalSafety.swift", "swift-host/ManagerBackup*.swift", "swift-host/ManagerLanBackup*.swift", "swift-host/NativeBackupView.swift",
       "swift-host/ManagerAccountFile.swift", "swift-host/ManagerCredentials.swift", "swift-host/ManagerPlatform.swift",
       "swift-host/ManagerSendLedger.swift", "swift-host/App.swift"),
-     ("DH-BACKUP-CODEC-01", "DH-BACKUP-RESTORE-LOCAL-01", "DH-SEND-LEDGER-01"),
+     ("DH-BACKUP-CODEC-01", "DH-BACKUP-RESTORE-LOCAL-01", "DH-ROOM-CLEANUP-LOCAL-01", "DH-SEND-LEDGER-01"),
      ("DH-BACKUP-01", "DH-SECRETS-01", "DH-ACCOUNT-ISOLATION-01", "DH-UPGRADE-01", "DH-ROOM-CLEANUP-01")),
 )
 

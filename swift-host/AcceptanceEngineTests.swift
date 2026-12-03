@@ -144,6 +144,19 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertTrue(run.results.allSatisfy { $0.kind == .local && !$0.cleanupFailed })
     }
 
+    func testLocalRoomMigrationAcceptanceKeepsOrdinaryUnresolvedSends() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let plan = try AcceptanceLocalSafety.plan()
+        let engine = AcceptanceEngine(catalog: plan.catalog, store: AcceptanceStore(directory: root),
+                                      recorder: DiagnosticRecorder(directory: root.appending(path: "events")))
+        let run = try await engine.run(selecting: ["DH-ROOM-CLEANUP-LOCAL-01"])
+        let result = try XCTUnwrap(run.results.first)
+        XCTAssertEqual(result.kind, .local)
+        XCTAssertEqual(result.outcome, .pass)
+        XCTAssertFalse(result.cleanupFailed)
+    }
+
     func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
         let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)
         let tierOnly = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"tier":{"name":"Fixture"}}}}"#)
