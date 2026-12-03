@@ -289,6 +289,8 @@ def failure_fingerprint(event):
 
 
 def triage(manifest, events):
+    run = manifest.get("acceptanceRun")
+    context = run.get("batch", {}) if run else {}
     first_failures = {}
     for event in events:
         if event["kind"] == "failed":
@@ -308,14 +310,16 @@ def triage(manifest, events):
         group["evidenceBuilds"] = sorted(group["evidenceBuilds"])
         group["tests"] = sorted(group["tests"])
     results = []
-    for case in manifest.get("acceptanceRun", {}).get("results", ()):
+    for case in run["results"] if run else ():
         linked = first_failures.get(identifier(case["traceID"]))
         results.append({"testID": case["testID"], "outcome": case["outcome"], "reason": case.get("reason"),
-                        "reportedIssue": case["issue"], "blockingTests": case["blockingTests"],
+                        "kind": case["kind"], "reportedIssue": case["issue"], "blockingTests": case["blockingTests"],
                         "cleanupFailed": case["cleanupFailed"],
-                        "fingerprint": failure_fingerprint(linked) if linked else None})
+                        "fingerprint": failure_fingerprint(linked) if linked else None,
+                        "failureKey": failure_key(case, events)})
     return {"schemaVersion": 1, "exportBuild": manifest["build"].get("gitSHA") or "UNVERIFIED",
-            "scenario": manifest.get("acceptanceRun", {}).get("batch", {}).get("scenario"),
+            "scenario": context.get("scenario"), "recordedAuthorizedTests": context.get("authorizedTests"),
+            "retestCandidates": retests(run) if run else [],
             "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
             "failures": [grouped[key] for key in sorted(grouped)], "results": results}
 
