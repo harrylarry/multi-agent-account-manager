@@ -21,7 +21,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
-    case cookieFixtureWrite, cookieFixtureReadback, cookieFixtureScopeRejection, cookieFixtureIsolation
+    case cookieFixtureWrite, cookieFixtureReadback, cookieFixtureScopeRejection, cookieFixtureIsolation, cookieFixtureRollback
     case backupPreviewDecode, backupPreviewPlan
     case backupRestoreDecode, backupRestorePlan, backupRestoreCredentials, backupRestoreCommit
     case backupRestoreReadback, backupRestoreRollback, backupRestoreStalePreview
@@ -45,7 +45,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput, .cookieFixtureWrite, .cookieFixtureReadback,
-             .cookieFixtureScopeRejection, .cookieFixtureIsolation: return .cookie
+             .cookieFixtureScopeRejection, .cookieFixtureIsolation, .cookieFixtureRollback: return .cookie
         case .backupPreviewDecode, .backupPreviewPlan, .backupRestoreDecode, .backupRestorePlan,
              .backupRestoreCredentials, .backupRestoreCommit, .backupRestoreReadback, .backupRestoreRollback,
              .backupRestoreStalePreview: return .backup

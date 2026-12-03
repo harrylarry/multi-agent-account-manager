@@ -2,7 +2,7 @@ name: Verify native safety changes at the reviewed SHA
 
 on:
   push:
-    branches: ['verify/issue-52-hark-ownership']
+    branches: ['verify/issue-52-hark-ownership', 'verify/issue-52-cookie-rollback']
     paths:
       - '.github/workflows/formal-safety-gates.yml'
       - 'swift-host/**'
@@ -42,9 +42,13 @@ jobs:
         run: |
           project=swift-host/DiehaoManager.xcodeproj
           device=$(bash scripts/find-xcode-iphone-simulator.sh "$project" DiehaoManager x86_64)
+          suite=DiehaoManagerCoreTests
+          if [[ "$GITHUB_REF_NAME" == verify/issue-52-cookie-rollback ]]; then
+            suite+=/AcceptanceEngineTests/testIntegratedLocalSafetyUsesOnlyIsolatedFixtures
+          fi
           xcodebuild -project "$project" -scheme DiehaoManager -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests -resultBundlePath "$RUNNER_TEMP/FormalSafety.xcresult" \
+            -only-testing:"$suite" -resultBundlePath "$RUNNER_TEMP/FormalSafety.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
@@ -53,7 +57,7 @@ jobs:
           path: ${{ runner.temp }}/FormalSafety.xcresult
           if-no-files-found: ignore
       - name: Compile the formal unsigned iPhoneOS application
-        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.project.outcome == 'success' && github.ref_name != 'verify/issue-52-cookie-rollback' }}
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \

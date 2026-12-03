@@ -26,7 +26,8 @@ PROTOCOL_STAGES = {
 STAGES = {
     **dict.fromkeys(NETWORK_STAGES, "DH-NETWORK"),
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput", "cookieFixtureWrite",
-                     "cookieFixtureReadback", "cookieFixtureScopeRejection", "cookieFixtureIsolation"), "DH-COOKIE"),
+                     "cookieFixtureReadback", "cookieFixtureScopeRejection", "cookieFixtureIsolation",
+                     "cookieFixtureRollback"), "DH-COOKIE"),
     **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
                      "backupRestoreCredentials", "backupRestoreCommit", "backupRestoreReadback",
                      "backupRestoreRollback", "backupRestoreStalePreview"), "DH-BACKUP"),

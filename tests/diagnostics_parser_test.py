@@ -92,7 +92,8 @@ class DiagnosticParserTest(unittest.TestCase):
     def test_cookie_fixture_readback_is_not_misclassified_as_a_preview(self):
         template = self.events[0]
         self.events = [dict(template, stage=stage, kind="succeeded") for stage in (
-            "cookieFixtureWrite", "cookieFixtureScopeRejection", "cookieFixtureReadback", "cookieFixtureIsolation"
+            "cookieFixtureWrite", "cookieFixtureScopeRejection", "cookieFixtureRollback", "cookieFixtureReadback",
+            "cookieFixtureIsolation"
         )]
         self.write_zip()
         result = self.parse()

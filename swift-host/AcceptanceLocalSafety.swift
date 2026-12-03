@@ -22,7 +22,7 @@ enum AcceptanceLocalSafety {
             AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
                 kind: .local, operation: { context in try checkAccountRouting(context) },
                 cleanup: { context in try removeFixture(context) }),
-            AcceptanceCase(id: "DH-COOKIE-TRANSFER-LOCAL-01", feature: "DH-COOKIE", issue: 41, version: 1,
+            AcceptanceCase(id: "DH-COOKIE-TRANSFER-LOCAL-01", feature: "DH-COOKIE", issue: 41, version: 2,
                 kind: .local, timeout: .seconds(90), operation: { context in try await checkCookieTransfer(context) }),
         ]
         return AcceptancePlan(scenario: .localOnly, catalog: try AcceptanceCatalog(cases), selected: Set(cases.map(\.id)))
@@ -44,12 +44,13 @@ enum AcceptanceLocalSafety {
         }
 
         func transfer(in store: WKWebsiteDataStore, entries: [ManagerCookieCodec.Entry]? = nil,
-                      inspect: Bool = false) async throws -> [String: Any] {
+                      inspect: Bool = false, dropFirstCookieAfterWrite: Bool = false) async throws -> [String: Any] {
             var arguments: [String: Any] = ["uuid": context.traceID.uuidString, "provider": "muse", "inspect": inspect]
             if let entries { arguments["cookies"] = try ManagerCookieCodec.rows(entries) }
             let data = try JSONSerialization.data(withJSONObject: arguments)
             let input = try JSONDecoder().decode(TransferProfileCookiesArgs.self, from: data)
-            return try await AccountCookieTransfer.runInEphemeralStore(input, store: store)
+            return try await AccountCookieTransfer.runInEphemeralStore(input, store: store,
+                dropFirstCookieAfterWrite: dropFirstCookieAfterWrite)
         }
 
         let written = try await probe.step(.cookieFixtureWrite, validates: { $0 == entries.count }) {
@@ -65,6 +66,16 @@ enum AcceptanceLocalSafety {
             do { _ = try await transfer(in: primary, entries: [replacing, foreign]); return false }
             catch AccountCookieTransfer.Rejection.domainOutsideProvider { return true }
         }
+        let newCookie = ManagerCookieCodec.Entry(name: "fixture-new", value: "fixture-added", domain: "meta.com",
+                                                 path: "/", secure: true, httpOnly: false)
+        let restored = try await probe.step(.cookieFixtureRollback, validates: { $0 }) {
+            do {
+                _ = try await transfer(in: primary, entries: [replacing, newCookie], dropFirstCookieAfterWrite: true)
+                return false
+            } catch AccountCookieTransfer.Rejection.writeReadbackMismatch(let restored, let observed) {
+                return restored && observed
+            }
+        }
         let preserved = try await probe.step(.cookieFixtureReadback, validates: { $0 }) {
             let result = try await transfer(in: primary)
             guard let raw = result["cookieExportJson"] as? String else { return false }
@@ -77,7 +88,7 @@ enum AcceptanceLocalSafety {
         let isolated = try await probe.step(.cookieFixtureIsolation, validates: { $0 == 0 }) {
             try await transfer(in: other, inspect: true)["count"] as? Int
         }
-        return verdict(rejected && preserved && isolated == 0)
+        return verdict(rejected && restored && preserved && isolated == 0)
     }
 
     private static func removeFixture(_ context: AcceptanceContext) throws {

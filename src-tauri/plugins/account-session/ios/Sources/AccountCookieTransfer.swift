@@ -81,8 +81,15 @@ final class AccountCookiePage: NSObject, WKNavigationDelegate {
 enum AccountCookieTransfer {
   enum Rejection: LocalizedError {
     case domainOutsideProvider
+    case writeReadbackMismatch(restored: Bool, fixtureFaultObserved: Bool)
 
-    var errorDescription: String? { "系统无法保留 Cookie 属性，未写入" }
+    var errorDescription: String? {
+      switch self {
+      case .domainOutsideProvider: return "系统无法保留 Cookie 属性，未写入"
+      case .writeReadbackMismatch(let restored, _):
+        return restored ? "Cookie 写入失败，已恢复原会话" : "Cookie 恢复未能确认，请在该账号重新登录"
+      }
+    }
   }
 
   private static func domains(for provider: String) throws -> [String] {
@@ -119,15 +126,17 @@ enum AccountCookieTransfer {
     return try await transfer(args, domains: domains, in: dataStore, hasOpenPage: parked != nil)
   }
 
-  static func runInEphemeralStore(_ args: TransferProfileCookiesArgs, store: WKWebsiteDataStore) async throws -> [String: Any] {
+  static func runInEphemeralStore(_ args: TransferProfileCookiesArgs, store: WKWebsiteDataStore,
+                                  dropFirstCookieAfterWrite: Bool = false) async throws -> [String: Any] {
     guard !store.isPersistent, args.clipboardText == nil, args.clipboardCount == nil else {
       throw SessionErrorForCookies(message: "隔离验证要求使用临时 Cookie 存储")
     }
-    return try await transfer(args, domains: domains(for: args.provider), in: store, hasOpenPage: false)
+    return try await transfer(args, domains: domains(for: args.provider), in: store, hasOpenPage: false,
+                              dropFirstCookieAfterWrite: dropFirstCookieAfterWrite)
   }
 
   private static func transfer(_ args: TransferProfileCookiesArgs, domains: [String], in dataStore: WKWebsiteDataStore,
-                               hasOpenPage: Bool) async throws -> [String: Any] {
+                               hasOpenPage: Bool, dropFirstCookieAfterWrite: Bool = false) async throws -> [String: Any] {
     func allowed(_ domain: String) -> Bool {
       let host = domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
       return domains.contains { host == $0 || host.hasSuffix("." + $0) }
@@ -157,6 +166,9 @@ enum AccountCookieTransfer {
         actual.isSessionOnly == expected.isSessionOnly &&
         sameSite(actual)?.lowercased() == sameSite(expected)?.lowercased() &&
         expiryMatches
+    }
+    func matchesAll(_ actual: [HTTPCookie], _ expected: [HTTPCookie]) -> Bool {
+      actual.count == expected.count && expected.allSatisfy { item in actual.contains { matches($0, item) } }
     }
     if let entries = args.cookies {
       var imported: [HTTPCookie] = []
@@ -204,20 +216,23 @@ enum AccountCookieTransfer {
       defer { withExtendedLifetime(page) {} }
       let previous = await allCookies(in: store).filter { keys.contains(key($0)) }
       await write(imported, in: store)
-      let actual = await allCookies(in: store).filter { keys.contains(key($0)) }
-      if actual.count == imported.count, imported.allSatisfy({ expected in
-        actual.contains { matches($0, expected) }
-      }) {
+      var actual = await allCookies(in: store).filter { keys.contains(key($0)) }
+      var fixtureFaultObserved = false
+      if dropFirstCookieAfterWrite, !dataStore.isPersistent, matchesAll(actual, imported), let first = imported.first,
+         let written = actual.first(where: { matches($0, first) }) {
+        await remove(written)
+        actual = await allCookies(in: store).filter { keys.contains(key($0)) }
+        fixtureFaultObserved = !actual.contains { key($0) == key(first) }
+      }
+      if matchesAll(actual, imported) {
         if dataStore.isPersistent { DataStoreRegistry.markCreated(args.uuid) }
         return ["count": imported.count]
       } else {
         for cookie in actual { await remove(cookie) }
         if !previous.isEmpty { await write(previous, in: store) }
         let restored = await allCookies(in: store).filter { keys.contains(key($0)) }
-        let rollbackOK = restored.count == previous.count && previous.allSatisfy { expected in
-          restored.contains { matches($0, expected) }
-        }
-        throw SessionErrorForCookies(message: rollbackOK ? "Cookie 写入失败，已恢复原会话" : "Cookie 恢复未能确认，请在该账号重新登录")
+        let rollbackOK = matchesAll(restored, previous)
+        throw Rejection.writeReadbackMismatch(restored: rollbackOK, fixtureFaultObserved: fixtureFaultObserved)
       }
     }
 
