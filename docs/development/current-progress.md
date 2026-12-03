@@ -2,7 +2,8 @@
 
 ## 交付收口
 
-- **仍需实现**。Muse 审批改动已归并到 #66，覆盖硬拒绝、回执核验、签名审计、按账号恢复待核对队列，以及在服务端详情提供任务与工具标识时持久执行每任务 20 次、每工具 5 次的放行预算。Swift 回归和真实审批仍待验。任务级授权及后续是否自动放行涉及既有产品裁决。远端取消仍缺正式入口及可核验的服务端回执，需先查明官方路径和归属。[审批组合](https://github.com/harrylarry/multi-agent-account-manager/pull/66) · [原待核对队列评审](https://github.com/harrylarry/multi-agent-account-manager/pull/70)
+- **仍有实现缺口**。远端取消仍缺正式入口和可核验的服务端回执，需先确认官方路径、账号与会话归属。Muse 按任务续批和是否自动提交拒绝等待既有产品裁决，危险请求继续拦截。
+- **已有实现，待合入或补证**。Muse 审批集中在 #66，已有硬拒绝、回执核验、签名审计、按账号恢复待核对队列，以及根据服务端确认标识持久执行每任务 20 次、每工具 5 次的预算。预算和旧管理页通知审批已通过定向验证，冷启动等待修复后的额度与审批用例、真实审批仍待验。Hark #65 已通过固定源码的回复归属、重启后证明绑定与断线恢复夹具。真实恢复、实时完成和授权发送各自待验。[审批证据](https://github.com/harrylarry/multi-agent-account-manager/pull/66#issuecomment-7386872874) · [Hark 证据](https://github.com/harrylarry/multi-agent-account-manager/pull/65#issuecomment-7386581478)
 - **仍需外部证据**。正式签名与原容器覆盖、真实发送及完整回复、实时指纹、真实订阅刷新、通知投递、备份实机恢复、代理 DNS 与故障阻断分别验收。代理 DNS 和 fail-closed 保持 `UNVERIFIED`。
 - **下一次集中真机入口**。沿用已经交付的双代隔离迁移 IPA，先替换工件中旧版 Python 签名校验脚本。使用修正版在本机核对两代测试签名及与日用 App 的访问组隔离。预检通过后，用合成资料做备份读回、覆盖、冷启动和回退演练。日用 App 保留原安装。正式包的同容器测试需可恢复的正式身份测试容器及独立签名匹配；真实写入仅在明确授权的非主力账号、场景和次数内执行。回传一份批次报告和脱敏签名结果即可。[双代交接与回退](https://github.com/harrylarry/multi-agent-account-manager/blob/a94b837/docs/acceptance/isolated-migration-batch.md) · [签名脚本修正版](https://github.com/harrylarry/multi-agent-account-manager/blob/74f3a7b/scripts/compare-apple-app-identity.py) · [工件差异证据](https://github.com/harrylarry/multi-agent-account-manager/issues/41#issuecomment-7385341523)
 

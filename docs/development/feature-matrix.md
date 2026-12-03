@@ -45,8 +45,8 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-SESSIONS-01 | M4 | 隔离缓存验证旧数据迁移、来源优先级、重启与归属 |
 | DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | `8de6746` 独立预览真机通过会话列表、未读、REST 主会话、SSE HTTP 回执和 poll 快照。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上实时事件、重复、失效与重连仍待取证 |
 | DH-HARK-LIVE-01 | M3-C | `5d8e85a` 真机通过首轮 SSE、poll 与重开订阅快照。`d4fab2d` 加入真实完成后设备断网、原 SSE 中断、恢复快照和跨传输同一完成核对，待真机 |
-| DH-HARK-OUTAGE-01 | M3-C | v10 真机确认设备断线、原 SSE 中断和设备网络恢复，恢复后 poll 失败。v11 正式核验树复制当前账号连接策略，限次补查并独立取重连，真实 poll 和重连仍待验 |
-| DH-APPROVAL-01 | M4 | #56 错误、错会话及矛盾回执校验已合入。#66 汇总硬拒绝和作用域、认证审计、本机待核对队列及按任务和工具持久扣减的审批预算。正式 Swift CI、任务授权裁决和真实审批证据仍待完成 |
+| DH-HARK-OUTAGE-01 | M3-C | v10 真机确认设备断线、原 SSE 中断和设备网络恢复，恢复后 poll 失败。#65 固定 HEAD 的 Swift 夹具验证有界补查、会话归属和新回复保留。真实 poll 与重连仍待验。[定向回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47156469855/job/144431740874) |
+| DH-APPROVAL-01 | M4 | #56 错误、错会话及矛盾回执校验已合入。#66 汇总硬拒绝和作用域、认证审计、本机待核对队列及按任务和工具持久扣减的审批预算。预算和旧管理页通知审批定向通过，旧管理页额度与失败审批补跑、任务授权裁决和真实审批仍待取得。[定向证据](https://github.com/harrylarry/multi-agent-account-manager/pull/66#issuecomment-7386872874) |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
 | DH-FP-STREAM-01 | M3 | 授权限频探针、每题隔离及完成回复，区分实时流与补采，保留 #46 |
