@@ -29,9 +29,21 @@ struct DiagnosticReport {
     init(snapshot: DiagnosticRecorder.Snapshot, scope: Scope, build: DiagnosticBuild = .current,
          deviceModel: String, systemVersion: String, run: AcceptanceRun? = nil) {
         self.run = run
-        let selected = snapshot.events.filter {
-            scope.from <= $0.timestamp && $0.timestamp <= scope.through &&
+        let matching = snapshot.events.filter {
             (scope.feature == nil || scope.feature == $0.feature) && $0.runID == run?.id
+        }
+        let selected: [DiagnosticEvent]
+        let reportScope: Scope
+        if let run {
+            // A run's correlation ID remains valid across a wall-clock adjustment.
+            let timestamps = matching.map(\.timestamp)
+            let from = min(run.startedAt, timestamps.min() ?? run.startedAt)
+            let through = max(max(scope.through, run.finishedAt ?? run.startedAt), timestamps.max() ?? from)
+            selected = matching
+            reportScope = Scope(from: from, through: through, feature: scope.feature, latestFailure: scope.latestFailure)
+        } else {
+            selected = matching.filter { scope.from <= $0.timestamp && $0.timestamp <= scope.through }
+            reportScope = scope
         }
         let events: [DiagnosticEvent]
         if scope.latestFailure {
@@ -55,7 +67,7 @@ struct DiagnosticReport {
         let environment = "device"
         #endif
         manifest = Manifest(schemaVersion: run == nil ? 1 : 2, reportID: UUID(), exportedAt: .now, build: build,
-                            deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: scope,
+                            deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: reportScope,
                             eventCount: events.count, persistenceIssue: snapshot.persistenceIssue,
                             missingEvidence: gaps)
     }

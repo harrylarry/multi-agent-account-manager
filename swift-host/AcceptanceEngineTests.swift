@@ -271,6 +271,38 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(observed, ["started", "finished"])
     }
 
+    func testClockRollbackKeepsInterruptedRunAndItsCorrelatedEventsExportable() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AcceptanceStore(directory: root.appending(path: "runs"))
+        let recorder = DiagnosticRecorder(directory: root.appending(path: "events"))
+        let scenario = test("CLOCK-ROLLBACK") { _ in .init(.fail, .assertion) }
+        let execution = AcceptanceResult(testID: scenario.id, feature: scenario.feature, issue: 52, version: 1,
+                                         kind: .local, traceID: UUID())
+        let future = Date.now.addingTimeInterval(3600)
+        var interrupted = AcceptanceRun(build: .current, startedAt: future, results: [execution])
+        interrupted.results[0].startedAt = future.addingTimeInterval(1)
+        try store.save(interrupted)
+        recorder.record(.acceptanceCase, .started, traceID: execution.traceID,
+                        runID: interrupted.id, testID: execution.testID)
+        recorder.record(.acceptanceCase, .started, traceID: UUID(), runID: UUID(), testID: execution.testID)
+        let engine = try AcceptanceEngine(catalog: AcceptanceCatalog([scenario]), store: store, recorder: recorder)
+        let history = try await engine.history()
+        let recovered = try XCTUnwrap(history.first)
+        let finished = try XCTUnwrap(recovered.finishedAt)
+        XCTAssertGreaterThanOrEqual(finished, future.addingTimeInterval(1))
+        XCTAssertEqual(recovered.results[0].outcome, .unverified)
+        XCTAssertEqual(recovered.results[0].reason, .interruption)
+        let snapshot = await recorder.snapshot()
+        let scope = DiagnosticReport.Scope(from: recovered.startedAt, through: .now, feature: nil, latestFailure: false)
+        let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture",
+                                      systemVersion: "26.2", run: recovered)
+        let event = try XCTUnwrap(report.events.first)
+        XCTAssertEqual(report.events.map(\.runID), [interrupted.id])
+        XCTAssertEqual(report.manifest.scope.from, event.timestamp)
+        XCTAssertGreaterThanOrEqual(report.manifest.scope.through, finished)
+    }
+
     func testFailedCleanupQuarantinesResourceAcrossRuns() async throws {
         let root = temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

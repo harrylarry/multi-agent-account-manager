@@ -279,7 +279,9 @@ actor AcceptanceEngine {
         try store.history().map { existing in
             guard existing.finishedAt == nil else { return existing }
             var run = existing
-            let now = Date()
+            let latestRecorded = run.results
+                .flatMap { [$0.startedAt, $0.finishedAt].compactMap { $0 } }.max() ?? run.startedAt
+            let now = max(Date.now, max(run.startedAt, latestRecorded))
             for index in run.results.indices where run.results[index].outcome == nil {
                 run.results[index].outcome = run.results[index].startedAt == nil ? .cancelled : .unverified
                 run.results[index].reason = .interruption
