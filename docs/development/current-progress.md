@@ -1,8 +1,8 @@
 # 当前开发进度
 
-2026-12-03（北京时间）。`main` 已合入 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区，接续基线为 `286369b`。正式 iPhone 路线仍为同容器 Swift。已发布基线 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待取得实际证据。[主线提交](https://github.com/harrylarry/multi-agent-account-manager/commit/286369b) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
+2026-12-03（北京时间）。`main` 已合入 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区及 #56 审批回执，接续基线为 `deaef2c`。正式 iPhone 路线仍为同容器 Swift。已发布基线 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待取得实际证据。[主线提交](https://github.com/harrylarry/multi-agent-account-manager/commit/deaef2c) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
 
-清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的发送诊断、Hark 隔离用例与扩展报告走独立的正式 Swift 回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47020966274)
+清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的 `f292e8c` 已通过正式标识 arm64 编译。额度 XCTest 的主线程隔离错误修复后，在 `7b0fa2a` 补跑最新发送、备份和报告回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47025262018)
 
 ## 当前入口
 
@@ -18,7 +18,7 @@
 | --- | --- |
 | 可直接开发 | #43/#46 把完整回复、发送归属和取样来源沿正式发送服务串联。#45 按有效规格补风险门禁、持久审计及故障回退。#41 补凭据恢复、缓存保留和旧资料夹具。#42 补受控实时完成触发、传输关联与恢复诊断。通知与后台保留生命周期和去重测试。 |
 | 可做自动化 | 继续跑正式标识下的备份事务、启动迁移、发送台账中断和不重放、账号 UI、审批回执、订阅刷新、协议回放与解析器。用两个隔离版本准备覆盖和回退演练。查看本分支 `swift-host.yml` 和 `isolated-migration-pair.yml`。 |
-| 可做合并准备 | #56 相对 `286369b` 只剩审批服务和对应测试，组合树等同已通过的树。核对精确 HEAD 的原生附件与预览构建后按已有授权合入。#58、#59、#63、#64、#65、#66、#69、#70 可与当前 main 无冲突组合，完成各自门禁后集中呈报。 |
+| 可做合并准备 | #66 已改向含 #56 的 `main`，继续独立评审硬拒绝和作用域。#58、#59、#63、#64、#65、#69、#70 保留各自门禁，门禁完成后集中呈报。 |
 | 需要外部证据 | #41 日用同容器需原签名及恢复演练，隔离演练使用测试标识。#42 线上实时完成需受控事件。#43/#45/#46/#49 真实发送、审批及指纹需授权隔离账号和完整回执。代理 DNS 与故障阻断需独立观察，继续 `UNVERIFIED`。发布和其余功能 PR 分别受现有授权约束。 |
 
 1. 在独立分支推进 [#52 真机自动化验收、结构化诊断与反馈闭环](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。首个闭环将设备运行、功能 ID、提交与 IPA SHA、脱敏诊断和可重跑证据关联起来。
