@@ -1,6 +1,8 @@
 name: Muse approval scope replay
 
 on:
+  push:
+    branches: ['verify/issue-52-formal-candidate']
   pull_request:
     paths:
       - 'swift-host/MuseApprovals.swift'
@@ -21,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - run: |
           swiftc swift-host/MuseApprovals.swift tests/muse-approval-scope-replay.swift -o "$RUNNER_TEMP/approval-scope"
