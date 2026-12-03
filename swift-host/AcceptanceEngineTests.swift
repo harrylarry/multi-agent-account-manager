@@ -160,6 +160,7 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertFalse(result.cleanupFailed)
     }
 
+    @MainActor
     func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
         let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)
         let tierOnly = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"tier":{"name":"Fixture"}}}}"#)
