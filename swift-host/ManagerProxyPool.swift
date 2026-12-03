@@ -118,6 +118,13 @@ struct ManagerProxyPool: Codable {
         try ManagerKeychain.set(Self.key, String(decoding: JSONEncoder().encode(self), as: UTF8.self))
     }
 
+    func backupProfiles(matching ids: Set<String>) throws -> [ManagerBackup.ProxyProfile] {
+        try entries.filter { ids.contains($0.id) }.sorted { $0.id < $1.id }.map { entry in
+            let route = try ManagerProxyEndpoint(entry.uri)
+            return .init(entryId: entry.id, endpoint: route.address, requiresAuth: route.username != nil)
+        }
+    }
+
     func view(restored: [ManagerBackup.ProxyProfile]) throws -> [String: Any] {
         var rows = try entries.map { entry -> [String: Any] in
             let route = try ManagerProxyEndpoint(entry.uri)
