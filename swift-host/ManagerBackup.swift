@@ -137,12 +137,12 @@ extension ManagerAccountFile {
         if var existing, let endpoint = profile.proxyEndpoint, let uri = existing["uri"] as? String,
            ManagerBackup.safeEndpoint(uri) == endpoint, !profile.proxyRequiresAuth || existing["credentialRef"] is String {
             existing["enabled"] = profile.proxyEnabled == true || existing["enabled"] as? Bool == true
-            if let binding = profile.proxyPoolEntryId { existing["poolEntryId"] = binding }
+            if let binding = profile.proxyPoolEntryId { existing["poolEntryId"] = binding.lowercased() }
             return existing
         }
         var result: [String: Any] = ["uri": profile.proxyEndpoint ?? "",
                                      "enabled": profile.proxyEnabled == true || existing?["enabled"] as? Bool == true]
-        result["poolEntryId"] = profile.proxyPoolEntryId
+        result["poolEntryId"] = profile.proxyPoolEntryId?.lowercased()
         if profile.proxyRequiresAuth { result["credentialRef"] = "proxy-restore-\(profile.uuid)" }
         return result
     }

@@ -30,6 +30,10 @@ struct ManagerAccountFile {
             }
             row["uuid"] = uuid
             row["providerId"] = provider
+            if var proxy = row["proxy"] as? [String: Any], let entryID = Self.uuid(proxy["poolEntryId"]) {
+                proxy["poolEntryId"] = entryID
+                row["proxy"] = proxy
+            }
             let alias = text(row["alias"] ?? row["name"])
             row["alias"] = alias.isEmpty ? "账号 \(uuid.prefix(8))" : alias
             row["autoAlias"] = (row["autoAlias"] ?? row["auto_alias"]) as? Bool ?? false
