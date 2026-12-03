@@ -318,6 +318,7 @@ extension ManagerSessions {
             for item in staged { try beginProfileWork(item.uuid) }
             do {
                 for item in staged {
+                    try Task.checkCancellation()
                     if let proxy = item.proxy { try putProxySecret(proxy.password, uuid: item.uuid) }
                     if !item.cookies.isEmpty, let provider = keys[item.uuid] {
                         let reply = try await cookieProfile(["provider": provider, "uuid": item.uuid,
@@ -327,6 +328,7 @@ extension ManagerSessions {
                         }
                     }
                 }
+                try Task.checkCancellation()
                 trace.start(.backupRestoreCommit)
                 try ManagerSnapshot.editFile(accountFile) { file in
                     try apply(&file)
@@ -379,13 +381,17 @@ extension ManagerSessions {
     }
 
     private func putProxySecret(_ password: String, uuid: String) throws {
+        let reference = "proxy-\(uuid)"
         let attributes: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: AccountProxyKeychain.service, kSecAttrAccount as String: "proxy-\(uuid)",
+            kSecAttrService as String: AccountProxyKeychain.service, kSecAttrAccount as String: reference,
             kSecValueData as String: Data(password.utf8),
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         // A newly reserved UUID must not overwrite an existing Keychain item.
         guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else {
             throw SessionError(message: "无法写入账号代理钥匙串")
+        }
+        guard try ManagerKeychain.get(reference) == password else {
+            throw SessionError(message: "账号代理钥匙串未通过读回核对")
         }
     }
 }

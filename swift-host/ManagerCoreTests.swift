@@ -1121,6 +1121,68 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(try ManagerAccountFile.load(url).pendingCleanup.isEmpty)
     }
 
+    @MainActor
+    func testBackupRestoresOnlyConfirmedProxySecretIntoAnEmptySlot() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let id = UUID().uuidString.lowercased()
+        let reference = "proxy-\(id)"
+        defer {
+            try? ManagerKeychain.delete(reference)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let url = root.appending(path: "accounts.json")
+        try ManagerSnapshot.editFile(url) { file in
+            let existing = try file.reserveAccount(provider: "hark")
+            try file.addProfile(provider: "hark", id: existing, options: ["alias": "Existing fixture"], route: nil)
+        }
+        let untouched = try Data(contentsOf: url)
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: url, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let profile = ManagerBackup.Profile(providerId: "muse", uuid: id, alias: "Restored fixture",
+            group: nil, timezone: nil, language: nil, lastMuseThread: nil, createdAtMs: 1,
+            proxyEndpoint: "http://fixture.test:80", proxyRequiresAuth: true, proxyEnabled: true, proxyPoolEntryId: nil)
+        let secret = ManagerBackup.ProxySecret(username: "fixture", password: UUID().uuidString)
+        let backup = ManagerBackup(accounts: [profile], includesGroups: false, includesProxyEndpoints: true,
+            proxyPool: nil, expiresAtMs: nil, credentials: [.init(uuid: id, cookies: [], proxy: secret)])
+        let password = UUID().uuidString
+        let encrypted = try ManagerBackupCodec.encrypt(backup, password: password)
+        let preview = try await sessions.backupPreview(encrypted: encrypted, password: password)
+        let checksum = try XCTUnwrap(preview["checksum"] as? String)
+
+        do {
+            _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                                 overwrite: false, confirmedCredentials: false)
+            XCTFail("Restore accepted credentials without confirmation")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "请从文件重新预览并确认本次凭据恢复范围")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), untouched)
+        XCTAssertTrue(try ManagerKeychain.get(reference) == nil)
+
+        let occupied = UUID().uuidString
+        try ManagerKeychain.set(reference, occupied)
+        do {
+            _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                                 overwrite: false, confirmedCredentials: true)
+            XCTFail("Restore accepted an occupied Keychain slot")
+        } catch let error as SessionError {
+            XCTAssertEqual(error.message, "本机已有未关联的独立会话资料，已停止恢复以保留原资料")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), untouched)
+        XCTAssertTrue(try ManagerKeychain.get(reference) == occupied)
+        try ManagerKeychain.delete(reference)
+
+        _ = try await sessions.restoreBackup(encrypted: encrypted, password: password, checksum: checksum,
+                                             overwrite: false, confirmedCredentials: true)
+        let restored = try ManagerAccountFile.load(url)
+        let account = try XCTUnwrap(restored.accounts.first { $0["uuid"] as? String == id })
+        let proxy = try XCTUnwrap(account["proxy"] as? [String: Any])
+        XCTAssertEqual(account["providerId"] as? String, "muse")
+        XCTAssertEqual(proxy["credentialRef"] as? String, reference)
+        XCTAssertTrue(try ManagerKeychain.get(reference) == secret.password)
+        XCTAssertTrue(restored.pendingCleanup.isEmpty)
+    }
+
     // Fixed salt and nonce in test vectors only. Production uses SecRandomCopyBytes.
     func testOriginalEncryptedBackupVersions() throws {
         let metadata = "TUFBTUJBSzEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRob27JPOHOK4DWyWHhAJhw08zfyJJAyersvc0hlXo+lgpDzkispiMjeN3a5HbV9PHe8MPkggrlS60cUTjcfGhZQYUl09k+QPUiGZBcY9oFhNGpjZN1FC5ZCr7tvgbLZjD9X6/0+Z24MYCscYtE0b6lcR+th4wFoSk3MaNL0o1UTS0xSgqQebEFlFNkkgUMlEZx5I9GrTNLrII4puVhpA75WSW8gdN3Wf9mL5x8jPp3l3UIncH7hjDCi7F2UJIEOG4IA4hxIOFoTMpV0QZWItja3D9busoy7XOC1p15mM1VfxW/pyHPhw2N0tyHdXEEzqqOTx80KALMQpvkzYlDlQBBRsv8PBctIC9QEY/HbA43YUXdp7ttPqvHZ"
