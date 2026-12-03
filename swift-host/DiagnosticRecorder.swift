@@ -3,6 +3,7 @@ import OSLog
 
 enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
+    case backup = "DH-BACKUP"
     case platform = "DH-PLATFORM"
     case fingerprint = "DH-FP-STREAM"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
@@ -10,6 +11,9 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
 
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
+    case backupPreviewDecode, backupPreviewPlan
+    case backupRestoreDecode, backupRestorePlan, backupRestoreCredentials, backupRestoreCommit
+    case backupRestoreReadback, backupRestoreRollback
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
     case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
     case acceptanceCase
@@ -18,6 +22,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
         case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
+        case .backupPreviewDecode, .backupPreviewPlan, .backupRestoreDecode, .backupRestorePlan,
+             .backupRestoreCredentials, .backupRestoreCommit, .backupRestoreReadback, .backupRestoreRollback: return .backup
         case .acceptanceCase: return .acceptance
         default: return .platform
         }
@@ -30,6 +36,7 @@ enum DiagnosticKind: String, Codable {
 
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
+    case backupOperationFailed, backupRollbackUnverified
 }
 
 struct DiagnosticBuild: Codable, Equatable {
