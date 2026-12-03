@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // The scheduler and its journal compile from production sources. OSLog and
 // bundle metadata are outside this replay's scope.
@@ -55,6 +56,7 @@ struct AcceptanceEngineReplay {
         precondition(recovered.results[0].reason == .interruption)
         try await checkWriteFailure(in: root.appending(path: "write-failure"), independent: independent)
         try await checkCancellationDuringCleanup(in: root.appending(path: "cancel-cleanup"))
+        try await checkClockRollback(in: root.appending(path: "clock-rollback"))
     }
 
     private static func checkWriteFailure(in root: URL, independent: AcceptanceCase) async throws {
@@ -118,6 +120,41 @@ struct AcceptanceEngineReplay {
         precondition(run.results.first?.cleanupFailed == false)
         let persisted = try store.history()
         precondition(persisted.first?.results.first?.outcome == .cancelled)
+    }
+
+    private static func checkClockRollback(in directory: URL) async throws {
+        let start = Date(timeIntervalSince1970: 2000)
+        let rolledBack = start.addingTimeInterval(-300)
+        let clock = Mutex(start)
+        let operation = AcceptanceCase(id: "DH-CLOCK-ROLLBACK", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, operation: { _ in
+                clock.withLock { now in
+                    if now == rolledBack { return .init(.pass) }
+                    now = rolledBack
+                    return .init(.fail, .assertion)
+                }
+            })
+        let follower = AcceptanceCase(id: "DH-CLOCK-FOLLOWER", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, dependencies: [operation.id], operation: { _ in .init(.pass) })
+        let catalog = try AcceptanceCatalog([operation, follower])
+        let store = AcceptanceStore(directory: directory)
+        let engine = AcceptanceEngine(catalog: catalog, store: store, clock: { clock.withLock { $0 } })
+        let selection = Set([operation.id, follower.id])
+        let runs = try await engine.runBatch([
+            AcceptancePlan(scenario: .localOnly, catalog: catalog, selected: selection),
+            AcceptancePlan(scenario: .engineRetest, catalog: catalog, selected: selection, retestFrom: .localOnly),
+        ])
+        precondition(runs.count == 2)
+        let source = try store.load(runs[0].id)
+        let retest = try store.load(runs[1].id)
+        precondition(source.startedAt == start && source.finishedAt == retest.startedAt)
+        precondition(source.results.map(\.outcome) == [.fail, .blocked])
+        precondition(source.results[1].blockingTests == [operation.id])
+        precondition(retest.batch?.retestOf == source.id && retest.results.map(\.outcome) == [.pass, .pass])
+        for run in [source, retest] {
+            precondition(run.finishedAt == start)
+            precondition(run.results.allSatisfy { ($0.startedAt ?? start) == start && $0.finishedAt == start })
+        }
     }
 }
 

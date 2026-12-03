@@ -195,15 +195,18 @@ actor AcceptanceEngine {
     private let store: AcceptanceStore
     private let recorder: DiagnosticRecorder
     private let build: DiagnosticBuild
+    private let clock: @Sendable () -> Date
     private var active: Task<[AcceptanceRun], Error>?
     private var quarantinedResources: Set<AcceptanceResource> = []
 
     init(catalog: AcceptanceCatalog, store: AcceptanceStore,
-         recorder: DiagnosticRecorder = .shared, build: DiagnosticBuild = .current) {
+         recorder: DiagnosticRecorder = .shared, build: DiagnosticBuild = .current,
+         clock: @escaping @Sendable () -> Date = { .now }) {
         self.catalog = catalog
         self.store = store
         self.recorder = recorder
         self.build = build
+        self.clock = clock
     }
 
     func run(selecting ids: Set<String>? = nil,
@@ -245,7 +248,8 @@ actor AcceptanceEngine {
                 let authorized = plan.authorized.intersection(selected.map(\.id))
                 let context = AcceptanceBatchContext(id: id, scenario: plan.scenario, planned: planned,
                                                      authorizedTests: authorized.sorted(), retestOf: retestOf)
-                runs.append(try await self.execute(selected, authorized: authorized, batch: context))
+                runs.append(try await self.execute(selected, authorized: authorized, batch: context,
+                                                   after: runs.last?.finishedAt))
             }
             return runs
         }
@@ -285,7 +289,7 @@ actor AcceptanceEngine {
             var run = existing
             let latestRecorded = run.results
                 .flatMap { [$0.startedAt, $0.finishedAt].compactMap { $0 } }.max() ?? run.startedAt
-            let now = max(Date.now, max(run.startedAt, latestRecorded))
+            let now = max(clock(), max(run.startedAt, latestRecorded))
             for index in run.results.indices where run.results[index].outcome == nil {
                 run.results[index].outcome = run.results[index].startedAt == nil ? .cancelled : .unverified
                 run.results[index].reason = .interruption
@@ -298,14 +302,18 @@ actor AcceptanceEngine {
     }
 
     private func execute(_ selection: [AcceptanceCase], authorized: Set<String>,
-                         batch: AcceptanceBatchContext? = nil) async throws -> AcceptanceRun {
-        var run = AcceptanceRun(build: build, results: selection.map {
+                         batch: AcceptanceBatchContext? = nil, after previousRun: Date? = nil) async throws -> AcceptanceRun {
+        let now = clock()
+        let started = max(now, previousRun ?? now)
+        var run = AcceptanceRun(build: build, startedAt: started, results: selection.map {
             AcceptanceResult(testID: $0.id, feature: $0.feature, issue: $0.issue, version: $0.version,
                              kind: $0.kind, traceID: UUID())
         }, batch: batch)
         let selectedIDs = Set(selection.map(\.id))
         try store.save(run)
         return try await withThrowingTaskGroup(of: (Int, Completion).self) { group in
+            // The wall clock may move backwards while the batch is active.
+            var recordedAt = started
             var running: [Int: Set<AcceptanceResource>] = [:]
             var quarantined: [String: Set<AcceptanceResource>] = [:]
             defer {
@@ -333,13 +341,15 @@ actor AcceptanceEngine {
                     else { immediate = nil }
                     if let immediate {
                         run.results[index].blockingTests = immediate.reason == .cleanup ? cleanupBlockers.sorted() : blockers.sorted()
-                        try finish(&run, index: index, completion: .init(verdict: immediate))
+                        recordedAt = max(clock(), recordedAt)
+                        try finish(&run, index: index, completion: .init(verdict: immediate), at: recordedAt)
                         continue
                     }
                     guard running.count < 4,
                           running.values.allSatisfy({ $0.isDisjoint(with: test.resources) }) else { continue }
                     let context = AcceptanceContext(runID: run.id, testID: test.id, traceID: run.results[index].traceID)
-                    run.results[index].startedAt = .now
+                    recordedAt = max(clock(), recordedAt)
+                    run.results[index].startedAt = recordedAt
                     try store.save(run)
                     recorder.record(.acceptanceCase, .started, traceID: context.traceID, runID: context.runID, testID: context.testID)
                     running[index] = test.resources
@@ -350,10 +360,11 @@ actor AcceptanceEngine {
                         quarantined[selection[index].id] = resources
                         quarantinedResources.formUnion(resources)
                     }
-                    try finish(&run, index: index, completion: completion)
+                    recordedAt = max(clock(), recordedAt)
+                    try finish(&run, index: index, completion: completion, at: recordedAt)
                 }
             }
-            run.finishedAt = .now
+            run.finishedAt = max(clock(), recordedAt)
             try store.save(run)
             return run
         }
@@ -402,10 +413,10 @@ actor AcceptanceEngine {
         return Completion(verdict: verdict, cleanupFailed: cleanupFailed)
     }
 
-    private func finish(_ run: inout AcceptanceRun, index: Int, completion: Completion) throws {
+    private func finish(_ run: inout AcceptanceRun, index: Int, completion: Completion, at timestamp: Date) throws {
         run.results[index].outcome = completion.verdict.outcome
         run.results[index].reason = completion.verdict.reason
-        run.results[index].finishedAt = .now
+        run.results[index].finishedAt = timestamp
         run.results[index].cleanupFailed = completion.cleanupFailed
         try store.save(run)
         let result = run.results[index]
