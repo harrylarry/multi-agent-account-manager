@@ -1,4 +1,4 @@
-name: Issue 52 Hark proof, Muse approvals and account search
+name: Issue 52 Muse approval budget persistence
 
 on:
   push:
@@ -12,11 +12,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 98c3eb11b931311b64d1f2d9601b1973d7d74d43
+  REVIEWED_SHA: 9fbf525df6a367fb88d1d9b0553d0f03093571e5
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
-  hark-approvals-and-search:
+  muse-approval-budget:
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
@@ -25,7 +25,7 @@ jobs:
           ref: ${{ env.REVIEWED_SHA }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify Hark proof, approval persistence and cold search in isolated fixtures
+      - name: Verify the corrected approval budget persistence fixture
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -42,15 +42,12 @@ jobs:
           device=$(bash "$helper" "$project" DiehaoManager x86_64)
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision \
             -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks \
-            -only-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: formal-hark-approvals-search-xcresult
+          name: formal-muse-approval-budget-xcresult
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
