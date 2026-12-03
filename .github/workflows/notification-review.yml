@@ -1,0 +1,84 @@
+name: PR 60 notification regression on the exact head
+
+on:
+  push:
+    branches: ['verify/issue-52-notifications-with-proxy-refresh']
+
+permissions:
+  contents: read
+
+env:
+  REVIEWED_SHA: afc3e8b229572934d7ec25a4a3ca0a7b728024dc
+  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+
+jobs:
+  notification-regression:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.REVIEWED_SHA }}
+      - name: Prepare Intel simulator and Xcode project
+        id: simulator
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("swift-host/project.yml")
+          project = path.read_text()
+          arch = '"ARCHS[sdk=iphonesimulator*]": arm64'
+          assert project.count(arch) >= 1
+          path.with_name("project-intel-simulator.yml").write_text(project.replace(arch, arch.replace("arm64", "x86_64")))
+          PY
+          xcodegen generate --spec swift-host/project-intel-simulator.yml
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
+          device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
+          xcrun simctl bootstatus "$device" -b
+          echo "TEST_SIMULATOR=$device" >> "$GITHUB_ENV"
+      - name: Verify account notification deduplication and native navigation
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$TEST_SIMULATOR" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/Native" -resultBundlePath "$RUNNER_TEMP/NativeNotifications.xcresult" \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testTaskNotificationsAreScopedAndDeduplicated \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/setup-node@v6
+        id: node
+        if: "!cancelled() && steps.simulator.outcome == 'success'"
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify the original monitoring and approval entry
+        if: "!cancelled() && steps.node.outcome == 'success'"
+        run: |
+          npm ci
+          npm run build:swift-manager
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("swift-host/project-intel-simulator.yml")
+          project = path.read_text()
+          entry = "      - App.swift\n"
+          assert project.count(entry) == 1
+          project = project.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
+          project = project.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
+          path.with_name("project-original-test.yml").write_text(project)
+          PY
+          xcodegen generate --spec swift-host/project-original-test.yml
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$TEST_SIMULATOR" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/Original" -resultBundlePath "$RUNNER_TEMP/OriginalNotifications.xcresult" \
+            -only-testing:DiehaoManagerTests/ManagerTests/testTaskMonitoringAndNotificationApprovalUseOriginalManager \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-60-notification-xcresult
+          path: ${{ runner.temp }}/*Notifications.xcresult
+          if-no-files-found: ignore
