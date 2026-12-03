@@ -417,6 +417,7 @@ struct ManagerAccountFile {
 
     mutating func recordApproval(id: String, context: Data, decision: MuseApprovals.Decision,
                                  confirm: Bool, auditKey: SymmetricKey) throws {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
         if !confirm {
             guard try routingIdentity(provider: "muse", id: id) == context else {
                 throw SessionError(message: "账号设置有变化，审批已停止，尚未提交")
@@ -434,9 +435,16 @@ struct ManagerAccountFile {
         guard confirm || attempts.count < 8_192 else {
             throw SessionError(message: "审批台账已达容量，请在服务页面处理")
         }
-        try ManagerApprovalAudit.record(document: &document, key: auditKey, attempt: key, decision: decision, confirm: confirm)
+        try ManagerApprovalAudit.record(document: &document, key: auditKey, account: account, attempt: key,
+                                        decision: decision, confirm: confirm)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
+    }
+
+    func pendingApprovalReviews(id: String, auditKey: SymmetricKey? = nil) throws -> [ManagerApprovalAudit.PendingReview] {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
+        _ = try index(provider: "muse", id: id)
+        return try ManagerApprovalAudit.pendingReviews(document: document, account: account, key: auditKey)
     }
 
     func approvalListForDisplay(_ result: [String: Any], account: String, context: Data,
