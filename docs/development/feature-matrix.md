@@ -23,6 +23,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-RECONCILE-01 | M3 | 丢 ACK 后仅只读对账，验证错账号、错会话与 26 秒核对窗口 |
 | DH-RECONCILE-MATCH-01 | M3-D | 清单 v8 的本机夹具通过正式 Muse 匹配器验证同会话、同摘要，以及错误会话和摘要的拒绝。目标账号和线上 ACK 补查独立验收 |
 | DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
+| DH-PROXY-FAIL-CLOSED-01 | M3 | 受控代理注入错误密码或断连，独立观测同一窗口的直连、代理和替代代理。缺观测时保留 UNVERIFIED |
 | DH-ENGINE-SENTINEL-01 / DH-ENGINE-CLEANUP-01 / DH-ENGINE-QUARANTINE-01 | M2 | `4c23d28` 独立预览真机验证本机取消、强退后恢复与哨兵未见重放、清理隔离、独立用例继续及定向重测。真实远端副作用另验 |
 | DH-PROXY-BINDING-01 / DH-PROXY-INVALID-CONFIG-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、HTTPS、SOCKS5 绑定及本机非法配置拒绝均通过。重启绑定与账号隔离仍需取证 |
 | DH-PROXY-NATIVE-EXIT-01 / DH-PROXY-WEBVIEW-EXIT-01 | M3-B | `79dbccf` 独立预览真机的 HTTP、SOCKS5 及最新 HTTPS 原生和临时 WebKit 出口均匹配预期。HTTPS 首次不匹配原因未知，DNS 与 fail-closed 仍待独立观察 |

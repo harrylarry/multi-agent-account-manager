@@ -20,6 +20,7 @@ enum ProxyAcceptance {
     static let native = "DH-PROXY-NATIVE-EXIT-01"
     static let web = "DH-PROXY-WEBVIEW-EXIT-01"
     static let dns = "DH-PROXY-DNS-01"
+    static let failClosed = "DH-PROXY-FAIL-CLOSED-01"
     static let malformed = "DH-PROXY-INVALID-CONFIG-01"
     static let quota = "DH-PROXY-NATIVE-QUOTA-01"
     static let gateway = "DH-PROXY-GATEWAY-01"
@@ -69,9 +70,11 @@ enum ProxyAcceptance {
             })
         let independentDNS = AcceptanceCase(id: dns, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
             dependencies: [binding], operation: { _ in .init(.unverified, .evidenceMissing) })
+        let independentFailClosed = AcceptanceCase(id: failClosed, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
+            operation: { _ in .init(.unverified, .evidenceMissing) })
         let reject = AcceptanceCase(id: malformed, feature: "DH-PROXY-DNS", issue: 41, version: 1, kind: .local,
             operation: { context in await rejectInvalidConfiguration(context) })
-        var cases = [check, transport, webView, independentDNS, reject]
+        var cases = [check, transport, webView, independentDNS, independentFailClosed, reject]
         var authorized: Set<String> = [native, web]
         if provider == "muse" {
             let accountCheck = AcceptanceCase(id: "DH-PROXY-MUSE-ACCOUNT-01", feature: "DH-MUSE-AUTH", issue: 41,

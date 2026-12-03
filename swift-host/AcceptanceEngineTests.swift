@@ -112,6 +112,26 @@ final class AcceptanceEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testProxyFailureWithoutIndependentObservationStaysUnverified() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let presenter = UIViewController()
+        let sessions = ManagerSessions(presenter: presenter, accountFile: root.appending(path: "accounts.json"),
+                                       onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        for scheme in AcceptanceProxyProtocol.allCases {
+            let plan = try ProxyAcceptance.plan(sessions: sessions, account: UUID(), provider: "hark",
+                                                protocol: scheme, expectedIP: nil)
+            XCTAssertTrue(plan.selected.contains(ProxyAcceptance.failClosed))
+            let engine = AcceptanceEngine(catalog: plan.catalog, store: AcceptanceStore(directory: root))
+            let run = try await engine.run(selecting: [ProxyAcceptance.failClosed, ProxyAcceptance.malformed])
+            let byID = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0) })
+            XCTAssertEqual(byID[ProxyAcceptance.malformed]?.outcome, .pass)
+            XCTAssertEqual(byID[ProxyAcceptance.failClosed]?.outcome, .unverified)
+            XCTAssertEqual(byID[ProxyAcceptance.failClosed]?.reason, .evidenceMissing)
+        }
+    }
+
+    @MainActor
     func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
         let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)
         let tierOnly = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"tier":{"name":"Fixture"}}}}"#)
