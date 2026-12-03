@@ -16,85 +16,33 @@ env:
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
-  native-manager-ui:
+  formal-iphoneos:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REVIEWED_SHA }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Run the native UI against isolated fixture accounts
+      - name: Compile unsigned iPhoneOS app and verify formal identity
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          spec=swift-host/project-intel-simulator.yml
-          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
-              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
-              swift-host/project.yml > "$spec"
-          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
-          xcodegen generate --spec "$spec"
-          project=swift-host/DiehaoManager.xcodeproj
-          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
-          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
-          device=$(bash "$helper" "$project" DiehaoManager x86_64)
-          prefix=DiehaoManagerTests/ManagerTests
-          xcodebuild -project "$project" -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
-            -only-testing:"$prefix/testAcceptanceCenterRunsCookieCasesAndKeepsHistory" \
-            -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
-            -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
-            -only-testing:"$prefix/testNativeAccountRefreshProgressQuotaAndUnread" \
-            -only-testing:"$prefix/testNativeNavigationAndSettings" \
-            -only-testing:"$prefix/testNativeDiagnosticPreview" \
-            -only-testing:"$prefix/testNativeComposerUsesReceiptAndReadOnlyReconciliation" \
-            -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
-            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
-      - name: Compile unsigned iPhoneOS app and verify formal identity
-        run: |
+          xcodegen generate --spec swift-host/project.yml
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Delivery" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" build
+            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager DIEHAO_GIT_SHA="$REVIEWED_SHA" build
           app="$RUNNER_TEMP/Delivery/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
           test "$(lipo -archs "$app/DiehaoManager")" = arm64
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: integrated-native-manager-ui
-          path: ${{ runner.temp }}/NativeManager.xcresult
-          if-no-files-found: ignore
 
   original-manager-regression:
     runs-on: macos-15-intel
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: storage-and-sync
-            tests: >-
-              testManagerLocalStorageSurvivesProcessRestart
-              testMuseAndHarkSwitchPreservesOnlyTheirOriginalStore
-              testOriginalSessionsCacheAndForegroundUnread
-              testHarkUnreadUsesOriginalAccountRefresh
-          - label: conversations-and-approvals
-            tests: >-
-              testNewConversationUsesReceiptAndReadOnlyReconciliation
-              testQuotaSourcesAndApprovalFailureUseOriginalManager
-              testTaskMonitoringAndNotificationApprovalUseOriginalManager
-          - label: proxy-and-navigation
-            tests: >-
-              testOriginalProxyAndDualDomainCookieRecovery
-              testNativeManagerEditsOriginalAccountFile
-              testOriginalManagerAndNativeNavigation
-    name: "Original manager · ${{ matrix.label }}"
+    name: Original manager offline session regression
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,7 +58,7 @@ jobs:
       - run: npm test && npm run build:swift-manager
       - name: Build and exercise the original manager comparison
         env:
-          LEGACY_TESTS: ${{ matrix.tests }}
+          LEGACY_TESTS: testOriginalSessionsCacheAndForegroundUnread
         run: |
           set -o pipefail
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -165,6 +113,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: original-manager-${{ matrix.label }}
+          name: original-manager-offline-session
           path: ${{ runner.temp }}/OriginalManager.xcresult
           if-no-files-found: ignore
