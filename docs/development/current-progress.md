@@ -21,6 +21,8 @@ Cookie 恢复候选 `d766455` 的定向 XCTest 已验证临时 WebKit 存储发�
 
 清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的 `f292e8c` 已通过正式标识 arm64 编译。额度 XCTest 的主线程隔离错误修复后，在 `7b0fa2a` 补跑最新发送、备份和报告回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47025262018)
 
+验收补证已完成。#72 与 #74 在拟合并源码树 `30387c3b` 上通过代理池冲突、账号归属和额度陈旧状态回归。#65 的最终源码 `37b9322` 已通过设备时区优先级、回复归属、断线恢复及旧管理页未读刷新定向回归。上述 PR 继续等待独立合并授权，真实恢复、授权写入和正式签名真机仍须分别验收。[备份与额度](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47175292208/job/144499360706) · [Hark](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47179805826/job/144515592578)
+
 ## 当前入口
 
 - 产品与架构由[有效规格](product-spec.md)和[技术架构](architecture.md)定义；具体代码、测试、旧依据和差异见[功能矩阵](feature-matrix.md)。
