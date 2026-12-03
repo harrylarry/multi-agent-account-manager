@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct HarkSSEReplay {
-    static func main() throws {
+    static func main() async throws {
         func frames(_ data: String, limit: Int = 1_048_576) throws -> [String] {
             var framer = HarkSSEFrames(limit: limit)
             var output: [String] = []
@@ -42,6 +42,24 @@ struct HarkSSEReplay {
         precondition(HarkRecoveryRead.needsRecovery(after: "network_interruption"))
         precondition(!HarkRecoveryRead.needsRecovery(after: "closed"))
         precondition(!HarkRecoveryRead.needsRecovery(after: "observation_window"))
+
+        for first in ["network_interruption", "incomplete_frame", "closed", "Hark SSE 登录已失效"] {
+            var attempts = 0
+            var interrupted = false
+            let end = await HarkRecoveryRead.reconnect(pause: {}, interrupted: { interrupted = true }) {
+                attempts += 1
+                return attempts == 1 ? first : "closed"
+            }
+            let expectedRetry = first == "network_interruption" || first == "incomplete_frame"
+            precondition(attempts == (expectedRetry ? 2 : 1) && interrupted == expectedRetry)
+            precondition(end == (expectedRetry ? "closed" : first))
+        }
+        var cancelledAttempts = 0
+        let stopped = await HarkRecoveryRead.reconnect(pause: { throw CancellationError() }, interrupted: {}) {
+            cancelledAttempts += 1
+            return "network_interruption"
+        }
+        precondition(cancelledAttempts == 1 && stopped == "network_interruption")
 
         let snapshot = #"{"type":"snapshot","data":{"conversationId":"fixture","messages":{"reply":{"role":"assistant","content":"draft"}}}}"#
         let completion = #"{"type":"patches","data":[{"op":"message_update","id":"reply","fields":{"content":"complete reply","jobStatus":"completed"}}]}"#
