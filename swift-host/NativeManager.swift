@@ -114,7 +114,10 @@ final class NativeManager: ObservableObject {
     @Published var fixtureStatus: String?
     #endif
     @Published private(set) var accounts: [Account] = []
-    @Published private(set) var groups: [String] = []
+    @Published private var groupCatalog: [String: [String]] = [:]
+    var groups: [String] { groups(for: provider) }
+
+    func groups(for provider: String) -> [String] { groupCatalog[provider] ?? [] }
     @Published private(set) var conflicts: [Conflict] = []
     @Published private(set) var threads: [Thread] = []
     @Published private(set) var activeKey: String?
@@ -157,7 +160,7 @@ final class NativeManager: ObservableObject {
         accounts = (payload["accounts"] as? [[String: Any]] ?? []).compactMap(Account.init)
         let urls = Set(accounts.compactMap(\.avatarURL))
         avatarImages = avatarImages.filter { urls.contains($0.key) }
-        groups = (payload["accountGroups"] as? [String: [String]])?[provider] ?? []
+        groupCatalog = payload["accountGroups"] as? [String: [String]] ?? [:]
         conflicts = (payload["conflicts"] as? [[String: Any]] ?? []).compactMap { row in
             guard let id = row["uuid"] as? String, let providers = row["providers"] as? [String] else { return nil }
             return Conflict(id: id, providers: providers)
@@ -1261,19 +1264,43 @@ private struct NativeAccountEditor: View {
     @State private var alias = ""
     @State private var group = ""
     @State private var timezone = ""
+    @State private var groupSelection: String? = ""
+    @State private var timezoneSelection: String? = ""
     @State private var language = ""
     @State private var cookie = ""
     @State private var proxy = ""
     @State private var proxies: [[String: String]] = []
 
+    private static let timezones = [
+        ("Asia/Shanghai", "上海"), ("Asia/Singapore", "新加坡"), ("Asia/Tokyo", "东京"),
+        ("Europe/London", "伦敦"), ("America/New_York", "纽约"), ("America/Los_Angeles", "洛杉矶"), ("UTC", "UTC"),
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             TextField("备注", text: $alias).textFieldStyle(.roundedBorder)
-            if account != nil {
-                TextField("分组", text: $group).textFieldStyle(.roundedBorder)
+            Picker("分组", selection: $groupSelection) {
+                Text("未分组").tag(Optional(""))
+                ForEach(manager.groups(for: account?.provider ?? manager.provider), id: \.self) { name in
+                    Text(name).tag(Optional(name))
+                }
+                Text("新建分组").tag(String?.none)
+            }.accessibilityIdentifier("account-editor-group")
+            if groupSelection == nil {
+                TextField("新分组名称", text: $group).textFieldStyle(.roundedBorder)
             }
-            TextField("IANA 时区", text: $timezone)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+            Picker("账号时区", selection: $timezoneSelection) {
+                Text("跟随设备").tag(Optional(""))
+                ForEach(Self.timezones.indices, id: \.self) { index in
+                    let (identifier, name) = Self.timezones[index]
+                    Text(name).tag(Optional(identifier))
+                }
+                Text("自定义 IANA 时区").tag(String?.none)
+            }.accessibilityIdentifier("account-editor-timezone")
+            if timezoneSelection == nil {
+                TextField("IANA 时区", text: $timezone)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+            }
             Picker("账号语言", selection: $language) {
                 Text("跟随系统").tag("")
                 Text("简体中文").tag("zh-CN")
@@ -1295,10 +1322,16 @@ private struct NativeAccountEditor: View {
             }
             Button(account == nil ? "创建并打开" : "保存") {
                 manager.perform {
-                    if let account { try manager.edit(account, alias: alias, group: group, timezone: timezone, language: language) }
+                    let selectedGroup = groupSelection ?? group
+                    let selectedTimezone = timezoneSelection ?? timezone
+                    if let identifier = try ManagerAccountFile.cleanTimezone(selectedTimezone),
+                       identifier != account?.timezone, TimeZone(identifier: identifier) == nil {
+                        throw SessionError(message: "请输入有效的 IANA 时区")
+                    }
+                    if let account { try manager.edit(account, alias: alias, group: selectedGroup, timezone: selectedTimezone, language: language) }
                     else {
                         var args: [String: Any] = ["providerId": manager.provider, "alias": alias,
-                                                   "timezone": timezone, "language": language]
+                                                   "group": selectedGroup, "timezone": selectedTimezone, "language": language]
                         if !cookie.isEmpty { args["cookieInput"] = cookie }
                         if !proxy.isEmpty { args["proxyEntryId"] = proxy }
                         manager.apply(try await manager.sessions.add(args))
@@ -1311,6 +1344,8 @@ private struct NativeAccountEditor: View {
             alias = account?.alias ?? ""
             group = account?.group ?? ""
             timezone = account?.timezone ?? ""
+            groupSelection = group
+            timezoneSelection = timezone.isEmpty || Self.timezones.contains(where: { $0.0 == timezone }) ? timezone : nil
             language = account?.language ?? ""
             if account == nil {
                 do {

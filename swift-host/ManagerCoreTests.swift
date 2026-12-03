@@ -259,6 +259,34 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.openSession(provider: "muse", id: id))
     }
 
+    func testNewAccountPersistsProviderGroupAndTimezoneWithOccupiedDeleteGuard() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        var store = ManagerAccountFile(document: ["version": 2], accounts: [])
+        let muse = try store.reserveAccount(provider: "muse")
+        try store.addProfile(provider: "muse", id: muse,
+            options: ["alias": "Fixture Muse", "group": "Fixture", "timezone": "Asia/Tokyo"], route: nil)
+        let hark = try store.reserveAccount(provider: "hark")
+        try store.addProfile(provider: "hark", id: hark, options: ["alias": "Fixture Hark"], route: nil)
+        XCTAssertEqual(store.groups["muse"], ["Fixture"])
+        XCTAssertNil(store.groups["hark"])
+        try store.edit(provider: "hark", id: hark, alias: "Fixture Hark", group: "Fixture",
+                       timezone: "America/New_York", language: nil)
+        XCTAssertEqual(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"] as? String, "Asia/Tokyo")
+        XCTAssertThrowsError(try store.deleteGroup(provider: "muse", name: "Fixture"))
+        try store.edit(provider: "muse", id: muse, alias: "Fixture Muse", group: "", timezone: "", language: nil)
+        try store.deleteGroup(provider: "muse", name: "Fixture")
+        try store.save(file)
+        store = try ManagerAccountFile.load(file)
+        XCTAssertEqual(store.groups["muse"], [])
+        XCTAssertNil(store.accounts[try store.index(provider: "muse", id: muse)]["timezone"])
+        XCTAssertEqual(store.groups["hark"], ["Fixture"])
+        let harkAccount = store.accounts[try store.index(provider: "hark", id: hark)]
+        XCTAssertEqual(harkAccount["timezone"] as? String, "America/New_York")
+    }
+
     func testSessionCommitUpdatesOnlyOwnedProfileAndRemovesLegacyQuotaOnLogout() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let thread = "9473b732-2493-40c2-b2de-6e45a1813116"
@@ -392,6 +420,15 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
         XCTAssertFalse(decision.acknowledges(detail))
         XCTAssertTrue(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "status": "approved"]))
+        let receipt: [String: Any] = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
+        XCTAssertFalse(decision.acknowledges(["ok": false, "result": ["approval": receipt]]))
+        XCTAssertTrue(decision.acknowledges(["approval": ["ok": true, "approval": receipt]]))
+        XCTAssertFalse(decision.acknowledges(["approval": ["ok": false, "approval": receipt]]))
+        XCTAssertFalse(decision.stillMatches(["approval": ["error": "fixture", "approval": detail]], now: 100))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["status": "denied"]) { _, value in value }))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["session_scope_id": "other"]) { _, value in value }))
+        XCTAssertFalse(decision.acknowledges(receipt.merging(["scope": ["session_scope_id": "other"]]) { _, value in value }))
+        XCTAssertFalse(decision.stillMatches(["error": "fixture", "result": ["approval": detail]], now: 100))
         XCTAssertNil(MuseApprovals.pending(["pending": [detail, detail]]))
 
         var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
