@@ -54,6 +54,7 @@ struct AcceptanceEngineReplay {
         precondition(finished >= future && recovered.results[0].outcome == .unverified)
         precondition(recovered.results[0].reason == .interruption)
         try await checkWriteFailure(in: root.appending(path: "write-failure"), independent: independent)
+        try await checkCancellationDuringCleanup(in: root.appending(path: "cancel-cleanup"))
     }
 
     private static func checkWriteFailure(in root: URL, independent: AcceptanceCase) async throws {
@@ -92,6 +93,31 @@ struct AcceptanceEngineReplay {
         precondition(results[follower.id]?.outcome == .blocked && results[follower.id]?.reason == .cleanup)
         precondition(results[follower.id]?.startedAt == nil)
         precondition(results[independent.id]?.outcome == .pass)
+    }
+
+    private static func checkCancellationDuringCleanup(in directory: URL) async throws {
+        let entered = OperationStarted()
+        let resumeCleanup = OperationStarted()
+        let scenario = AcceptanceCase(id: "DH-CANCEL-CLEANUP", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, operation: { _ in .init(.pass) }, cleanup: { _ in
+                await entered.signal()
+                await resumeCleanup.wait()
+            })
+        let catalog = try AcceptanceCatalog([scenario])
+        let store = AcceptanceStore(directory: directory)
+        let engine = AcceptanceEngine(catalog: catalog, store: store)
+        let runTask = Task { try await engine.run() }
+        await entered.wait()
+        await engine.cancel()
+        let pending = try await engine.history()
+        precondition(pending.count == 1 && pending[0].results.first?.outcome == nil)
+        await resumeCleanup.signal()
+        let run = try await runTask.value
+        precondition(run.results.first?.outcome == .cancelled)
+        precondition(run.results.first?.reason == .cancellation)
+        precondition(run.results.first?.cleanupFailed == false)
+        let persisted = try store.history()
+        precondition(persisted.first?.results.first?.outcome == .cancelled)
     }
 }
 
