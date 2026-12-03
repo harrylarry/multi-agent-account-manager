@@ -14,6 +14,9 @@ from pathlib import Path
 FILES = {"manifest.json", "summary.md", "events.jsonl"}
 STAGES = {
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
+    **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
+                     "backupRestoreCredentials", "backupRestoreCommit", "backupRestoreReadback",
+                     "backupRestoreRollback"), "DH-BACKUP"),
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
@@ -35,7 +38,8 @@ KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
          "operationFailed", "observationRejected", "requestTimedOut", "transportUnavailable", "proxyAccountStoreUnreadable",
          "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled", "proxyBindingInvalid",
-         "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported"}
+         "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported", "backupOperationFailed",
+         "backupRollbackUnverified"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
@@ -327,6 +331,11 @@ def describe(manifest, events):
             lines.append(f'  missing terminal evidence: {items[-1]["stage"]} · outcome: UNVERIFIED')
         else:
             lines.append(f'  last observed outcome: {items[-1]["kind"]} {items[-1]["stage"]}')
+        rollback = next((event for event in reversed(items) if event["stage"] == "backupRestoreRollback"), None)
+        if rollback:
+            status = "completed" if rollback["kind"] == "succeeded" else "UNVERIFIED"
+            reason = f' ({rollback["code"]})' if "code" in rollback else ""
+            lines.append(f"  backup restore cleanup: {status}{reason}")
     return "\n".join(lines)
 
 
