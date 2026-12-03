@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import plistlib
 import re
+import struct
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -11,6 +12,37 @@ from zipfile import BadZipFile, ZipFile
 BUNDLE = "com.ldjx.accountmanager.migration-test"
 APP = "Payload/DiehaoManager.app/"
 BASELINE_SHA = "6fef3051b40df5934ef0653b440b4caa370f5a0e"
+
+
+def verify_unsigned_device_executable(binary):
+    header = binary.read(32)
+    if len(header) != 32:
+        raise ValueError("truncated Mach-O header")
+    magic, cpu, _, file_type, count, size, _, _ = struct.unpack("<8I", header)
+    if (magic, cpu, file_type) != (0xFEEDFACF, 0x0100000C, 2):
+        raise ValueError("expected a thin arm64 Mach-O executable")
+    if not 0 < count <= size // 8 or size > 4 * 1024 * 1024:
+        raise ValueError("invalid Mach-O load command range")
+    commands = binary.read(size)
+    if len(commands) != size:
+        raise ValueError("truncated Mach-O load commands")
+    offset = 0
+    platforms = []
+    for _ in range(count):
+        if offset + 8 > size:
+            raise ValueError("invalid Mach-O command layout")
+        command, length = struct.unpack_from("<II", commands, offset)
+        if length < 8 or length % 8 or offset + length > size:
+            raise ValueError("invalid Mach-O command layout")
+        if command == 0x1D:
+            raise ValueError("expected Mach-O without LC_CODE_SIGNATURE")
+        if command == 0x32:
+            if length < 24:
+                raise ValueError("invalid Mach-O platform command")
+            platforms.append(struct.unpack_from("<I", commands, offset + 8)[0])
+        offset += length
+    if offset != size or platforms != [2]:
+        raise ValueError("expected an iOS device executable")
 
 
 def verify_ipa(path, expected_sha, expected_build):
@@ -30,9 +62,11 @@ def verify_ipa(path, expected_sha, expected_build):
         if any(name.startswith(APP + "_CodeSignature/") or name == APP + "embedded.mobileprovision" for name in names):
             raise ValueError("expected an unsigned CI IPA")
         info = plistlib.loads(archive.read(plist))
+        with archive.open(binary) as stream:
+            verify_unsigned_device_executable(stream)
     expected = {"CFBundleIdentifier": BUNDLE, "DiehaoGitSHA": expected_sha,
                 "CFBundleVersion": expected_build}
-    if any(info.get(key) != value for key, value in expected.items()):
+    if not isinstance(info, dict) or any(info.get(key) != value for key, value in expected.items()):
         raise ValueError("IPA identity, source SHA or build number mismatch")
     catalog = info.get("DiehaoTestCatalogVersion")
     if expected_build == "3" and (type(catalog) is not int or catalog <= 0):
