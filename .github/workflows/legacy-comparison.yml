@@ -1,4 +1,4 @@
-name: Issue 52 Muse approval budget persistence
+name: Issue 52 formal display name verification
 
 on:
   push:
@@ -12,42 +12,36 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 9fbf525df6a367fb88d1d9b0553d0f03093571e5
-  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+  REVIEWED_SHA: 160829fccd2bf8b694567d27d0b4547cb8e87732
 
 jobs:
-  muse-approval-budget:
+  formal-display-name:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REVIEWED_SHA }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Verify the corrected approval budget persistence fixture
+      - name: Execute the reviewed formal build step
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          spec=swift-host/project-intel-simulator.yml
-          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
-              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
-              swift-host/project.yml > "$spec"
-          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
-          xcodegen generate --spec "$spec"
-          project=swift-host/DiehaoManager.xcodeproj
-          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
-          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
-          device=$(bash "$helper" "$project" DiehaoManager x86_64)
-          xcodebuild -project "$project" -scheme DiehaoManager \
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks \
-            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: formal-muse-approval-budget-xcresult
-          path: ${{ runner.temp }}/NativeManager.xcresult
-          if-no-files-found: ignore
+          xcodegen generate --spec swift-host/project.yml
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          workflow = Path(".github/workflows/swift-host.yml").read_text()
+          step = workflow.split("      - name: Build the unsigned same-identifier upgrade candidate\n")[1]
+          body = step.split("        run: |\n", 1)[1]
+          lines = []
+          for line in body.splitlines():
+              if line and not line.startswith("          "):
+                  break
+              lines.append(line[10:])
+          script = "\n".join(lines)
+          assert "plutil -extract CFBundleDisplayName" in script
+          (Path(os.environ["RUNNER_TEMP"]) / "verify-display-name.sh").write_text(script)
+          PY
+          bash -e "$RUNNER_TEMP/verify-display-name.sh"
