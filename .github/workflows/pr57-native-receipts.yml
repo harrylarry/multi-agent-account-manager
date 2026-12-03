@@ -1,0 +1,82 @@
+name: Verify the remaining native receipts for PR 57
+
+on:
+  push:
+    branches: ['verify/issue-52-pr57-receipts']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  receipts:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      REVIEWED_SHA: 82ba3f1393ff1b26da4697b7ef9d43f59ceee4f1
+      FINGERPRINT_REVIEW_SHA: d1e530757ab647b74dd129fc85e5f65bf4818b10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REVIEWED_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the exact native run and unchanged fingerprint inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/143874997568" --jq .conclusion | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47001820540" --jq .head_sha | grep -Fx "$FINGERPRINT_REVIEW_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/143896224570" --jq \
+            '.steps[] | select(.name == "Compare Swift fingerprint scoring with the original Rust reference vector") | .conclusion' |
+            grep -Fx success
+          git diff --exit-code "$FINGERPRINT_REVIEW_SHA" HEAD -- swift-host/FingerprintParityCheck.swift \
+            swift-host/FingerprintSequence.swift swift-host/FingerprintDetector.swift swift-host/FingerprintResources/bank.json
+      - uses: actions/download-artifact@v7
+        with:
+          name: pr-57-native-xcresult
+          path: ${{ runner.temp }}/PR57.xcresult
+          run-id: 46995870293
+          github-token: ${{ github.token }}
+      - name: Parse the two Swift diagnostic attachments from the passed XCTest run
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          output="$RUNNER_TEMP/DiagnosticFixture"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/PR57.xcresult" --output-path "$output"
+          python3 - "$output" "$REVIEWED_SHA" <<'PY'
+          import pathlib, subprocess, sys, zipfile
+          files = {"manifest.json", "summary.md", "events.jsonl"}
+          reports = {}
+          for path in pathlib.Path(sys.argv[1]).rglob("*"):
+              if path.is_file() and zipfile.is_zipfile(path):
+                  with zipfile.ZipFile(path) as candidate:
+                      entries = set(candidate.namelist())
+                  if entries in (files, files | {"test-results.json"}):
+                      reports.setdefault(len(entries), []).append(path)
+          if any(len(reports.get(size, [])) != 1 for size in (3, 4)):
+              sys.exit("Expected one daily ZIP and one acceptance ZIP")
+          for size, fixtures in reports.items():
+              flags = ["--expect-cookie-preview"] if size == 3 else []
+              subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(fixtures[0]),
+                              "--require-sha", sys.argv[2], *flags], check=True)
+          PY
+      - name: Verify the reviewed isolated preview build without signing
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/PR57Preview" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO DIEHAO_GIT_SHA="$REVIEWED_SHA" build
+          app="$RUNNER_TEMP/PR57Preview/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          if otool -l "$app/DiehaoManager" | grep 'cmd LC_CODE_SIGNATURE'; then exit 1; fi
+          test ! -d "$app/Assets"
+          test -z "$(find "$app" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -print -quit)"
+          if nm "$app/DiehaoManager" | grep -E 'diehao_manager_|diehao_with_account_write_lock'; then exit 1; fi
