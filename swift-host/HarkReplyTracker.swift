@@ -14,6 +14,12 @@ struct HarkSSEFrames {
         self.limit = limit
     }
 
+    var hasUndispatchedData: Bool {
+        if receivedData { return true }
+        let lastLine = firstLine && line.starts(with: [0xef, 0xbb, 0xbf]) ? line.dropFirst(3) : line[...]
+        return lastLine.prefix { $0 != 58 }.elementsEqual("data".utf8)
+    }
+
     mutating func consume(_ byte: UInt8) throws -> Data? {
         defer { previousCR = byte == 13 }
         if byte == 10, previousCR { return nil }
@@ -48,6 +54,10 @@ struct HarkSSEFrames {
 }
 
 enum HarkRecoveryRead {
+    static func needsRecovery(after streamEnd: String) -> Bool {
+        streamEnd == "network_interruption" || streamEnd == "incomplete_frame"
+    }
+
     static func isTransient(_ error: Error) -> Bool {
         guard let code = (error as? URLError)?.code else { return false }
         return [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,

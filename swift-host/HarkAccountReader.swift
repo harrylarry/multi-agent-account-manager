@@ -164,7 +164,7 @@ struct HarkAccountReader {
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
             let result: (frames: [String], status: Int)
-            if streamEnd == "network_interruption" {
+            if HarkRecoveryRead.needsRecovery(after: streamEnd) {
                 let configuration = session.configuration
                 configuration.waitsForConnectivity = false
                 let recovery = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
@@ -226,7 +226,7 @@ struct HarkAccountReader {
                 guard observed <= 4 * 1024 * 1024 else { return "Hark SSE 响应超出诊断容量" }
                 if let frame = try frames.consume(byte), !frame.isEmpty { await collector.consume(frame) }
             }
-            return "closed"
+            return frames.hasUndispatchedData ? "incomplete_frame" : "closed"
         } catch is HarkSSEFrames.LimitExceeded {
             return "Hark SSE 响应超出诊断容量"
         } catch where HarkRecoveryRead.isTransient(error) {
