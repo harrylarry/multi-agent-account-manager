@@ -937,6 +937,32 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), original)
     }
 
+    func testBackupPreviewChecksManagedProxyIDWithoutReadingSecretsIntoEvidence() throws {
+        let id = UUID().uuidString.lowercased()
+        let incoming = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://backup.test:8080", requiresAuth: true)
+        let file = ManagerAccountFile(document: ["version": 2], accounts: [])
+        let backup = ManagerBackup(accounts: [], includesGroups: false, includesProxyEndpoints: true,
+                                   proxyPool: [incoming], expiresAtMs: nil, credentials: nil)
+        func pool(_ uri: String) throws -> [ManagerBackup.ProxyProfile] {
+            let entries = [["id": id, "uri": uri]]
+            let data = try JSONSerialization.data(withJSONObject: ["entries": entries, "sources": []])
+            return try JSONDecoder().decode(ManagerProxyPool.self, from: data).backupProfiles(matching: [id])
+        }
+        let before = try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: [])
+        let equivalent = try pool("http://fixture-user:fixture-secret@backup.test:8080")
+        XCTAssertEqual(equivalent, [incoming])
+        let after = try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: equivalent)
+        XCTAssertNotEqual(before["checksum"] as? String, after["checksum"] as? String)
+        let passwordChanged = try pool("http://fixture-user:different-secret@backup.test:8080")
+        XCTAssertEqual(equivalent, passwordChanged)
+        for uri in ["http://fixture-user:fixture-secret@other.test:8080", "http://backup.test:8080"] {
+            let conflicting = try pool(uri)
+            XCTAssertThrowsError(try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: conflicting)) { error in
+                XCTAssertEqual((error as? SessionError)?.message, "备份代理标识与本机代理池配置冲突")
+            }
+        }
+    }
+
     @MainActor
     func testMetadataRestoreWithProviderConflictRollsBackEarlierChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

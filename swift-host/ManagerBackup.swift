@@ -16,7 +16,8 @@ extension ManagerAccountFile {
         return pool
     }
 
-    func backupPreview(_ backup: ManagerBackup, encrypted: String) throws -> [String: Any] {
+    func backupPreview(_ backup: ManagerBackup, encrypted: String,
+                       managedProxyProfiles: [ManagerBackup.ProxyProfile]) throws -> [String: Any] {
         let ids = Set(backup.accounts.map(\.uuid))
         let related = accounts.filter { ids.contains($0["uuid"] as? String ?? "") }
         let fields = ["uuid", "providerId", "alias", "group", "timezone", "language", "lastMuseThread", "proxy"]
@@ -27,9 +28,16 @@ extension ManagerAccountFile {
         }, options: [.sortedKeys]))
         let localProxyPool = try readStoredProxyPool()
         if let incoming = backup.proxyPool, !incoming.isEmpty {
+            for profile in incoming {
+                if let current = managedProxyProfiles.first(where: { $0.id == profile.id }),
+                   current.endpoint != profile.endpoint || current.requiresAuth != profile.requiresAuth {
+                    throw SessionError(message: "备份代理标识与本机代理池配置冲突")
+                }
+            }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             hash.update(data: try encoder.encode(localProxyPool))
+            hash.update(data: try encoder.encode(managedProxyProfiles))
         }
 
         var existing = 0
@@ -241,7 +249,8 @@ extension ManagerSessions {
         let backup = try await Task.detached(priority: .userInitiated) {
             try ManagerBackupCodec.decrypt(encrypted, password: password)
         }.value
-        return try ManagerAccountFile.load(accountFile).backupPreview(backup, encrypted: encrypted)
+        let profiles = try managedProxyProfiles(for: backup)
+        return try ManagerAccountFile.load(accountFile).backupPreview(backup, encrypted: encrypted, managedProxyProfiles: profiles)
     }
 
     func restoreBackup(encrypted: String, password: String, checksum: String,
@@ -256,7 +265,8 @@ extension ManagerSessions {
         var staged: [ManagerBackup.Credential] = []
         let keys = Dictionary(uniqueKeysWithValues: backup.accounts.map { ($0.uuid, $0.providerId) })
         let apply: (inout ManagerAccountFile) throws -> Void = { file in
-            guard try file.backupPreview(backup, encrypted: encrypted)["checksum"] as? String == checksum else {
+            let profiles = try self.managedProxyProfiles(for: backup)
+            guard try file.backupPreview(backup, encrypted: encrypted, managedProxyProfiles: profiles)["checksum"] as? String == checksum else {
                 throw SessionError(message: "账号数据已变化，请重新预览")
             }
             try file.mergeBackup(backup, overwrite: overwrite)
@@ -309,6 +319,12 @@ extension ManagerSessions {
         }
         publishAccountChanges()
         return try ManagerSnapshot.load(from: accountFile).payload
+    }
+
+    private func managedProxyProfiles(for backup: ManagerBackup) throws -> [ManagerBackup.ProxyProfile] {
+        let ids = Set((backup.proxyPool ?? []).map(\.id))
+        guard !ids.isEmpty else { return [] }
+        return try ManagerProxyPool.load().backupProfiles(matching: ids)
     }
 
     private func proxySecretsAbsent(uuid: String) -> Bool {
