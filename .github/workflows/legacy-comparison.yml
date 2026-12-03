@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: aad1eefbbce6c6eefa9d83627d1c31d310f06d22
+  REVIEWED_SHA: dcbaa9de400acacf4086689569cd08109e77d742
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
@@ -43,6 +43,7 @@ jobs:
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupRestoreRejectsProxyBindingOwnedByAnotherAccountRegardlessOfUUIDCase \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
