@@ -130,6 +130,7 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings
+              -only-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
