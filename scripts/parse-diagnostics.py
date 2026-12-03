@@ -16,6 +16,7 @@ STAGES = {
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed"}
