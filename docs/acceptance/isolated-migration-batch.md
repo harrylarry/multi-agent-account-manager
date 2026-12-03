@@ -2,6 +2,8 @@
 
 本批使用 `com.ldjx.accountmanager.migration-test`。旧代为 Build 2 / `6fef305`，候选为 Build 3 / `0db9174` / 清单 v11。日用 App 的 Bundle ID 为 `com.ldjx.accountmanager`。全程保留日用安装及资料，只在测试 App 中使用合成资料。
 
+已重新下载原交接工件并核对 GitHub ZIP 的 SHA‑256、两份 IPA 各自的 SHA‑256、包标识、源提交、构建号以及未签名 arm64 iPhoneOS Mach‑O。两份 IPA 均来自已交付的工件。Build 2 未嵌入验收清单版本，Build 3 为清单 v11。[原交接工件](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46976187168/artifacts/15656477840)
+
 ## 安装前完成签名预检
 
 1. 在 `baseline`、`candidate` 目录分别核对 IPA 与旁边的 `.sha256`。使用同一签名流程签两代，保留隔离 Bundle ID。在本机检查两份描述文件的有效期和测试设备适用性。
@@ -19,4 +21,4 @@
 
 若签名失败、覆盖变成第二个安装或备份无法读回，停止该步骤，保留隔离 App 和加密备份作为证据。日用 App 仍保留原样。
 
-覆盖模拟器和备份恢复 XCTest 已通过。真机结果只归属于这两个隔离构建及测试容器，日用 App 原容器覆盖、原 Keychain、原 WebKit 状态和原发送台账继续为 `UNVERIFIED`。
+双代模拟器覆盖在 `44c5d25` 通过。该验证树相对交付候选 `0db9174` 只有测试和 CI 变更。备份恢复另有 XCTest 证据。签名及真机结果需按实际安装的两代构建和测试容器记录，日用 App 原容器覆盖、原 Keychain、原 WebKit 状态和原发送台账继续为 `UNVERIFIED`。[模拟器覆盖](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46933302911/job/143647952388) · [候选 Swift 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/46923437229/job/143611319122)
