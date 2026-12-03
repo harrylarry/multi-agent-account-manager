@@ -29,5 +29,12 @@ struct MuseApprovalScopeReplay {
         let receipt = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
         precondition(decision.acknowledges(["result": receipt]))
         precondition(!decision.acknowledges(["scope": ["session_scope_id": "foreign"], "result": receipt]))
+        let echoed: [String: Any] = ["tool_id": "browse", "target": ["host": "DOCS.Example"],
+                                    "allow_always_scope": "destination_domain", "approval": receipt]
+        precondition(decision.acknowledges(["result": echoed]))
+        for contradiction: [String: Any] in [["tool_id": "other"], ["target": ["host": "other.example"]],
+                                                ["always_scope": "entity"], ["destination_domain": 3]] {
+            precondition(!decision.acknowledges(["result": echoed.merging(contradiction) { _, new in new }]))
+        }
     }
 }
