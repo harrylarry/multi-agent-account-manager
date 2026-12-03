@@ -198,6 +198,17 @@ def validate_run(run, events):
                 "Invalid result timestamps")
     require(all(all(isinstance(test, str) and test in ids and test != result["testID"]
                     for test in result["blockingTests"]) for result in run["results"]), "Unknown blocking test")
+    cases_by_id = {result["testID"]: result for result in run["results"]}
+    for result in run["results"]:
+        if result["outcome"] != "BLOCKED":
+            continue
+        causes = [cases_by_id[test] for test in result["blockingTests"]]
+        if result.get("reason") == "dependency":
+            require(causes and all(cause["outcome"] != "PASS" and cause["finishedAt"] <= result["finishedAt"]
+                                   for cause in causes), "Dependency blocker conflicts with recorded outcomes")
+        if result.get("reason") == "cleanup":
+            require(all(cause["cleanupFailed"] and cause["finishedAt"] <= result["finishedAt"] for cause in causes),
+                    "Cleanup blocker conflicts with recorded outcomes")
     require(all(event.get("runID") == run_id and links.get(event["traceID"]) == event.get("testID")
                 and event["traceID"] in links and event["build"] == run["build"] for event in events),
             "Acceptance event linkage mismatch")
