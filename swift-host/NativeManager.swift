@@ -1678,6 +1678,12 @@ private struct NativeTaskView: View {
                     }.buttonStyle(.bordered)
                 } else if notificationStatus == .notDetermined {
                     Text("iOS 通知权限尚未确认。").foregroundStyle(.secondary)
+                    Button("允许系统通知") {
+                        manager.perform {
+                            await manager.sessions.requestTaskNotificationAuthorization()
+                            await readNotificationStatus()
+                        }
+                    }.buttonStyle(.bordered)
                 }
             }
             Button("检查任务") { manager.perform { try await observe() } }.buttonStyle(.bordered)

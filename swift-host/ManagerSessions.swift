@@ -867,10 +867,13 @@ final class ManagerSessions {
         #endif
     }
 
+    func requestTaskNotificationAuthorization() async {
+        guard !usesTaskFixture else { return }
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
     func setTaskNotifications(provider: String, uuid: String, enabled: Bool) async throws -> [String: Any] {
-        if enabled && !usesTaskFixture {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-        }
+        if enabled { await requestTaskNotificationAuthorization() }
         let payload = try ManagerSnapshot.editFile(accountFile) { file in
             try file.requireConsistentAccounts()
             let index = try file.index(provider: provider, id: uuid)
