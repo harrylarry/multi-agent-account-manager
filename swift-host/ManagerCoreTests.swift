@@ -295,6 +295,32 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(ManagerSessions.resolvedTimezone("UTC", device: device), "UTC")
     }
 
+    @MainActor
+    func testHarkIsolationRequiresASeparateDiagnosticBuildAndFreshEvidence() {
+        XCTAssertFalse(ManagerPlatform.isolationVerificationAllowed(
+            bundleID: "com.ldjx.accountmanager", diagnosticsEnabled: true))
+        XCTAssertFalse(ManagerPlatform.isolationVerificationAllowed(
+            bundleID: "com.ldjx.accountmanager.migration-test", diagnosticsEnabled: true))
+        XCTAssertFalse(ManagerPlatform.isolationVerificationAllowed(
+            bundleID: "com.ldjx.accountmanager.migration-preview", diagnosticsEnabled: false))
+        XCTAssertTrue(ManagerPlatform.isolationVerificationAllowed(
+            bundleID: "com.ldjx.accountmanager.migration-preview", diagnosticsEnabled: true))
+
+        let process = UUID(), trace = UUID()
+        func event(_ stage: DiagnosticStage, _ kind: DiagnosticKind) -> DiagnosticEvent {
+            DiagnosticEvent(timestamp: .now, processID: process, traceID: trace, runID: nil, testID: nil,
+                account: nil, build: .current, feature: .send, stage: stage, kind: kind,
+                elapsedMilliseconds: nil, code: nil, observedCount: nil)
+        }
+        let complete = event(.sendCompleteReply, .observed)
+        let ack = event(.sendAcknowledgement, .observed)
+        let persisted = event(.sendLedgerStart, .succeeded)
+        XCTAssertEqual(ManagerSessions.harkIsolationVerdict([complete]).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkIsolationVerdict([persisted, ack]).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkIsolationVerdict([persisted, complete]).outcome, .unverified)
+        XCTAssertEqual(ManagerSessions.harkIsolationVerdict([persisted, ack, complete]).outcome, .pass)
+    }
+
     func testOpeningSessionRejectsUnusableProxyAndWrongAccount() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         var account: [String: Any] = ["providerId": "muse", "uuid": id, "alias": "Fixture"]

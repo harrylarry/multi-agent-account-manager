@@ -70,12 +70,15 @@ final class AcceptanceEngineTests: XCTestCase {
         let sessions = ManagerSessions(presenter: presenter, accountFile: root.appending(path: "accounts.json"),
                                        onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
         let catalog = try AcceptanceCenter.catalog(sessions: sessions, account: nil)
+        let proofID = AcceptanceCenter.harkIsolationID
+        let proof = try XCTUnwrap(catalog.cases.first { $0.id == proofID })
+        XCTAssertEqual(proof.kind, .sideEffect)
         let engine = AcceptanceEngine(catalog: catalog, store: AcceptanceStore(directory: root))
-        let ids = AcceptanceCenter.harkSyncIDs.union(["DH-COOKIE-PREVIEW-01"])
+        let ids = AcceptanceCenter.harkSyncIDs.union(["DH-COOKIE-PREVIEW-01", proofID])
         let run = try await engine.run(selecting: ids)
         let byID = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0) })
         XCTAssertEqual(byID["DH-HARK-ACCOUNT-STATE-01"]?.reason, .prerequisite)
-        for id in AcceptanceCenter.harkSyncIDs {
+        for id in AcceptanceCenter.harkSyncIDs.union([proofID]) {
             XCTAssertEqual(byID[id]?.reason, .dependency)
             XCTAssertNil(byID[id]?.startedAt)
         }

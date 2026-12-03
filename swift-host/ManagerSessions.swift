@@ -588,8 +588,9 @@ final class ManagerSessions {
     private func performSend(provider: String, id: String, timezone: String, proxy: AccountProxyConfig?,
                              cookies: [[String]], text raw: String, verify: Bool, routing: Data,
                              cancellation: QueryCancellation, elapsed: TimeInterval,
-                             kind requestedKind: ManagerSendLedger.Kind? = nil) async -> [String: Any] {
-        let trace = DiagnosticTrace(accountID: UUID(uuidString: id))
+                             kind requestedKind: ManagerSendLedger.Kind? = nil,
+                             acceptance: AcceptanceContext? = nil) async -> [String: Any] {
+        let trace = DiagnosticTrace(accountID: UUID(uuidString: id), acceptance: acceptance)
         trace.start(.sendPreflight)
         func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
             ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
@@ -1197,10 +1198,11 @@ final class ManagerSessions {
         } onCancel: { cancellation.cancel() }
     }
 
-    func verifyHarkIsolation(uuid: String) async throws -> Bool {
-        guard ManagerPlatform.isSpike, let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
+    func verifyHarkIsolation(uuid: String, acceptance: AcceptanceContext? = nil) async throws -> Bool {
+        guard ManagerPlatform.allowsHarkIsolationVerification, let id = UUID(uuidString: uuid),
+              session == nil, fingerprintRun == nil,
               UIApplication.shared.applicationState == .active else {
-            throw SessionError(message: "Hark 隔离验证只在前台 Spike 账号管理页开放")
+            throw SessionError(message: "Hark 隔离验证只在隔离测试构建的前台账号管理页开放")
         }
         if sendLedger.hasHarkIsolationProof(account: uuid) { return true }
         guard sending.insert(id).inserted else { throw SessionError(message: "该账号已有一条发送在进行中") }
@@ -1224,9 +1226,30 @@ final class ManagerSessions {
         return await withTaskCancellationHandler {
             let result = await performSend(provider: "hark", id: uuid, timezone: Self.resolvedTimezone(account.timezone),
                 proxy: account.proxy, cookies: cookies, text: text, verify: check, routing: routing,
-                cancellation: cancellation, elapsed: 0, kind: .harkVerified)
+                cancellation: cancellation, elapsed: 0, kind: .harkVerified, acceptance: acceptance)
             return result["status"] as? String == "CONFIRMED"
         } onCancel: { cancellation.cancel() }
+    }
+
+    func runHarkIsolationAcceptance(_ id: UUID, context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        let uuid = id.uuidString.lowercased()
+        guard ManagerPlatform.allowsHarkIsolationVerification else { return .init(.blocked, .prerequisite) }
+        guard !sendLedger.hasHarkIsolationProof(account: uuid) else { return .init(.unverified, .evidenceMissing) }
+        guard try await verifyHarkIsolation(uuid: uuid, acceptance: context) else {
+            return .init(.unverified, .evidenceMissing)
+        }
+        let events = await DiagnosticRecorder.shared.snapshot().events.filter {
+            $0.runID == context.runID && $0.traceID == context.traceID && $0.testID == context.testID
+        }
+        return Self.harkIsolationVerdict(events)
+    }
+
+    static func harkIsolationVerdict(_ events: [DiagnosticEvent]) -> AcceptanceVerdict {
+        let required: [(DiagnosticStage, DiagnosticKind)] = [
+            (.sendLedgerStart, .succeeded), (.sendAcknowledgement, .observed), (.sendCompleteReply, .observed),
+        ]
+        return required.allSatisfy { stage, kind in events.contains { $0.stage == stage && $0.kind == kind } }
+            ? .init(.pass) : .init(.unverified, .evidenceMissing)
     }
 
     private func readFingerprintCookies(provider: String, uuid: String) async -> [[String]] {

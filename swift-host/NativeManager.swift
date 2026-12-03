@@ -1117,7 +1117,7 @@ private struct NativeAccountDiagnostics: View {
             Button(account.provider == "hark" ? "Hark 原生检测" : "Muse 网关检测") {
                 if account.provider == "hark" { confirmHark = true } else { probe() }
             }.buttonStyle(.bordered)
-            if account.provider == "hark", ManagerPlatform.isSpike {
+            if account.provider == "hark", ManagerPlatform.allowsHarkIsolationVerification {
                 Button("验证 Hark 隔离发送") { confirmIsolation = true }.buttonStyle(.bordered)
             }
             if let status = protocolResult["status"] as? Int {

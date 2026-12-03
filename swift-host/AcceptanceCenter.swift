@@ -10,6 +10,7 @@ enum AcceptanceCenter {
     static let harkSyncIDs: Set<String> = ["DH-HARK-REST-01", "DH-HARK-UNREAD-01", "DH-HARK-LIST-01"]
     static let harkLiveID = "DH-HARK-LIVE-01"
     static let harkOutageID = "DH-HARK-OUTAGE-01"
+    static let harkIsolationID = "DH-HARK-PROOF-01"
     static let museSyncID = "DH-MUSE-SUB-01"
 
     static var cookieTests: [AcceptanceCase] {
@@ -72,7 +73,8 @@ enum AcceptanceCenter {
                     ? .init(.pass) : .init(.fail, .assertion)
             })
         let museSync = AcceptanceCase(id: museSyncID, feature: "DH-MUSE-SUB", issue: 42, version: 3, kind: .sideEffect,
-            dependencies: [accountID], afterIfSelected: [harkLiveID, harkOutageID], resources: resources.union([.sharedNetwork]),
+            dependencies: [accountID], afterIfSelected: [harkLiveID, harkOutageID, harkIsolationID],
+            resources: resources.union([.sharedNetwork]),
             timeout: .seconds(115), operation: { context in
                 guard let account else { return .init(.blocked, .prerequisite) }
                 return try await sessions.runMuseSyncAcceptance(account, context: context)
@@ -104,7 +106,13 @@ enum AcceptanceCenter {
                     return try await sessions.readHarkAcceptance(hark, kind: kind, stage: stage, context: context)
                 })
         }
-        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, harkCheck] + harkCases + [museSync])
+        let harkIsolation = AcceptanceCase(id: harkIsolationID, feature: "DH-HARK-PROOF", issue: 49, version: 1,
+            kind: .sideEffect, dependencies: [harkAccount], afterIfSelected: [harkLiveID, harkOutageID],
+            resources: harkResources.union([.sharedNetwork]), timeout: .seconds(135), operation: { context in
+                guard let hark else { return .init(.blocked, .prerequisite) }
+                return try await sessions.runHarkIsolationAcceptance(hark, context: context)
+            })
+        return try AcceptanceCatalog(cookieTests + [local, quota, gateway, harkCheck] + harkCases + [harkIsolation, museSync])
     }
 
     static func syncPrompt(_ events: [DiagnosticEvent]) -> String {

@@ -16,6 +16,7 @@ struct AcceptanceBatchView: View {
     @State private var harkSyncAccount = ""
     @State private var museSyncAccount = ""
     @State private var includeOutage = false
+    @State private var includeHarkIsolation = false
     @State private var syncHint: String?
     @State private var notice: String?
     @State private var export: Export?
@@ -82,7 +83,12 @@ struct AcceptanceBatchView: View {
                     Text("跳过").tag("")
                     ForEach(manager.accounts.filter { $0.provider == "hark" }, id: \.key) { Text($0.alias).tag($0.id) }
                 }
-                if !harkSyncAccount.isEmpty { Toggle("同时检查实际断网恢复", isOn: $includeOutage) }
+                if !harkSyncAccount.isEmpty {
+                    Toggle("同时检查实际断网恢复", isOn: $includeOutage)
+                    if ManagerPlatform.allowsHarkIsolationVerification {
+                        Toggle("另授权一次 Hark 隔离发送", isOn: $includeHarkIsolation)
+                    }
+                }
                 Picker("Muse 测试账号", selection: $museSyncAccount) {
                     Text("跳过").tag("")
                     ForEach(manager.accounts.filter { $0.provider == "muse" }, id: \.key) { Text($0.alias).tag($0.id) }
@@ -132,6 +138,7 @@ struct AcceptanceBatchView: View {
         .navigationTitle("代理与批次验收")
         .task { refreshBindings() }
         .onChange(of: manager.accounts.map(\.key)) { refreshBindings() }
+        .onChange(of: harkSyncAccount) { includeHarkIsolation = false }
         .confirmationDialog("授权本批次所选操作", isPresented: $showConfirmation, titleVisibility: .visible) {
             Button("授权并运行已选场景") { start() }
         } message: {
@@ -162,6 +169,9 @@ struct AcceptanceBatchView: View {
         if !gatewayProtocol.isEmpty { details.append("代理网关最多请求一次 VM 租约并发送一次 Ping。") }
         if !harkSyncAccount.isEmpty { details.append("Hark 只读取实时与 poll 事件。") }
         if !harkSyncAccount.isEmpty && includeOutage { details.append("Hark 会提示短暂断网并恢复。") }
+        if !harkSyncAccount.isEmpty && includeHarkIsolation && ManagerPlatform.allowsHarkIsolationVerification {
+            details.append("Hark 隔离验收最多在新会话发送一条测试消息。上次结果待核对时只读取，已有通过记录时跳过发送。")
+        }
         if !museSyncAccount.isEmpty { details.append("Muse 同步最多请求一次 VM 租约，观察完成事件、补查历史并回写该账号的本机未读。") }
         return details.joined(separator: "\n")
     }
@@ -244,12 +254,16 @@ struct AcceptanceBatchView: View {
                 if hark != nil {
                     selected.insert(AcceptanceCenter.harkLiveID)
                     if includeOutage { selected.insert(AcceptanceCenter.harkOutageID) }
+                    if includeHarkIsolation && ManagerPlatform.allowsHarkIsolationVerification {
+                        selected.insert(AcceptanceCenter.harkIsolationID)
+                    }
                 }
                 if muse != nil { selected.insert(AcceptanceCenter.museSyncID) }
                 let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: muse, hark: hark)
                 plans.append(AcceptancePlan(scenario: .providerSync, catalog: catalog, selected: selected, authorized: selected))
             }
             let selection = plans
+            includeHarkIsolation = false
             perform { _ = try await engine.runBatch(selection, rehearsals: [.engineCancellation, .engineInterruption]) }
         } catch { notice = "无法加载批次用例。" }
     }

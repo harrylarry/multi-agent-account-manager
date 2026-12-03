@@ -20,6 +20,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-MUSE-SUB-01 | M3-C | `5d8e85a` 通过真机订阅 2xx、历史响应与原生未读写回读回，v7 重现这些阶段。v10 把历史增量与订阅完成交叉核对，真实实时样本和独立 Muse 断线重连待验 |
 | DH-SEND-01 | M3 | 授权后单账号发送一次，验证 ACK、会话归属与服务端可见结果 |
 | DH-SEND-LEDGER-01 | M3 | 隔离台账验证写前失败、重启 UNKNOWN、未决禁重发，真机覆盖受 #51 门禁 |
+| DH-HARK-PROOF-01 | M3 | 清单 v13 在启用诊断的隔离预览中提供显式授权的单次发送。按同一次运行核对写前台账、ACK 和完整回复。已有证明或只读对账无法提供本次发送的完整取证。实际签名隔离与服务回执待验 |
 | DH-RECONCILE-01 | M3 | 丢 ACK 后仅只读对账，验证错账号、错会话与 26 秒核对窗口 |
 | DH-RECONCILE-MATCH-01 | M3-D | 清单 v8 的本机夹具通过正式 Muse 匹配器验证同会话、同摘要，以及错误会话和摘要的拒绝。目标账号和线上 ACK 补查独立验收 |
 | DH-PROXY-DNS-01 | M3 | 授权测试出口独立观察 HTTP CONNECT、HTTPS CONNECT、SOCKS5 及 DNS，验证 WebView、后台额度和故障阻断 |
@@ -87,7 +88,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-NOTIFY／有效，后台受限 | task_monitor.rs、muse_watch.rs、TaskWatcher/ApprovalNotifications | T5/T6 MuseActivity、MuseApprovals | NativeManager、ManagerSessions、共享 TaskWatcher 与 ApprovalNotifications | testTaskNotificationsAreScopedAndDeduplicated、testTaskMonitoringAndNotificationApprovalUseOriginalManager | 旧 d32511e 后台 475 秒空窗，实时观察失败。#42/#43 验权限、一次性决定、锁屏、低电量及回前台去重 |
 | DH-FP-STREAM／有效，部分迁移 | muse_native.rs + muse-native/gateway.rs 实时订阅和历史补采 | T9 MuseFingerprint.swift / 213e6ba | ManagerSessions.runFingerprint、MuseAccountReader.fingerprintReply（历史）、HarkAccountReader | 原 Rust history_requires_completed_reply_for_latest_acknowledged_turn；Swift 缺实时与明确拒绝分页、非唯一完成及未完成回复的负例 | 旧 0.1.26 三条真实历史样本通过，三条实时增量均 0。Swift Muse 复用 museThread，未满足 T9 每题独立会话要求。#46 补隔离与采集；#43 验真实来源 |
 | DH-FP-SCORE／有效 | muse_native.rs、muse-native/fingerprint.rs、lmfpd | T9 MuseFingerprint；构建 12 实机 error 2 | FingerprintDetector、FingerprintSequence、FingerprintReference、ManagerSessions 账号历史 | testFingerprintParsingAndFeatureDimensionsMatchDetector 与 Rust 参考向量对照 | #43 验三条真实完整样本、无样本诚实返回、原会话未污染。沿用 T9 手动低频范围 |
-| DH-HARK-PROOF／有效，受门禁 | hark_send.rs、hark_native.rs，隔离诊断 | 无等价已验 Hark 结果 | ManagerSessions.verifyHarkIsolation、ManagerSendLedger.hasHarkIsolationProof，验证入口仅 Spike | Hark 解析/归属有 E2；正式包新增证明入口缺失为 E1 | #43 需专用验证候选与完整真实回复。正式包无既有合法证明时保持锁定 |
+| DH-HARK-PROOF／有效，受门禁 | hark_send.rs、hark_native.rs，隔离诊断 | 无等价已验 Hark 结果 | ManagerSessions.verifyHarkIsolation、ManagerSendLedger.hasHarkIsolationProof，隔离诊断版新增批次入口 | Hark 解析/归属有 E2；v13 门禁与取证仍待 Swift 组合回归 | #43/#49 需签名隔离、授权测试账号和完整真实回复。正式包无既有合法证明时保持锁定 |
 | DH-BACKUP／有效 | account_backup.rs、lan_backup.rs、storage.rs | T8 AccountBackup/BackupView / 2aec822 | ManagerBackupCodec、ManagerBackup、NativeBackupView、ManagerLanBackup/Wire | testOriginalEncryptedBackupVersions、testOriginalLANBackupProofAndEnvelope；事务失败注入待补 | #41 用坏密文、错口令、不同格式、故障、重启、两机和同 UUID 数据做往返。T8 独立恢复码与快照策略待裁决 |
 | DH-UPGRADE／已调整且有效 | 原账号文件、Keychain、WebKit 数据槽、台账 | 独立 Bundle ID，无原容器 | App.accountFile、ManagerSnapshot、ManagerAccountFile、ManagerSessionCache、共享 DataStoreRegistry | 合成旧缓存和同 UUID 隔离存储；正式 IPA 校验见审计报告 | #41 用原身份覆盖，冷启动/重启/离线逐项核对；未提供 0.2.1 真机回执 |
 | DH-ROOM／已取消，清理有效 | de509c8、c70c8ba；retired_data.rs、send_ledger.rs | 无产品入口 | Swift UI 已移除；发布基线仍解码保留旧 ROOM_MESSAGE 且无旧清理入口 | Tauri cleanup_is_idempotent_and_preserves_account_data；Swift 发布基线缺相应回归 | 纳入 DH-SEND-LEDGER 的整改；仅清理房间专属本机资料，普通账号/缓存/备份/未决发送保持完整 |

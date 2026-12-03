@@ -2,6 +2,19 @@ import UIKit
 
 enum ManagerPlatform {
     static var isSpike: Bool { Bundle.main.bundleIdentifier == "com.ldjx.accountmanager.spike" }
+    static var allowsHarkIsolationVerification: Bool {
+        #if DIEHAO_DIAGNOSTICS
+        return isolationVerificationAllowed(bundleID: Bundle.main.bundleIdentifier, diagnosticsEnabled: true)
+        #else
+        return isolationVerificationAllowed(bundleID: Bundle.main.bundleIdentifier, diagnosticsEnabled: false)
+        #endif
+    }
+
+    static func isolationVerificationAllowed(bundleID: String?, diagnosticsEnabled: Bool) -> Bool {
+        bundleID == "com.ldjx.accountmanager.spike" ||
+            (diagnosticsEnabled && bundleID == "com.ldjx.accountmanager.migration-preview")
+    }
+
     private static let releases = "https://github.com/harrylarry/multi-agent-account-manager/releases"
     private static let manifest = releases + "/latest/download/latest.json"
     private static let api = "https://api.github.com/repos/harrylarry/multi-agent-account-manager/releases/latest"
