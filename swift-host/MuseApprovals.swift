@@ -167,6 +167,10 @@ enum MuseApprovals {
             if let binding, let scope,
                !rows.allSatisfy({ binding.matchesReceiptEcho($0, scope: scope) }) { return false }
             let expectedStatus = decision == "deny" ? "denied" : "approved"
+            let decisionStates = ["pending", "approved", "denied", "decided", "expired", "rejected", "cancelled", "canceled"]
+            guard rows.compactMap({ $0["status"] as? String }).allSatisfy({
+                !decisionStates.contains($0) || $0 == expectedStatus || $0 == "decided"
+            }) else { return false }
             return [expectedStatus, "decided"].contains(row["status"] as? String ?? "")
         }
 

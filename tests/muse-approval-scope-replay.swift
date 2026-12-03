@@ -29,6 +29,10 @@ struct MuseApprovalScopeReplay {
         precondition(!decision.stillMatches(["approval_id": "other", "result": ["approval": row]], now: 100))
         let receipt = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
         precondition(decision.acknowledges(["result": receipt]))
+        precondition(decision.acknowledges(["status": "success", "result": receipt]))
+        for status in ["denied", "pending", "expired", "cancelled"] {
+            precondition(!decision.acknowledges(["status": status, "result": ["approval": receipt]]))
+        }
         precondition(!decision.acknowledges(["scope": ["session_scope_id": "foreign"], "result": receipt]))
         precondition(!decision.acknowledges(["approval_id": "other", "result": receipt]))
         precondition(!decision.acknowledges(["result": ["decision": "deny", "approval": receipt]]))
@@ -41,6 +45,7 @@ struct MuseApprovalScopeReplay {
         let onceReceipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
         precondition(once.acknowledges(["result": onceReceipt]))
         precondition(!once.acknowledges(["decision": "deny", "result": onceReceipt]))
+        precondition(!once.acknowledges(["result": ["status": "denied", "approval": onceReceipt]]))
         let echoed: [String: Any] = ["tool_id": "browse", "target": ["host": "DOCS.Example"],
                                     "allow_always_scope": "destination_domain", "approval": receipt]
         precondition(decision.acknowledges(["result": echoed]))
