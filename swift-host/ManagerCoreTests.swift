@@ -383,6 +383,15 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
         try file.applyNativeQuota(id: id, context: context, quota: NSNull())
         XCTAssertEqual((file.accounts[0]["quotaObservation"] as? [String: Any])?["stale"] as? Bool, true)
+        let incompletePage: [String: Any] = ["authenticated": true, "quotaText": "套餐", "observation": "loaded"]
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: incompletePage), "not_updated")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page), "updated")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 31%")
+        let pageObservation = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        XCTAssertEqual(pageObservation["source"] as? String, "page")
+        XCTAssertEqual(pageObservation["percentUsed"] as? Int, 31)
+        XCTAssertEqual(pageObservation["stale"] as? Bool, false)
         file.accounts[0]["timezone"] = "Asia/Shanghai"
         XCTAssertThrowsError(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page))
     }
