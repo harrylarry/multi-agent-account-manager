@@ -439,11 +439,13 @@ struct ManagerAccountFile {
         document["approvalAttempts"] = attempts
     }
 
-    func approvalListForDisplay(_ result: [String: Any], account: String, context: Data) throws -> [String: Any] {
+    func approvalListForDisplay(_ result: [String: Any], account: String, context: Data,
+                                auditKey: SymmetricKey? = nil) throws -> [String: Any] {
         guard try routingIdentity(provider: "muse", id: account) == context else {
             throw SessionError(message: "账号设置有变化，审批读取已停止。")
         }
         guard result["ok"] as? Bool == true, let items = result["items"] as? [[String: Any]] else { return result }
+        try ManagerApprovalAudit.verifyDisplay(document: document, key: auditKey)
         let attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
         var output = result
         output["items"] = items.map { item in

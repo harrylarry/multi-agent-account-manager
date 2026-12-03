@@ -35,16 +35,7 @@ struct ManagerApprovalAudit: Codable {
                        decision: MuseApprovals.Decision, confirm: Bool) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        var audit: Self
-        if let stored = document[field] {
-            guard let data = try? JSONSerialization.data(withJSONObject: stored, options: [.fragmentsAllowed]),
-                  let previous = try? JSONDecoder().decode(Self.self, from: data), previous.version == 1,
-                  let payload = try? previous.payload(using: encoder),
-                  HMAC<SHA256>.isValidAuthenticationCode(previous.tag, authenticating: payload, using: key) else { throw invalid }
-            audit = previous
-        } else {
-            audit = .init(version: 1, entries: [:], tag: Data())
-        }
+        var audit = try load(document: document, key: key, encoder: encoder) ?? .init(version: 1, entries: [:], tag: Data())
         let intent: [Any] = ["approval-intent-v1", decision.approvalId, decision.sessionScopeId, decision.expiresAtMs,
                              decision.decision, decision.scope as Any? ?? NSNull()]
         let digest = Data(HMAC<SHA256>.authenticationCode(for: try JSONSerialization.data(withJSONObject: intent),
@@ -60,6 +51,25 @@ struct ManagerApprovalAudit: Codable {
         }
         audit.tag = Data(HMAC<SHA256>.authenticationCode(for: try audit.payload(using: encoder), using: key))
         document[field] = try JSONSerialization.jsonObject(with: encoder.encode(audit))
+    }
+
+    static func verifyDisplay(document: [String: Any], key: SymmetricKey? = nil) throws {
+        guard document[field] != nil else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let verificationKey = try (key ?? Self.key(for: document))
+        _ = try load(document: document, key: verificationKey, encoder: encoder)
+    }
+
+    private static func load(document: [String: Any], key: SymmetricKey, encoder: JSONEncoder) throws -> Self? {
+        guard let stored = document[field] else { return nil }
+        let attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
+        guard let data = try? JSONSerialization.data(withJSONObject: stored, options: [.fragmentsAllowed]),
+              let audit = try? JSONDecoder().decode(Self.self, from: data), audit.version == 1,
+              let payload = try? audit.payload(using: encoder),
+              HMAC<SHA256>.isValidAuthenticationCode(audit.tag, authenticating: payload, using: key),
+              audit.entries.allSatisfy({ attempts[$0.key] == ($0.value.confirmedAt != nil) }) else { throw invalid }
+        return audit
     }
 
     private func payload(using encoder: JSONEncoder) throws -> Data {

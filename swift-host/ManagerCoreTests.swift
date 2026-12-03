@@ -396,7 +396,7 @@ final class ManagerCoreTests: XCTestCase {
         let pending: [String: Any] = ["ok": true, "items": [["id": "fixture", "choices": [["decision": "deny"]]],
                                                              ["id": "another", "choices": [["decision": "deny"]]]]]
         func displayedItems(_ file: ManagerAccountFile, account: String, routing: Data) throws -> [[String: Any]] {
-            let result = try file.approvalListForDisplay(pending, account: account, context: routing)
+            let result = try file.approvalListForDisplay(pending, account: account, context: routing, auditKey: auditKey)
             return try XCTUnwrap(result["items"] as? [[String: Any]])
         }
         var items = try displayedItems(store, account: id, routing: context)
@@ -412,7 +412,12 @@ final class ManagerCoreTests: XCTestCase {
         var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
         audit["entries"] = [:]
         corrupted.document["approvalAuditV1"] = audit
+        XCTAssertThrowsError(try displayedItems(corrupted, account: id, routing: context))
         XCTAssertThrowsError(try corrupted.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        var modifiedMirror = store
+        let attempts = try XCTUnwrap(modifiedMirror.document["approvalAttempts"] as? [String: Bool])
+        modifiedMirror.document["approvalAttempts"] = attempts.mapValues { _ in true }
+        XCTAssertThrowsError(try displayedItems(modifiedMirror, account: id, routing: context))
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
                                                       auditKey: SymmetricKey(size: .bits256)))
         try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
