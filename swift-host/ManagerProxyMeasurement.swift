@@ -4,7 +4,7 @@ import Network
 
 enum ManagerProxyMeasurement {
     static func run(route: ProxyConfiguration, provider: String, inspect: Bool,
-                    cancellation: QueryCancellation) async throws -> [String: Any] {
+                    cancellation: QueryCancellation, probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
         let roots = ["muse": "https://muse.ai/", "hark": "https://app.hark.com/"]
         guard let source = roots[provider], let root = URL(string: source) else {
             throw SessionError(message: "服务标识无效")
@@ -18,7 +18,7 @@ enum ManagerProxyMeasurement {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.proxyConfigurations = [route]
-        let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        let session = URLSession(configuration: configuration, delegate: NoRedirect(probe: probe), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         return try await withThrowingTaskGroup(of: [String: Any].self) { group in
             group.addTask {
@@ -110,10 +110,41 @@ enum ManagerProxyMeasurement {
         return result
     }
 
+    static func timingMilliseconds(start: Date?, end: Date?) -> Int? {
+        guard let start, let end else { return nil }
+        let seconds = end.timeIntervalSince(start)
+        guard (0...3_600).contains(seconds) else { return nil }
+        return Int((seconds * 1_000).rounded())
+    }
+
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        let probe: DiagnosticProbe?
+
+        init(probe: DiagnosticProbe?) {
+            self.probe = probe
+        }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            guard let probe else { return }
+            for transaction in metrics.transactionMetrics.prefix(4) {
+                let timings: [(DiagnosticStage, Date?, Date?)] = [
+                    (.networkDNS, transaction.domainLookupStartDate, transaction.domainLookupEndDate),
+                    (.networkConnect, transaction.connectStartDate, transaction.connectEndDate),
+                    (.networkTLS, transaction.secureConnectionStartDate, transaction.secureConnectionEndDate),
+                    (.networkRequest, transaction.requestStartDate, transaction.requestEndDate),
+                    (.networkResponse, transaction.responseStartDate, transaction.responseEndDate),
+                ]
+                for (stage, start, end) in timings {
+                    if let elapsed = ManagerProxyMeasurement.timingMilliseconds(start: start, end: end) {
+                        probe.record(stage, .observed, elapsed: elapsed)
+                    }
+                }
+            }
         }
     }
 }

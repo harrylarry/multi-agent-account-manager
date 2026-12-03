@@ -13,6 +13,8 @@ from pathlib import Path
 
 FILES = {"manifest.json", "summary.md", "events.jsonl"}
 PROTOCOL_FILE = "protocol-events.jsonl"
+METRICS_FILE = "network-metrics.jsonl"
+NETWORK_STAGES = {"networkDNS", "networkConnect", "networkTLS", "networkRequest", "networkResponse"}
 PROTOCOL_STAGES = {
     "noiseHandshake", "noiseClientHello", "noiseServerHello", "noiseClientFinish", "gatewayPing",
     "harkSSE", "harkPoll", "harkLiveEvent", "harkDedup", "harkReconnect", "harkListening",
@@ -21,6 +23,7 @@ PROTOCOL_STAGES = {
     "sendAcknowledgement", "sendCompleteReply",
 }
 STAGES = {
+    **dict.fromkeys(NETWORK_STAGES, "DH-NETWORK"),
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
     **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
                      "backupRestoreCredentials", "backupRestoreCommit", "backupRestoreReadback",
@@ -118,7 +121,7 @@ def load_report(path):
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
         names = {item.filename for item in members}
-        require(len(members) == len(names) and FILES <= names <= FILES | {"test-results.json", PROTOCOL_FILE},
+        require(len(members) == len(names) and FILES <= names <= FILES | {"test-results.json", PROTOCOL_FILE, METRICS_FILE},
                 "Unexpected archive entries")
         require(sum(item.file_size for item in members) <= LIMIT, "Archive exceeds the uncompressed size limit")
         manifest = decode(archive.read("manifest.json"))
@@ -128,11 +131,12 @@ def load_report(path):
         event_lines = archive.read("events.jsonl").splitlines()
         events = [decode(line) for line in event_lines]
         protocol_lines = archive.read(PROTOCOL_FILE).splitlines() if PROTOCOL_FILE in names else None
+        metric_lines = archive.read(METRICS_FILE).splitlines() if METRICS_FILE in names else None
     fields(manifest, ("schemaVersion", "reportID", "exportedAt", "build", "deviceModel", "systemVersion",
                       "executionEnvironment", "scope", "eventCount", "missingEvidence"), ("persistenceIssue",))
     version = integer(manifest["schemaVersion"])
-    require(version in (1, 2, 3, 4) and (version in (2, 4)) == ("test-results.json" in names)
-            and (version in (3, 4)) == (protocol_lines is not None),
+    require(version in (1, 2, 3, 4, 5, 6) and (version in (2, 4, 6)) == ("test-results.json" in names)
+            and (version >= 3) == (protocol_lines is not None) and (version >= 5) == (metric_lines is not None),
             "Unsupported schema version or archive entries")
     identifier(manifest["reportID"])
     number(manifest["exportedAt"])
@@ -142,12 +146,18 @@ def load_report(path):
     require(manifest["executionEnvironment"] in ("device", "simulator"), "Invalid execution environment")
     require(isinstance(manifest["missingEvidence"], list)
             and all(gap in GAPS for gap in manifest["missingEvidence"]), "Unknown evidence gap")
-    if protocol_lines is not None:
+    extensions = (
+        (protocol_lines, PROTOCOL_STAGES, "protocolEvents", "protocolEventCount", "Protocol events"),
+        (metric_lines, NETWORK_STAGES, "networkMetrics", "networkMetricCount", "Network metrics"),
+    )
+    for lines, stages, gap, count, label in extensions:
+        if lines is None:
+            continue
         projection = [line for line, event in zip(event_lines, events)
-                      if isinstance(event, dict) and event.get("stage") in PROTOCOL_STAGES]
-        require(protocol_lines == projection, "Protocol events do not match the redacted event journal")
-        require(("protocolEvents" in manifest["missingEvidence"]) == (not protocol_lines), "Protocol evidence gap mismatch")
-        manifest["protocolEventCount"] = len(protocol_lines)
+                      if isinstance(event, dict) and event.get("stage") in stages]
+        require(lines == projection, f"{label} do not match the redacted event journal")
+        require((gap in manifest["missingEvidence"]) == (not lines), f"{label} evidence gap mismatch")
+        manifest[count] = len(lines)
     require(manifest.get("persistenceIssue") in (None, "unavailable", "unreadable"), "Unknown journal warning")
     scope = manifest["scope"]
     fields(scope, ("from", "through", "latestFailure"), ("feature",))
@@ -170,11 +180,14 @@ def load_report(path):
                 "Invalid failure code")
         if "elapsedMilliseconds" in event:
             integer(event["elapsedMilliseconds"])
+        if event["stage"] in NETWORK_STAGES:
+            require(event["kind"] == "observed" and "elapsedMilliseconds" in event
+                    and event["elapsedMilliseconds"] <= 3_600_000, "Invalid network timing observation")
         if "observedCount" in event:
             integer(event["observedCount"], 1)
             require(event["stage"] in ("crashDelivery", "hangDelivery") and event["kind"] == "observed",
                     "Unexpected system diagnostic count")
-    if version in (2, 4):
+    if version in (2, 4, 6):
         validate_run(results, events)
         manifest["acceptanceRun"] = results
     else:
@@ -320,7 +333,7 @@ def failure_key(result, events):
 
 
 TRIAGE_ISSUES = {"DH-COOKIE": (41, 54), "DH-PLATFORM": (52,), "DH-DEVICE-ACCEPTANCE-INFRA": (52,),
-                 "DH-NOTIFY": (52,), "DH-SEND-LEDGER": (43,),
+                 "DH-NOTIFY": (52,), "DH-SEND-LEDGER": (43,), "DH-NETWORK": (52,),
                  "DH-BACKUP": (41,), "DH-MUSE-AUTH": (42,), "DH-NOISE": (42,),
                  "DH-HARK-REST": (42,), "DH-MUSE-SUB": (42,), "DH-QUOTA": (42,),
                  "DH-PROXY-DNS": (41, 52), "DH-PROXY-SUB": (47,), "DH-FP-STREAM": (46,)}
@@ -386,6 +399,7 @@ def triage(manifest, events):
             "scenario": context.get("scenario"), "recordedAuthorizedTests": context.get("authorizedTests"),
             "retestCandidates": retests(run) if run else [],
             "protocolEventCount": manifest.get("protocolEventCount"),
+            "networkMetricCount": manifest.get("networkMetricCount"),
             "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
             "failures": [grouped[key] for key in sorted(grouped)], "results": results}
 
@@ -402,6 +416,8 @@ def describe(manifest, events):
         lines.append(f"Journal: {warning}")
     if "protocolEventCount" in manifest:
         lines.append(f'Protocol events: {manifest["protocolEventCount"]}')
+    if "networkMetricCount" in manifest:
+        lines.append(f'Network timing observations: {manifest["networkMetricCount"]}')
     if run := manifest.get("acceptanceRun"):
         lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")} · catalog {run["build"]["testCatalogVersion"]}')
         if context := run.get("batch"):
@@ -431,8 +447,10 @@ def describe(manifest, events):
         for event in items:
             stage, kind = event["stage"], event["kind"]
             if kind == "observed":
-                count = f' · aggregate {event["observedCount"]}' if "observedCount" in event else ""
-                lines.append(f"  observed {stage}{count}")
+                details = f' · aggregate {event["observedCount"]}' if "observedCount" in event else ""
+                if stage in NETWORK_STAGES:
+                    details = f' · {event["elapsedMilliseconds"]} ms'
+                lines.append(f"  observed {stage}{details}")
             elif kind == "started":
                 pending[stage] = pending.get(stage, 0) + 1
             else:

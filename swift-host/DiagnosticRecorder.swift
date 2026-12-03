@@ -8,6 +8,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case notification = "DH-NOTIFY"
     case fingerprint = "DH-FP-STREAM"
     case send = "DH-SEND-LEDGER"
+    case network = "DH-NETWORK"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
     case museAuth = "DH-MUSE-AUTH"
     case noise = "DH-NOISE"
@@ -38,6 +39,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
     case sendPreflight, sendLedgerPrepare, sendTargetAllocation, sendLedgerStart, sendOutcome
     case sendAcknowledgement, sendCompleteReply, sendReconcile, sendLedgerFinalize
+    case networkDNS, networkConnect, networkTLS, networkRequest, networkResponse
 
     var feature: DiagnosticFeature {
         switch self {
@@ -60,6 +62,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
         case .sendPreflight, .sendLedgerPrepare, .sendTargetAllocation, .sendLedgerStart, .sendOutcome,
              .sendAcknowledgement, .sendCompleteReply, .sendReconcile, .sendLedgerFinalize: return .send
+        case .networkDNS, .networkConnect, .networkTLS, .networkRequest, .networkResponse: return .network
         default: return .platform
         }
     }

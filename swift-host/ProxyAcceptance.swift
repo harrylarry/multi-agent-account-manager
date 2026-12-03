@@ -158,7 +158,8 @@ enum ProxyAcceptance {
             guard let status = $0["status"] as? Int else { return false }
             return (200..<500).contains(status) && status != 407
         }) {
-            try await sessions.measureAccountProxy(initial.route, provider: provider, uuid: uuid, inspect: expectedIP != nil)
+            try await sessions.measureAccountProxy(initial.route, provider: provider, uuid: uuid,
+                                                   inspect: expectedIP != nil, probe: probe)
         }
         guard try bindingSpec(sessions, account: account, provider: provider, expected: expected).config == initial.config else {
             return .init(.unverified, .evidenceMissing)

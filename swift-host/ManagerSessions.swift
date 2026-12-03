@@ -185,12 +185,14 @@ final class ManagerSessions {
     }
 
     func measureAccountProxy(_ route: ProxyConfiguration, provider: String, uuid: String,
-                             inspect: Bool = false) async throws -> [String: Any] {
+                             inspect: Bool = false, probe: DiagnosticProbe? = nil) async throws -> [String: Any] {
         let token = UUID()
         let cancellation = QueryCancellation()
         accountQueries[uuid, default: [:]][token] = cancellation
         defer { accountQueries[uuid]?[token] = nil }
-        return try await ManagerProxyMeasurement.run(route: route, provider: provider, inspect: inspect, cancellation: cancellation)
+        let evidence = probe ?? DiagnosticProbe(accountID: UUID(uuidString: uuid))
+        return try await ManagerProxyMeasurement.run(route: route, provider: provider, inspect: inspect,
+                                                     cancellation: cancellation, probe: evidence)
     }
 
     func proxyPoolChanged(missing: Int) {

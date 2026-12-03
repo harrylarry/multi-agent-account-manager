@@ -12,17 +12,29 @@ final class ManagerCoreTests: XCTestCase {
         let trace = UUID()
         recorder.record(.noiseServerHello, .succeeded, traceID: trace)
         recorder.record(.readAccountSnapshot, .succeeded, traceID: trace)
+        recorder.record(.networkTLS, .observed, traceID: trace, elapsed: 27)
         let snapshot = await recorder.snapshot()
         let scope = DiagnosticReport.Scope(from: .distantPast, through: .now, feature: nil, latestFailure: false)
         let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.0")
-        XCTAssertEqual(report.manifest.schemaVersion, 3)
+        XCTAssertEqual(report.manifest.schemaVersion, 5)
         XCTAssertFalse(report.manifest.missingEvidence.contains("protocolEvents"))
+        XCTAssertFalse(report.manifest.missingEvidence.contains("networkMetrics"))
         let url = try report.export()
         defer { try? FileManager.default.removeItem(at: url) }
         let archive = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         XCTAssertTrue(archive.contains("protocol-events.jsonl"))
+        XCTAssertTrue(archive.contains("network-metrics.jsonl"))
         XCTAssertEqual(archive.components(separatedBy: #""stage":"noiseServerHello""#).count - 1, 2)
         XCTAssertEqual(archive.components(separatedBy: #""stage":"readAccountSnapshot""#).count - 1, 1)
+        XCTAssertEqual(archive.components(separatedBy: #""stage":"networkTLS""#).count - 1, 2)
+    }
+
+    func testProxyNetworkMetricIgnoresAbsentReversedAndUnboundedClocks() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        XCTAssertNil(ManagerProxyMeasurement.timingMilliseconds(start: nil, end: start))
+        XCTAssertNil(ManagerProxyMeasurement.timingMilliseconds(start: start, end: start.addingTimeInterval(-1)))
+        XCTAssertNil(ManagerProxyMeasurement.timingMilliseconds(start: start, end: start.addingTimeInterval(3_601)))
+        XCTAssertEqual(ManagerProxyMeasurement.timingMilliseconds(start: start, end: start.addingTimeInterval(0.027)), 27)
     }
 
     @MainActor

@@ -38,7 +38,7 @@ class DiagnosticParserTest(unittest.TestCase):
                     event["code"] = "domainOutsideProvider"
                 self.events.append(event)
 
-    def write_zip(self, extra=None, run=None, protocol=None):
+    def write_zip(self, extra=None, run=None, protocol=None, metrics=None):
         self.manifest["eventCount"] = len(self.events)
         with zipfile.ZipFile(self.archive, "w") as report:
             report.writestr("manifest.json", json.dumps(self.manifest))
@@ -48,6 +48,8 @@ class DiagnosticParserTest(unittest.TestCase):
                 report.writestr("test-results.json", json.dumps(run))
             if protocol is not None:
                 report.writestr("protocol-events.jsonl", "\n".join(map(json.dumps, protocol)))
+            if metrics is not None:
+                report.writestr("network-metrics.jsonl", "\n".join(map(json.dumps, metrics)))
             if extra:
                 report.writestr(extra, "")
 
@@ -203,10 +205,26 @@ class DiagnosticParserTest(unittest.TestCase):
             self.assertIn("Protocol events do not match", invalid.stderr)
         self.events.pop()
         self.write_zip(protocol=[])
-        self.assertIn("Protocol evidence gap mismatch", self.parse().stderr)
+        self.assertIn("Protocol events evidence gap mismatch", self.parse().stderr)
         self.manifest["missingEvidence"].append("protocolEvents")
         self.write_zip(protocol=[])
         self.assertIn("Protocol events: 0", self.parse().stdout)
+
+    def test_network_metrics_require_bounded_timings_and_the_exact_redacted_projection(self):
+        self.manifest.update(schemaVersion=5, missingEvidence=["protocolEvents"])
+        metric = dict(self.events[0], traceID=str(uuid.uuid4()), feature="DH-NETWORK",
+                      stage="networkTLS", kind="observed", elapsedMilliseconds=27)
+        self.events = [metric]
+        self.write_zip(protocol=[], metrics=[metric])
+        self.assertIn("observed networkTLS · 27 ms", self.parse().stdout)
+        self.assertEqual(json.loads(self.parse("--triage-json").stdout)["networkMetricCount"], 1)
+        self.write_zip(protocol=[], metrics=[dict(metric, url="private fixture")])
+        rejected = self.parse()
+        self.assertEqual(rejected.stdout, "")
+        self.assertIn("Network metrics do not match", rejected.stderr)
+        metric["elapsedMilliseconds"] = 3_600_001
+        self.write_zip(protocol=[], metrics=[metric])
+        self.assertIn("Invalid network timing observation", self.parse().stderr)
 
     def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
         event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
@@ -329,6 +347,9 @@ class DiagnosticParserTest(unittest.TestCase):
         json_report = json.loads(self.parse("--triage-json").stdout)
         self.assertEqual(json_report["protocolEventCount"], 0)
         self.assertEqual(json_report["runBuild"], SHA)
+        self.manifest["schemaVersion"] = 6
+        self.write_zip(run=run, protocol=[], metrics=[])
+        self.assertEqual(json.loads(self.parse("--triage-json").stdout)["networkMetricCount"], 0)
 
 
     def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):
