@@ -778,6 +778,23 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(accepted(["responseMessageId": "reply", "success": false]))
     }
 
+    func testHarkReadOnlyReconciliationRequiresAnExplicitlyOwnedReply() {
+        var proof = HarkReplyTracker(conversation: "thread", requiresScopedCompletion: true)
+        proof.apply(Data(#"{"type":"snapshot","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#.utf8),
+                    polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+        let scoped = #"{"type":"snapshot","conversationId":"thread","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#
+        proof.apply(Data(scoped.utf8), polling: true)
+        XCTAssertTrue(proof.sawOwnedReply("reply"))
+        XCTAssertFalse(proof.sawOwnedReply("other"))
+        XCTAssertNil(proof.completedText("reply"))
+
+        let conflict = scoped.replacingOccurrences(of: #""role":"assistant""#,
+                                                   with: #""role":"assistant","conversation_id":"other""#)
+        proof.apply(Data(conflict.utf8), polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))

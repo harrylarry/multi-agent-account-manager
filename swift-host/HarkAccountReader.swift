@@ -457,7 +457,7 @@ struct HarkAccountReader {
 
     func reconcile(conversation: String, sendID: String) async throws -> Bool {
         guard Self.validID(conversation), let id = Self.responseID(sendID) else { return false }
-        return try await replyTracker(conversation).sawReply(id)
+        return try await replyTracker(conversation, requiresScopedCompletion: true).sawOwnedReply(id)
     }
 
     func fingerprintReply(conversation: String, sendID: String, cancellation: QueryCancellation, seconds: Int = 90) async throws -> String? {

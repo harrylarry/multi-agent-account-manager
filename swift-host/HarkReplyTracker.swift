@@ -97,6 +97,7 @@ struct HarkReplyTracker {
     private(set) var sawMessageSnapshot = false
     private(set) var completed: [String] = []
     private var states: [String: State] = [:]
+    private var scopedReplyIDs: Set<String> = []
     private var order: [String] = []
     private var storage: [String: Reply] = [:]
 
@@ -107,7 +108,7 @@ struct HarkReplyTracker {
 
     var replies: [Reply] { Array(order.reversed().prefix(20).compactMap { storage[$0] }) }
     var terminalCompletions: Set<String> { Set(states.compactMap { $0.value == .completed ? $0.key : nil }) }
-    func sawReply(_ id: String) -> Bool { states[id] != nil && !rejectedFrame }
+    func sawOwnedReply(_ id: String) -> Bool { scopedReplyIDs.contains(id) && !rejectedFrame }
     func completedText(_ id: String) -> String? {
         guard !rejectedFrame, let reply = storage[id], reply.completed, !reply.text.isEmpty else { return nil }
         return reply.text
@@ -164,6 +165,7 @@ struct HarkReplyTracker {
                     observe(id, fields: patch["fields"] as? [String: Any] ?? [:], patch: true, polling: polling, scoped: scoped)
                 case "entry_remove", "message_remove", "message_delete":
                     states[id] = nil
+                    scopedReplyIDs.remove(id)
                     storage[id] = nil
                     order.removeAll { $0 == id }
                     completed.removeAll { $0 == id }
@@ -217,6 +219,7 @@ struct HarkReplyTracker {
         }
         let next = previous == .completed || previous == .failed ? previous : state ?? previous
         states[id] = next
+        if requiresScopedCompletion && (scoped || hasScope(fields)) { scopedReplyIDs.insert(id) }
         if !baseline, previous != .completed, next == .completed { completed.append(id) }
         guard collectsReplies else { return }
         let rawText = Self.firstText(fields, keys: ["content", "text", "message"])
