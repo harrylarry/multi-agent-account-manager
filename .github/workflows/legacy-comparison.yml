@@ -1,0 +1,69 @@
+name: PR 66 approval comparison on the exact head
+
+on:
+  push:
+    branches: ['verify/issue-45-scope-audit']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integrated-manager-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REVIEWED_SHA: 2e7982a4c7dc131762c54ec314972e9474bc95f4
+  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+
+jobs:
+  original-manager-regression:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.REVIEWED_SHA }}
+      - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:swift-manager
+      - name: Build and exercise the original manager comparison
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          python3 - <<'PY'
+          from pathlib import Path
+          import platform
+          path = Path("swift-host/project.yml")
+          spec = path.read_text()
+          entry = "      - App.swift\n"
+          assert spec.count(entry) == 1
+          spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
+          spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
+          if platform.machine() == "x86_64":
+              spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
+          path.with_name("project-original-test.yml").write_text(spec)
+          PY
+          xcodegen generate --spec swift-host/project-original-test.yml
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
+          device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
+          xcrun simctl bootstatus "$device" -b
+          tests=(
+            -only-testing:DiehaoManagerTests/ManagerTests/testQuotaSourcesAndApprovalFailureUseOriginalManager
+            -only-testing:DiehaoManagerTests/ManagerTests/testTaskMonitoringAndNotificationApprovalUseOriginalManager
+          )
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            "${tests[@]}" -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-66-approval-legacy-xcresult
+          path: ${{ runner.temp }}/OriginalManager.xcresult
+          if-no-files-found: ignore
