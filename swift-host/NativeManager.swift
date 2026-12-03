@@ -136,6 +136,8 @@ final class NativeManager: ObservableObject {
     private let cache: ManagerSessionCache
     private var sessionReads: [String: UUID] = [:]
     private var foregroundLoop: Task<Void, Never>?
+    private var proxySubscriptionRefresh: Task<Void, Never>?
+    private var nextProxySubscriptionCheck = ContinuousClock.now
     private var notificationActions: Task<Void, Never>?
     private var taskIndex = 0
     private var taskRetry: [String: Date] = [:]
@@ -338,6 +340,7 @@ final class NativeManager: ObservableObject {
     }
 
     func foreground() {
+        checkProxySubscriptions()
         sessions.triggerQuotaSync(force: false)
         processApprovalActions()
         Task { await migrateSessionsCache() }
@@ -347,6 +350,7 @@ final class NativeManager: ObservableObject {
             while !Task.isCancelled, self != nil {
                 await self?.pollForegroundTask()
                 if Date.now.timeIntervalSince(lastQuota) >= 60 {
+                    self?.checkProxySubscriptions()
                     let minutes = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)["quotaMinutes"] as? Int ?? 0
                     if minutes > 0 { self?.sessions.triggerQuotaSync(force: false) }
                     lastQuota = .now
@@ -357,7 +361,19 @@ final class NativeManager: ObservableObject {
         }
     }
 
+    private func checkProxySubscriptions() {
+        guard proxySubscriptionRefresh == nil, ContinuousClock.now >= nextProxySubscriptionCheck else { return }
+        proxySubscriptionRefresh = Task { [weak self] in
+            guard let self else { return }
+            if await sessions.refreshForegroundProxySubscriptions() {
+                nextProxySubscriptionCheck = ContinuousClock.now.advanced(by: .seconds(30 * 60))
+            }
+            proxySubscriptionRefresh = nil
+        }
+    }
+
     func background() {
+        proxySubscriptionRefresh?.cancel()
         foregroundLoop?.cancel()
         foregroundLoop = nil
     }

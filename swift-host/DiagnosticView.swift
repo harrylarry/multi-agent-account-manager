@@ -33,6 +33,7 @@ struct DiagnosticView: View {
                         Text("全部").tag(DiagnosticFeature?.none)
                         Text("Cookie 预览").tag(Optional(DiagnosticFeature.cookie))
                         Text("应用生命周期").tag(Optional(DiagnosticFeature.platform))
+                        Text("代理订阅刷新").tag(Optional(DiagnosticFeature.proxySubscription))
                     }
                     Toggle("仅最近一次失败及关联操作", isOn: $latestFailure)
                     if let message { Text(message) }
