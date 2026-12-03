@@ -557,7 +557,10 @@ final class NativeManager: ObservableObject {
         guard eligibleKeys.contains(account.key) else { throw SessionError(message: "账号已不可用。") }
         let timezone = account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone
         switch stage {
-        case .quota: try await refreshQuota(account)
+        case .quota:
+            guard try await refreshQuota(account) else {
+                throw SessionError(message: "本次未观测到额度使用量。")
+            }
         case .unread:
             _ = try await sessions.refreshUnread(provider: account.provider, uuid: account.id, timezone: timezone)
         case .tasks:
@@ -572,17 +575,36 @@ final class NativeManager: ObservableObject {
         }
     }
 
-    func refreshQuota(_ account: Account) async throws {
+    func refreshQuota(_ account: Account) async throws -> Bool {
         if account.provider == "muse" {
+            let file = try ManagerAccountFile.load(sessions.accountFile)
+            let routing = try file.authenticatedRouting(provider: account.provider, id: account.id)
             let response = try await sessions.nativeQuota(uuid: account.id)
-            guard response["ok"] as? Bool == true else {
-                throw SessionError(message: response["error"] as? String ?? "额度未更新。")
+            if response["ok"] as? Bool == true,
+               (response["quota"] as? [String: Any])?["usageObserved"] as? Bool == true { return true }
+            try Task.checkCancellation()
+            let current = try ManagerAccountFile.load(sessions.accountFile)
+            guard try current.authenticatedRouting(provider: account.provider, id: account.id) == routing else {
+                throw SessionError(message: "账号设置有变化，额度同步已停止。")
             }
+            let fallback = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
+            if fallback.first?["proxy"] as? String == "blocked" || fallback.first?["proxy"] as? String == "push_failed" {
+                throw SessionError(message: "账号代理不可用，网页额度读取已停止。")
+            }
+            let final = try ManagerAccountFile.load(sessions.accountFile)
+            guard try final.authenticatedRouting(provider: account.provider, id: account.id) == routing else {
+                throw SessionError(message: "账号设置或登录态有变化，额度同步已停止。")
+            }
+            let index = try final.index(provider: account.provider, id: account.id)
+            let quota = final.accounts[index]["quotaObservation"] as? [String: Any]
+            return ["updated", "unchanged"].contains(fallback.first?["quota"] as? String ?? "") &&
+                quota?["source"] as? String == "page" && quota?["percentUsed"] != nil
         } else {
             let rows = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
             guard ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "") else {
                 throw SessionError(message: "网页额度未更新。")
             }
+            return true
         }
     }
 }
@@ -883,7 +905,9 @@ struct NativeManagerView: View {
                     let now = Date.now.timeIntervalSince1970 * 1_000
                     let stale = quota["stale"] as? Bool == true || last.map { now - $0 > 600_000 } == true ||
                         reset.map { $0 <= now } == true
-                    let syncStatus = stale ? "上次记录，待刷新" : "已同步"
+                    let syncStatus = quota["usageNotObserved"] as? Bool == true
+                        ? (last == nil ? "本次未观测到使用量" : "本次未观测到使用量，保留上次记录")
+                        : (stale ? "上次记录，待刷新" : "已同步")
                     LabeledContent("同步状态", value: syncStatus)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("同步状态")
@@ -897,8 +921,8 @@ struct NativeManagerView: View {
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
                         manager.notice = "正在查询额度…"
-                        try await manager.refreshQuota(account)
-                        manager.notice = "额度已更新。"
+                        let observed = try await manager.refreshQuota(account)
+                        manager.notice = observed ? "额度已更新。" : "本次未观测到额度使用量。"
                     }
                 }
             }

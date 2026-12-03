@@ -351,13 +351,35 @@ struct ManagerAccountFile {
             event["quotaDetailJson"] = nil
         }
         let hasQuota = event["quotaText"] != nil || event["quotaDetailJson"] != nil
+        let native = old["quotaObservation"] as? [String: Any]
+        let remaining = Self.quotaInteger(event["quotaPercent"]).flatMap { $0 <= 100 ? $0 : nil }
+        let used = remaining.map { 100 - Int($0) }
+        let loaded = result["observation"] as? String == "loaded"
+        if provider == "muse", !loaded || used == nil {
+            for key in ["quotaText", "quotaPercent", "quotaDetailJson"] { event[key] = nil }
+            try recordIdentity(provider: provider, id: id, event: event)
+            return "not_updated"
+        }
+        if provider == "muse", let used { event["quotaText"] = "已用 \(used)%" }
+        if native?["source"] as? String == "native" {
+            guard native?["stale"] as? Bool == true, loaded, let used else {
+                try recordIdentity(provider: provider, id: id, event: event)
+                return "native_retained"
+            }
+            event["quotaText"] = "已用 \(used)%"
+            // The previously measured native result is stale. Let the verified page update replace it.
+            accounts[index]["quotaObservation"] = ["source": "page"]
+            if event["quotaDetailJson"] == nil {
+                accounts[index]["quotaDetail"] = nil
+                accounts[index]["quota_detail"] = nil
+            }
+        }
         try recordIdentity(provider: provider, id: id, event: event)
-        guard hasQuota else { return "not_updated" }
-        guard (old["quotaObservation"] as? [String: Any])?["source"] as? String != "native" else { return "native_retained" }
-        if result["observation"] as? String == "loaded" {
+        guard hasQuota || event["quotaText"] != nil else { return "not_updated" }
+        if loaded {
             var observation: [String: Any] = ["source": "page", "stale": false,
                 "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
-            observation["percentUsed"] = (accounts[index]["quotaDetail"] as? [String: Any])?["planUsedPercent"]
+            observation["percentUsed"] = used
             accounts[index]["quotaObservation"] = observation
         }
         let compared = ["quotaText", "quotaPercent", "quotaDetail"]
@@ -376,6 +398,7 @@ struct ManagerAccountFile {
         guard let payload = quota as? [String: Any] else {
             if var observation = accounts[index]["quotaObservation"] as? [String: Any] {
                 observation["stale"] = true
+                observation["usageNotObserved"] = nil
                 accounts[index]["quotaObservation"] = observation
             }
             return
@@ -384,22 +407,27 @@ struct ManagerAccountFile {
               let flag = payload["usageObserved"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
             throw SessionError(message: "额度响应无法核对。")
         }
+        if !flag.boolValue {
+            var observation = accounts[index]["quotaObservation"] as? [String: Any] ?? ["source": "native"]
+            observation["stale"] = true
+            observation["usageNotObserved"] = true
+            accounts[index]["quotaObservation"] = observation
+            return
+        }
         var observation: [String: Any] = ["source": "native", "stale": false,
             "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
         observation["window"] = payload["window"] as? String
         if let value = payload["resetsAtMs"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
            let resets = UInt64(value.stringValue), resets > 0 { observation["resetsAtMs"] = resets }
-        if flag.boolValue {
-            let text = "已用 \(percent)%"
-            observation["percentUsed"] = percent
-            accounts[index]["quotaText"] = text
-            accounts[index]["quotaPercent"] = 100 - Int(percent)
-            if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
-                if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
-                detail["planValue"] = text
-                detail["planUsedPercent"] = percent
-                accounts[index]["quotaDetail"] = detail
-            }
+        let text = "已用 \(percent)%"
+        observation["percentUsed"] = percent
+        accounts[index]["quotaText"] = text
+        accounts[index]["quotaPercent"] = 100 - Int(percent)
+        if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
+            if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
+            detail["planValue"] = text
+            detail["planUsedPercent"] = percent
+            accounts[index]["quotaDetail"] = detail
         }
         accounts[index]["quotaObservation"] = observation
     }
