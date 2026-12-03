@@ -495,7 +495,8 @@ final class ManagerSessions {
                     let routing = try file.routingIdentity(provider: provider, id: uuid)
                     try await reader.decide(decision, cancellation: cancellation) { confirmed in
                         try ManagerSnapshot.editFile(self.accountFile) { current in
-                            try current.recordApproval(id: uuid, context: routing, approval: decision.approvalId, confirm: confirmed)
+                            let key = try ManagerApprovalAudit.key(for: current.document)
+                            try current.recordApproval(id: uuid, context: routing, decision: decision, confirm: confirmed, auditKey: key)
                         }
                     }
                     return [:]
@@ -730,7 +731,7 @@ final class ManagerSessions {
             }
             onUpdate(payload, session, committed, nil)
         }
-        return result
+        return try ManagerAccountFile.load(accountFile).approvalListForDisplay(result, account: uuid, context: context)
     }
 
     func decideApproval(uuid: String, decision: [String: Any]) async throws {

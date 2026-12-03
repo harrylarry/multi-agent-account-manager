@@ -1,0 +1,28 @@
+name: Muse approval scope replay
+
+on:
+  pull_request:
+    paths:
+      - 'swift-host/MuseApprovals.swift'
+      - 'tests/muse-approval-scope-replay.swift'
+      - '.github/workflows/muse-approval-scope.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: muse-approval-scope-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          swiftc swift-host/MuseApprovals.swift tests/muse-approval-scope-replay.swift -o "$RUNNER_TEMP/approval-scope"
+          "$RUNNER_TEMP/approval-scope"

@@ -215,7 +215,8 @@ let spikeWatchAccount: string | null = null;
 interface SpikeApprovalItem {
   id: string; kind: string; displayName: string;
   requestedAtMs: number; expiresAtMs: number; status: string;
-  sessionScopeId: string; choices: { decision: string; scope: string | null }[];
+  sessionScopeId: string; choices: { decision: string; scope: string | null; binding?: { tool: string; target: string } }[];
+  localSubmissionState?: "unresolved" | "confirmed";
 }
 interface SpikeApprovalsResult {
   ok: boolean; phase: string; status: number | null;
@@ -3068,6 +3069,8 @@ function renderApprovalsModal(view: Extract<ModalMode, { kind: "approvals" }>): 
         <div>类型 ${escapeHtml(item.kind || "未提供")}</div>
         <div>请求时间 ${formatTime(item.requestedAtMs)}</div>
         <div>到期时间 ${formatTime(item.expiresAtMs)}</div>
+        ${item.localSubmissionState === "unresolved" ? "<div>本机有提交记录，结果待核对。请打开账号查看。</div>" :
+          item.localSubmissionState === "confirmed" ? "<div>本机已有确认回执。请打开账号核对当前状态。</div>" : ""}
         ${item.status === "pending" && item.expiresAtMs > Date.now() && item.sessionScopeId ?
           `<div class="proxy-pool-actions">${(item.choices ?? []).map((choice, choiceIndex) => {
             const label = { allow_once: "允许一次", deny: "拒绝", allow_always: "始终允许" }[choice.decision];
@@ -3887,7 +3890,9 @@ async function submitApproval(
   });
   const confirmed = accepted && (!permanent || await askConfirm({
     title: "确认持久授权",
-    desc: `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
+    desc: choice.binding
+      ? `后续「${choice.binding.tool}」针对「${choice.binding.target}」的相关请求可能继续被允许。`
+      : `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
     confirmLabel: "确认持久授权", danger: true,
   }));
   await setModal(view);
@@ -3900,7 +3905,7 @@ async function submitApproval(
       uuid: view.account.uuid,
       request: {
         approvalId: item.id, sessionScopeId: item.sessionScopeId, expiresAtMs: item.expiresAtMs,
-        decision: choice.decision, scope: choice.scope, permanentConfirmed: permanent,
+        decision: choice.decision, scope: choice.scope, binding: choice.binding, permanentConfirmed: permanent,
       },
     });
     view.decisionMessage = "审批结果已确认。";
