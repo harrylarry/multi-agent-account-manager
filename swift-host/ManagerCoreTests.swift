@@ -764,6 +764,20 @@ final class ManagerCoreTests: XCTestCase {
         } catch is CancellationError { XCTAssertTrue(attempts == 0) }
     }
 
+    func testHarkSendReceiptRequiresExactNonContradictoryOwnership() {
+        func accepted(_ row: [String: Any]) -> Bool {
+            HarkAccountReader.matchesSendReceipt(row, conversation: "thread", sendID: "send", responseID: "reply")
+        }
+        XCTAssertTrue(accepted(["responseMessageId": "reply"]))
+        XCTAssertTrue(accepted(["conversation_id": "thread", "idempotency_key": "send"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "userMessageId": "unrelated"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "conversation_id": "other", "responseMessageId": "reply"]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "response_message_id": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "responseMessageId": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "idempotency_key": 1]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "success": false]))
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
