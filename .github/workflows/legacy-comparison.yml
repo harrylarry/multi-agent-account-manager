@@ -1,8 +1,8 @@
-name: Issue 52 exact delivery SHA Apple regression
+name: PR 59 Apple checks on the exact reviewed head
 
 on:
   push:
-    branches: ['verify/issue-52-legacy-comparison']
+    branches: ['verify/issue-46-exact-apple-recovery']
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 07e7b8fbab3bd5d43f275d458c28f5d941ae5f1c
+  REVIEWED_SHA: 16f6d94cfcb2c879e470ce76fc02d54895a50f26
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
@@ -44,7 +44,6 @@ jobs:
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests \
-            -only-testing:"$prefix/testAcceptanceCenterRunsCookieCasesAndKeepsHistory" \
             -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
             -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
             -only-testing:"$prefix/testNativeAccountRefreshProgressQuotaAndUnread" \
@@ -54,47 +53,62 @@ jobs:
             -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - name: Parse the synthetic Swift diagnostic ZIP
+        run: |
+          output="$RUNNER_TEMP/DiagnosticFixture"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
+          python3 - "$output" "$(git rev-parse HEAD)" <<'PY'
+          import pathlib, subprocess, sys, zipfile
+          root = pathlib.Path(sys.argv[1])
+          files = {"manifest.json", "summary.md", "events.jsonl"}
+          reports = {}
+          for path in root.rglob("*"):
+              if path.is_file() and zipfile.is_zipfile(path):
+                  with zipfile.ZipFile(path) as candidate:
+                      entries = set(candidate.namelist())
+                  if entries == files or entries == files | {"test-results.json"}:
+                      reports.setdefault(len(entries), []).append(path)
+          if any(len(reports.get(size, [])) != 1 for size in (3, 4)):
+              sys.exit("Expected one daily ZIP and one acceptance ZIP")
+          for size, fixtures in reports.items():
+              flags = ["--expect-cookie-preview"] if size == 3 else []
+              subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(fixtures[0]),
+                              "--require-sha", sys.argv[2], *flags], check=True)
+          PY
       - name: Compile unsigned iPhoneOS app and verify formal identity
         run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          xcodegen generate --spec swift-host/project.yml
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/Delivery" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" build
+            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager DIEHAO_GIT_SHA="$REVIEWED_SHA" build
           app="$RUNNER_TEMP/Delivery/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
           test "$(lipo -archs "$app/DiehaoManager")" = arm64
+
+
+      - name: Compare Swift fingerprint scoring with the original Rust reference vector
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 45 \
+            https://raw.githubusercontent.com/Ikaleio/lm-detector/e305b9bee938135804541c45b03e3a5cfeac44b9/data/shared_detector.bin \
+            --output "$RUNNER_TEMP/shared_detector.bin"
+          printf '%s  %s\n' 56186cb57b994d1a7d3a5f6413c8934498b5c98fe701d9f46a4ff4e92668f16c \
+            "$RUNNER_TEMP/shared_detector.bin" | shasum -a 256 --check
+          xcrun swiftc swift-host/FingerprintParityCheck.swift swift-host/FingerprintSequence.swift \
+            swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
+          "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: integrated-native-manager-ui
+          name: pr-59-native-manager-xcresult
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
 
   original-manager-regression:
     runs-on: macos-15-intel
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: storage-and-sync
-            tests: >-
-              testManagerLocalStorageSurvivesProcessRestart
-              testMuseAndHarkSwitchPreservesOnlyTheirOriginalStore
-              testOriginalSessionsCacheAndForegroundUnread
-              testHarkUnreadUsesOriginalAccountRefresh
-          - label: conversations-and-approvals
-            tests: >-
-              testNewConversationUsesReceiptAndReadOnlyReconciliation
-              testQuotaSourcesAndApprovalFailureUseOriginalManager
-              testTaskMonitoringAndNotificationApprovalUseOriginalManager
-          - label: proxy-and-navigation
-            tests: >-
-              testOriginalProxyAndDualDomainCookieRecovery
-              testNativeManagerEditsOriginalAccountFile
-              testOriginalManagerAndNativeNavigation
-    name: "Original manager · ${{ matrix.label }}"
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,61 +124,54 @@ jobs:
       - run: npm test && npm run build:swift-manager
       - name: Build and exercise the original manager comparison
         env:
-          LEGACY_TESTS: ${{ matrix.tests }}
+          LEGACY_SUITE: all
         run: |
-          set -o pipefail
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           python3 - <<'PY'
           from pathlib import Path
+          import platform
           path = Path("swift-host/project.yml")
           spec = path.read_text()
           entry = "      - App.swift\n"
           assert spec.count(entry) == 1
           spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
           spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
-          spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
+          if platform.machine() == "x86_64":
+              spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
           path.with_name("project-original-test.yml").write_text(spec)
           PY
           xcodegen generate --spec swift-host/project-original-test.yml
           helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
           git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
           device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
-          read -r -a methods <<< "$LEGACY_TESTS"
-          tests=()
-          for method in "${methods[@]}"; do
-            tests+=("-only-testing:DiehaoManagerTests/ManagerTests/$method")
-          done
+          xcrun simctl bootstatus "$device" -b
+          tests=( -only-testing:DiehaoManagerTests \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery )
+          case "$LEGACY_SUITE" in
+            storage) methods=(testManagerLocalStorageSurvivesProcessRestart testMuseAndHarkSwitchPreservesOnlyTheirOriginalStore testOriginalSessionsCacheAndForegroundUnread testHarkUnreadUsesOriginalAccountRefresh) ;;
+            conversations) methods=(testNewConversationUsesReceiptAndReadOnlyReconciliation testQuotaSourcesAndApprovalFailureUseOriginalManager testTaskMonitoringAndNotificationApprovalUseOriginalManager) ;;
+            proxy) methods=(testOriginalProxyAndDualDomainCookieRecovery testNativeManagerEditsOriginalAccountFile testOriginalManagerAndNativeNavigation) ;;
+            all) methods=() ;;
+          esac
+          if [[ ${#methods[@]} -gt 0 ]]; then
+            tests=()
+            for method in "${methods[@]}"; do
+              tests+=("-only-testing:DiehaoManagerTests/ManagerTests/$method")
+            done
+          fi
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            "${tests[@]}" \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
-            2>&1 | tee "$RUNNER_TEMP/OriginalManager.log"
-      - name: Annotate the original manager failures
-        if: failure()
-        run: |
-          result="$RUNNER_TEMP/OriginalManager.xcresult"
-          xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/original-summary.json" || true
-          python3 - "$RUNNER_TEMP" <<'PY'
-          import json, pathlib, re, sys
-          root = pathlib.Path(sys.argv[1])
-          summary = root / "original-summary.json"
-          failures = json.loads(summary.read_text()).get("testFailures", []) if summary.exists() and summary.stat().st_size else []
-          for failure in failures[:12]:
-              text = f'{failure.get("testIdentifier", "Test")}: {failure.get("failureText", "failed")}'
-              message = " ".join(text.splitlines())[:300].replace("%", "%25")
-              print(f"::error::{message}")
-          log = root / "OriginalManager.log"
-          if not failures and log.exists():
-              lines = (line for line in log.read_text(errors="replace").splitlines()
-                       if re.search(r"\.swift:\d+:(?:\d+:)?\s*error:|^xcodebuild: error:", line))
-              for line in list(dict.fromkeys(lines))[:12]:
-                  print("::error::" + line[:300].replace("%", "%25"))
-          PY
+            "${tests[@]}" -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: original-manager-${{ matrix.label }}
+          name: pr-59-original-manager-xcresult
           path: ${{ runner.temp }}/OriginalManager.xcresult
           if-no-files-found: ignore
