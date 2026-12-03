@@ -291,6 +291,8 @@ def failure_fingerprint(event):
 def triage(manifest, events):
     run = manifest.get("acceptanceRun")
     context = run.get("batch", {}) if run else {}
+    cases = run["results"] if run else []
+    verdicts = {identifier(case["traceID"]): case["outcome"] for case in cases}
     first_failures = {}
     for event in events:
         if event["kind"] == "failed":
@@ -301,8 +303,12 @@ def triage(manifest, events):
         group = grouped.setdefault(fingerprint, {
             "fingerprint": fingerprint, "relatedIssues": TRIAGE_ISSUES.get(event["feature"], ()),
             "rootCause": "UNVERIFIED", "traceCount": 0, "evidenceBuilds": set(), "tests": set(),
+            "acceptanceOutcomes": {},
         })
         group["traceCount"] += 1
+        outcome = verdicts.get(event["traceID"], "NO_LINKED_VERDICT")
+        outcomes = group["acceptanceOutcomes"]
+        outcomes[outcome] = outcomes.get(outcome, 0) + 1
         group["evidenceBuilds"].add(event["build"].get("gitSHA") or "UNVERIFIED")
         if event.get("testID"):
             group["tests"].add(event["testID"])
@@ -310,7 +316,7 @@ def triage(manifest, events):
         group["evidenceBuilds"] = sorted(group["evidenceBuilds"])
         group["tests"] = sorted(group["tests"])
     results = []
-    for case in run["results"] if run else ():
+    for case in cases:
         linked = first_failures.get(identifier(case["traceID"]))
         results.append({"testID": case["testID"], "outcome": case["outcome"], "reason": case.get("reason"),
                         "kind": case["kind"], "reportedIssue": case["issue"], "blockingTests": case["blockingTests"],
