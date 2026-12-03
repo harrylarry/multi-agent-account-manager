@@ -334,12 +334,16 @@ final class NativeManager: ObservableObject {
     }
 
     func refreshSearchThreads() async {
+        await refreshSearchThreads(read: refreshThreadLists)
+    }
+
+    func refreshSearchThreads(read: ([Account]) async -> [(key: String, message: String)]) async {
         guard page == .search, searchScope != .accounts, !searchThreadsRefreshing else { return }
         let generation = searchGeneration
         searchRequestedThreads = true
         searchThreadsRefreshing = true
         let targets = failedSearchAccounts.isEmpty ? accounts : accounts.filter { failedSearchAccounts.contains($0.key) }
-        let failures = await refreshThreadLists(targets)
+        let failures = await read(targets)
         guard generation == searchGeneration else { return }
         failedSearchAccounts = Set(failures.map { $0.key })
         searchThreadsRefreshing = false

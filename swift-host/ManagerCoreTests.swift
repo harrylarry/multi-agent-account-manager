@@ -5,6 +5,36 @@ import UIKit
 
 final class ManagerCoreTests: XCTestCase {
     @MainActor
+    func testReopenedSearchIgnoresThePreviousRefreshFailure() async {
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "accounts.json")
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: path, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let manager = NativeManager(sessions: sessions)
+        manager.handleNavigation(["action": "search"])
+
+        let oldReadStarted = expectation(description: "First search reached the reader")
+        var finishOldRead: CheckedContinuation<[(key: String, message: String)], Never>?
+        let oldRefresh = Task { @MainActor in
+            await manager.refreshSearchThreads { _ in
+                await withCheckedContinuation { pending in
+                    finishOldRead = pending
+                    oldReadStarted.fulfill()
+                }
+            }
+        }
+        await fulfillment(of: [oldReadStarted], timeout: 3)
+        guard let finishOldRead else { return }
+
+        manager.handleNavigation(["action": "cancelSearch"])
+        manager.handleNavigation(["action": "search"])
+        await manager.refreshSearchThreads { _ in [(key: "hark:current", message: "new failure")] }
+        finishOldRead.resume(returning: [(key: "muse:old", message: "old failure")])
+        await oldRefresh.value
+
+        XCTAssertEqual(manager.failedSearchAccounts, ["hark:current"])
+        XCTAssertFalse(manager.searchThreadsRefreshing)
+    }
+    @MainActor
     func testDiagnosticsExportUsesRealPreviewAndExcludesSensitiveInputs() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
