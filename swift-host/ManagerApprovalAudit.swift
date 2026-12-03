@@ -7,6 +7,8 @@ struct ManagerApprovalAudit: Codable {
         let reservedAt: Int64
         var confirmedAt: Int64?
         let accountTag: String?
+        let runTag: String?
+        let toolTag: String?
     }
 
     struct PendingReview: Identifiable {
@@ -25,6 +27,8 @@ struct ManagerApprovalAudit: Codable {
 
     private static let field = "approvalAuditV1"
     private static let keychainSlot = "approval-audit-v1"
+    private static let runLimit = 20
+    private static let toolLimit = 5
 
     static func key(for document: [String: Any]) throws -> SymmetricKey {
         if let encoded = try ManagerKeychain.get(keychainSlot) {
@@ -38,7 +42,8 @@ struct ManagerApprovalAudit: Codable {
     }
 
     static func record(document: inout [String: Any], key: SymmetricKey, account: UUID, attempt: String,
-                       decision: MuseApprovals.Decision, confirm: Bool) throws {
+                       decision: MuseApprovals.Decision, confirm: Bool,
+                       budget: MuseApprovals.BudgetScope?) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var audit = try load(document: document, key: key, encoder: encoder) ?? .init(version: 1, entries: [:], tag: Data())
@@ -50,15 +55,29 @@ struct ManagerApprovalAudit: Codable {
         }
         let digest = Data(HMAC<SHA256>.authenticationCode(for: try JSONSerialization.data(withJSONObject: intent),
                                                         using: key)).base64EncodedString()
+        let budgetTags = try budget.map { scope in
+            let run = try digestFields(["approval-budget-run-v1", account.uuidString, decision.sessionScopeId, scope.run], key: key)
+            let tool = try digestFields(["approval-budget-tool-v1", run, scope.tool], key: key)
+            return (run: run, tool: tool)
+        }
+        let runTag = budgetTags?.run
+        let toolTag = budgetTags?.tool
         let now = Int64(Date.now.timeIntervalSince1970 * 1_000)
         if confirm {
-            guard var entry = audit.entries[attempt], entry.confirmedAt == nil, entry.decisionDigest == digest else { throw invalid }
+            guard var entry = audit.entries[attempt], entry.confirmedAt == nil, entry.decisionDigest == digest,
+                  entry.runTag == runTag, entry.toolTag == toolTag else { throw invalid }
             entry.confirmedAt = now
             audit.entries[attempt] = entry
         } else {
             guard audit.entries[attempt] == nil else { throw invalid }
+            if let runTag, let toolTag {
+                let reserved = audit.entries.values.filter { $0.runTag == runTag }
+                guard reserved.count < runLimit, reserved.filter({ $0.toolTag == toolTag }).count < toolLimit else {
+                    throw SessionError(message: "任务或工具审批次数已达上限，尚未提交审批")
+                }
+            }
             audit.entries[attempt] = Entry(decisionDigest: digest, reservedAt: now, confirmedAt: nil,
-                                           accountTag: accountTag(account, key: key))
+                                           accountTag: accountTag(account, key: key), runTag: runTag, toolTag: toolTag)
         }
         audit.tag = Data(HMAC<SHA256>.authenticationCode(for: try audit.payload(using: encoder), using: key))
         document[field] = try JSONSerialization.jsonObject(with: encoder.encode(audit))
@@ -89,6 +108,11 @@ struct ManagerApprovalAudit: Codable {
     private static func accountTag(_ account: UUID, key: SymmetricKey) -> String {
         let input = Data("approval-review-account-v1:\(account.uuidString)".utf8)
         return Data(HMAC<SHA256>.authenticationCode(for: input, using: key)).base64EncodedString()
+    }
+
+    private static func digestFields(_ fields: [String], key: SymmetricKey) throws -> String {
+        let data = try JSONEncoder().encode(fields)
+        return Data(HMAC<SHA256>.authenticationCode(for: data, using: key)).base64EncodedString()
     }
 
     private static func load(document: [String: Any], key: SymmetricKey, encoder: JSONEncoder) throws -> Self? {

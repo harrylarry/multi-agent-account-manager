@@ -580,6 +580,44 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks() throws {
+        let account = UUID().uuidString
+        let other = UUID().uuidString
+        let key = SymmetricKey(size: .bits256)
+        var store = ManagerAccountFile(document: [:], accounts: [account, other].map {
+            ["providerId": "muse", "uuid": $0, "authState": "authenticated"]
+        })
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+
+        func reserve(_ index: Int, account: String, run: String = "task_fixture", tool: String = "tool_fixture",
+                     decision action: String = "allow_once") throws {
+            let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+                {"approvalId":"approval-\(index)","sessionScopeId":"session_fixture","expiresAtMs":400,
+                "decision":"\(action)","permanentConfirmed":false}
+                """.utf8))
+            let budget = try decision.budgetScope(in: ["run_id": run, "tool_id": tool])
+            let context = try store.routingIdentity(provider: "muse", id: account)
+            try store.recordApproval(id: account, context: context, decision: decision, confirm: false,
+                                     auditKey: key, budget: budget)
+        }
+
+        for index in 0..<5 { try reserve(index, account: account) }
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        XCTAssertThrowsError(try reserve(5, account: account))
+        for index in 5..<20 { try reserve(index, account: account, tool: "another-tool-\(index / 5)") }
+        XCTAssertThrowsError(try reserve(20, account: account, tool: "new-tool"))
+        try reserve(20, account: account, decision: "deny")
+        try reserve(21, account: account, run: "other_task")
+        try reserve(0, account: other)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("task_fixture"))
+        XCTAssertFalse(contents.contains("tool_fixture"))
+    }
+
+    @MainActor
     func testNativeSessionCachePreservesLegacyRowsAcrossRestarts() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

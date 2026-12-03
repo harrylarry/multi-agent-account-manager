@@ -416,7 +416,7 @@ struct ManagerAccountFile {
     }
 
     mutating func recordApproval(id: String, context: Data, decision: MuseApprovals.Decision,
-                                 confirm: Bool, auditKey: SymmetricKey) throws {
+                                 confirm: Bool, auditKey: SymmetricKey, budget: MuseApprovals.BudgetScope? = nil) throws {
         guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
         if !confirm {
             guard try routingIdentity(provider: "muse", id: id) == context else {
@@ -436,7 +436,7 @@ struct ManagerAccountFile {
             throw SessionError(message: "审批台账已达容量，请在服务页面处理")
         }
         try ManagerApprovalAudit.record(document: &document, key: auditKey, account: account, attempt: key,
-                                        decision: decision, confirm: confirm)
+                                        decision: decision, confirm: confirm, budget: budget)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
     }

@@ -338,7 +338,7 @@ struct MuseAccountReader {
     }
 
     func decide(_ request: MuseApprovals.Decision, cancellation: QueryCancellation,
-                record: @escaping @MainActor (Bool) throws -> Void) async throws {
+                record: @escaping @MainActor (Bool, MuseApprovals.BudgetScope?) throws -> Void) async throws {
         try request.validate()
         let reservation = ApprovalProgress()
         let checkDeadline = ContinuousClock.now + .seconds(max(0, timeout - 20))
@@ -351,6 +351,7 @@ struct MuseAccountReader {
                       request.stillMatches(payload, now: Int64(Date.now.timeIntervalSince1970 * 1_000)) else {
                     throw SessionError(message: "审批状态、会话、期限或授权范围已变化，请刷新核对")
                 }
+                let budget = try request.budgetScope(in: payload)
                 let bytes = try JSONSerialization.data(withJSONObject: request.payload)
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled, Int64(Date.now.timeIntervalSince1970 * 1_000) < request.expiresAtMs else {
@@ -364,7 +365,7 @@ struct MuseAccountReader {
                     guard !cancellation.isCancelled, Int64(Date.now.timeIntervalSince1970 * 1_000) < request.expiresAtMs else {
                         throw SessionError(message: "审批已停止或过期，尚未提交")
                     }
-                    try record(false)
+                    try record(false, budget)
                     reservation.markReserved()
                 }
                 try Task.checkCancellation()
@@ -375,7 +376,7 @@ struct MuseAccountReader {
                       request.acknowledges(raw) else {
                     throw SessionError(message: "审批结果未知，请打开会话核对")
                 }
-                try await record(true)
+                try await record(true, budget)
             }
         } catch {
             if reservation.reserved { throw SessionError(message: "审批结果未知，请打开会话核对") }
