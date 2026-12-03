@@ -52,6 +52,18 @@ class AppleAppIdentityTest(unittest.TestCase):
         candidate.pop("keychain-access-groups")
         self.assertEqual(self.compare(candidate).returncode, 2)
 
+    def test_wildcard_and_malformed_namespaces_cannot_prove_identity(self):
+        for key, value in (
+            ("application-identifier", "*.com.ldjx.accountmanager"),
+            ("keychain-access-groups", ["PRIVATE-PREFIX.*"]),
+            ("com.apple.security.application-groups", ["PRIVATE-PREFIX.*"]),
+            ("keychain-access-groups", ["PRIVATE-SLOT-1 "]),
+        ):
+            with self.subTest(key=key):
+                result = self.compare(dict(self.old, **{key: value}))
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("UNVERIFIED", result.stderr)
+
     def test_isolated_upgrade_rejects_any_shared_group_with_the_daily_app(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

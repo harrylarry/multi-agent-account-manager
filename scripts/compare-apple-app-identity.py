@@ -15,20 +15,25 @@ class IdentityEvidenceError(ValueError):
     pass
 
 
+def concrete(value):
+    return isinstance(value, str) and bool(value) and "*" not in value and not any(
+        character.isspace() or ord(character) < 32 for character in value)
+
+
 def identity(entitlements, bundle=FORMAL_BUNDLE):
     if not isinstance(entitlements, dict):
         raise IdentityEvidenceError("Entitlements must be a plist dictionary")
     app = entitlements.get("application-identifier")
     team = entitlements.get("com.apple.developer.team-identifier")
     groups = entitlements.get("keychain-access-groups")
-    if not isinstance(app, str) or app.partition(".")[2] != bundle or not app.partition(".")[0]:
+    if not concrete(app) or app.partition(".")[2] != bundle or not app.partition(".")[0]:
         raise IdentityEvidenceError("Missing or unexpected application identifier")
-    if not isinstance(team, str) or not team:
+    if not concrete(team):
         raise IdentityEvidenceError("Missing signing team entitlement")
-    if not isinstance(groups, list) or not groups or not all(isinstance(group, str) and group for group in groups):
+    if not isinstance(groups, list) or not groups or not all(map(concrete, groups)):
         raise IdentityEvidenceError("Effective Keychain access groups need independent confirmation")
     app_groups = entitlements.get("com.apple.security.application-groups", [])
-    if not isinstance(app_groups, list) or not all(isinstance(group, str) and group for group in app_groups):
+    if not isinstance(app_groups, list) or not all(map(concrete, app_groups)):
         raise IdentityEvidenceError("App Group entitlements need independent confirmation")
     return {"application identifier": app, "signing team": team, "Keychain access groups": frozenset(groups),
             "default Keychain access group": groups[0], "App Groups": frozenset(app_groups)}

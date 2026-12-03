@@ -9,6 +9,8 @@
 3. Windows 签名工具若支持独立验证签名并导出**有效签名权限**，在本机核对两代包标识、构建号和 Git SHA，再运行 `python compare-apple-app-identity.py old.plist new.plist --isolated-bundle com.ldjx.accountmanager.migration-test --formal-reference daily.plist`。如果只拿到描述文件中的授权范围或缺任一签名证据，保留 `UNVERIFIED`。
 4. 仅在预检 `PASS` 后继续。需要回传的内容仅是两代构建、签名方式、`PASS` / `FAIL` / `UNVERIFIED` 和脱敏差异类别。签名材料、权限 plist 和备份口令留在本机。
 
+预检依赖三个 App 实际签入的具体标识和访问组。含通配符的团队、应用标识或访问组无法证明这些 App 的实际隔离，结果保持 `UNVERIFIED`。沿用已下载的双代 IPA 时，可以只更新本目录中的权限比较脚本。
+
 ## 一轮验收
 
 1. 安装隔离 Build 2。在测试 App 建立明显的合成账号、分组和时区。导出加密备份，使用恢复预览核对资料可读，无需加入真实 Cookie 或代理凭据。
