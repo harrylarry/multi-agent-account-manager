@@ -46,7 +46,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | `8de6746` 独立预览真机通过会话列表、未读、REST 主会话、SSE HTTP 回执和 poll 快照。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上实时事件、重复、失效与重连仍待取证 |
 | DH-HARK-LIVE-01 | M3-C | `5d8e85a` 真机通过首轮 SSE、poll 与重开订阅快照。`d4fab2d` 加入真实完成后设备断网、原 SSE 中断、恢复快照和跨传输同一完成核对，待真机 |
 | DH-HARK-OUTAGE-01 | M3-C | v10 真机确认设备断线、原 SSE 中断和设备网络恢复，恢复后 poll 失败。v11 正式核验树复制当前账号连接策略，限次补查并独立取重连，真实 poll 和重连仍待验 |
-| DH-APPROVAL-01 | M4 | #56 错误、错会话及矛盾回执校验已合入。#66 补硬拒绝和作用域，#70 补认证审计、本机待核对队列及重启和跨账号回归用例。组合差异已核对，正式 Swift CI、任务授权范围、单工具预算和真实审批证据仍待完成 |
+| DH-APPROVAL-01 | M4 | #56 错误、错会话及矛盾回执校验已合入。#66 汇总硬拒绝和作用域、认证审计、本机待核对队列及按任务和工具持久扣减的审批预算。正式 Swift CI、任务授权裁决和真实审批证据仍待完成 |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
 | DH-FP-STREAM-01 | M3 | 授权限频探针、每题隔离及完成回复，区分实时流与补采，保留 #46 |
@@ -85,7 +85,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-OVERVIEW／有效 | src/main.ts、task_monitor.rs | T3 Dashboard.swift / 6ce5b0e、113d87d | NativeManager 总览、搜索、会话和 Compose | testNativeNavigationAndSettings、testNativeAccountRefreshProgressQuotaAndUnread | 刷新短回执无构建 SHA。#42 分项验进度、跨服务搜索返回、导航、空态、浅深色 |
 | DH-SESSIONS／有效 | muse_sessions.rs、hark_sessions.rs、src/main.ts | T3 Dashboard、T5 MuseActivity.swift | ManagerSessionCache、ManagerSessions、NativeManager | testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart、testPartialLegacyCacheRescansWhenWaitingAccountSignsIn | #41/#42 验旧缓存优先级及离线、跨服务归属；Hark 精确会话跳转需样本 |
 | DH-HARK-REST／有效 | hark_native.rs、hark_sessions.rs、hark_tauri.rs | T2–T10 通用外壳，无等价 Hark 主协议链 | HarkAccountReader.response/recover、HarkReplyTracker | testHarkReadResponseValidation、testHarkRecoveryKeepsNewerReplyAndVerifiesConversation | #42 核对 REST/SSE/poll 一次更新、401/403、掉线、顺序及卡片与网页比对 |
-| DH-APPROVAL／有效，部分迁移 | account_services.rs、muse-native/approvals.rs | T6 MuseApprovals.swift / 0a45435、5e3523e | MuseApprovals.swift、MuseAccountReader.decide、ManagerAccountFile.recordApproval、NativeApprovalView | testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision、testTaskMonitoringAndNotificationApprovalUseOriginalManager。#66/#70 新增硬拒绝、签名审计和按账号恢复未决条目，正式 Swift 回归待验 | #43 验真实审批，须补齐任务授权及单工具预算。旧审计无独立账号归属标签，继续核验并拦截同审批重复提交，可在服务端原条目仍存在时显示本机状态 |
+| DH-APPROVAL／有效，部分迁移 | account_services.rs、muse-native/approvals.rs | T6 MuseApprovals.swift / 0a45435、5e3523e | MuseApprovals.swift、MuseAccountReader.decide、ManagerAccountFile.recordApproval、NativeApprovalView | #66 包含硬拒绝、签名审计、按账号恢复未决条目、任务和工具预算重启回归，正式 Swift CI 待验 | #43 验真实审批及服务端任务和工具字段。任务级授权待裁决。旧审计无独立账号归属标签，继续核验并拦截同审批重复提交，可在服务端原条目仍存在时显示本机状态 |
 | DH-HARK-APPROVAL／网页有效 | Hark WebView、task_monitor.rs | 无已验原生审批链 | NativeManager 任务/账号入口、共享 AccountWebViewController | 界面可达为 E1；合成任务覆盖见 NativeManager 回归 | #43 用真实样本走网页，不具备证实的 Hark 原生决定 API |
 | DH-NOTIFY／有效，后台受限 | task_monitor.rs、muse_watch.rs、TaskWatcher/ApprovalNotifications | T5/T6 MuseActivity、MuseApprovals | NativeManager、ManagerSessions、共享 TaskWatcher 与 ApprovalNotifications | testTaskNotificationsAreScopedAndDeduplicated、testTaskMonitoringAndNotificationApprovalUseOriginalManager | 旧 d32511e 后台 475 秒空窗，实时观察失败。#42/#43 验权限、一次性决定、锁屏、低电量及回前台去重 |
 | DH-FP-STREAM／有效，部分迁移 | muse_native.rs + muse-native/gateway.rs 实时订阅和历史补采 | T9 MuseFingerprint.swift / 213e6ba | ManagerSessions.runFingerprint、MuseAccountReader.fingerprintReply（历史）、HarkAccountReader | 原 Rust history_requires_completed_reply_for_latest_acknowledged_turn；Swift 缺实时与明确拒绝分页、非唯一完成及未完成回复的负例 | 旧 0.1.26 三条真实历史样本通过，三条实时增量均 0。Swift Muse 复用 museThread，未满足 T9 每题独立会话要求。#46 补隔离与采集；#43 验真实来源 |
