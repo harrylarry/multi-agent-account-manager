@@ -289,13 +289,20 @@ struct HarkAccountReader {
         let response = try await readJSON("/messages/send", items: [.init(name: "cid", value: conversation)],
             body: ["timezone": timezone, "conversationId": conversation, "message": text,
                    "idempotencyKey": sendID, "responseMessageId": reply])
-        guard let row = response.value as? [String: Any], row["ok"] as? Bool != false,
-              row["success"] as? Bool != false, row["error"] == nil || row["error"] is NSNull else { return false }
-        let scope = row["conversationId"] as? String ?? row["conversation_id"] as? String
-        guard scope == nil || scope == conversation else { return false }
-        return row["responseMessageId"] as? String == reply || row["response_message_id"] as? String == reply ||
-            row["idempotencyKey"] as? String == sendID ||
-            (scope == conversation && (row["userMessageId"] as? String)?.isEmpty == false)
+        guard let row = response.value as? [String: Any] else { return false }
+        return Self.matchesSendReceipt(row, conversation: conversation, sendID: sendID, responseID: reply)
+    }
+
+    static func matchesSendReceipt(_ row: [String: Any], conversation: String, sendID: String, responseID: String) -> Bool {
+        guard row["ok"] as? Bool != false, row["success"] as? Bool != false,
+              row["error"] == nil || row["error"] is NSNull else { return false }
+        let scopes = [row["conversationId"], row["conversation_id"]].compactMap { $0 }
+        let replies = [row["responseMessageId"], row["response_message_id"]].compactMap { $0 }
+        let sends = [row["idempotencyKey"], row["idempotency_key"]].compactMap { $0 }
+        guard scopes.allSatisfy({ ($0 as? String) == conversation }),
+              replies.allSatisfy({ ($0 as? String) == responseID }),
+              sends.allSatisfy({ ($0 as? String) == sendID }) else { return false }
+        return !replies.isEmpty || !sends.isEmpty
     }
 
     func reconcile(conversation: String, sendID: String) async throws -> Bool {
