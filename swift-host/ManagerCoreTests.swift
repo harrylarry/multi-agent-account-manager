@@ -56,6 +56,49 @@ final class ManagerCoreTests: XCTestCase {
         let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.3")
         XCTAssertEqual(report.events.map(\.traceID), [trace, trace])
     }
+    func testMuseFingerprintAcceptsOnlyOneCompleteOwnedReplyWithUnpagedHistory() throws {
+        let thread = UUID().uuidString.lowercased()
+        let message = MuseAccountReader.SentMessage(conversation: thread, id: "request")
+        let user: [String: Any] = ["seq": 1, "event_name": "message.user", "message_id": "request"]
+        let complete: [String: Any] = ["seq": 2, "event_name": "message.assistant", "message_id": "reply",
+            "visibility": "public", "reply_to_message_id": "request", "status": "completed", "payload": ["text": "fixture"]]
+        func history(_ events: [[String: Any]], hasMore: Bool = false) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["result": ["session_id": thread,
+                "has_more": hasMore, "chat_events": [user] + events]])
+        }
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([complete, complete]), message: message), "fixture")
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete], hasMore: true), message: message))
+        var second = complete
+        second["seq"] = 3
+        second["message_id"] = "different-reply"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        second["status"] = "running"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        second["status"] = "completed"
+        second["reply_to_message_id"] = "wrong-request"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        var nextUser = user
+        nextUser["seq"] = 3
+        nextUser["message_id"] = "later-request"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, nextUser]), message: message))
+        var multipart = complete
+        let textParts = [["type": "text", "text": "fix"], ["type": "text", "text": "ture"]]
+        multipart["payload"] = ["content": textParts]
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([multipart]), message: message), "fixture")
+        multipart["payload"] = ["text": "fixture", "content": textParts + [["type": "attachment"]]]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "different", "content": textParts]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "reply_to_message_id": "wrong-request"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "status": "running"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "session_id": "other-session"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+    }
+
     func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
         XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
         let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }

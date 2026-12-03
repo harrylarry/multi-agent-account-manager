@@ -20,6 +20,7 @@ STAGES = {
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
     **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground",
                      "notificationApprovalDecision"), "DH-NOTIFY"),
 }

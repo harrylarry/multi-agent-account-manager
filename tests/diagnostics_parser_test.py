@@ -91,14 +91,20 @@ class DiagnosticParserTest(unittest.TestCase):
             self.assertIn(f"notificationApprovalDecision/{code}", parsed.stdout)
         self.assertIn("root cause: UNVERIFIED", parsed.stdout)
 
-    def test_proxy_subscription_failure_is_parsed_alongside_cookie_events(self):
-        self.events.append(dict(self.events[-1], traceID=str(uuid.uuid4()), feature="DH-PROXY-SUB",
-                                stage="proxySubscriptionRefresh", code="operationFailed"))
+    def test_fingerprint_source_is_reported_without_sample_text(self):
+        entry = self.events[0]
+        for stage in ("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"):
+            self.events.append(dict(entry, traceID=str(uuid.uuid4()), feature="DH-FP-STREAM", stage=stage))
         self.write_zip()
         result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("proxySubscriptionRefresh/operationFailed", result.stdout)
-
+        for stage in ("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"):
+            self.assertIn(f"observed {stage}", result.stdout)
+        self.events[-1]["sampleText"] = "PRIVATE MARKER"
+        self.write_zip()
+        result = self.parse()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("PRIVATE MARKER", result.stderr)
     def test_backup_trace_keeps_committed_write_distinct_from_failed_readback(self):
         base = dict(self.events[0], feature="DH-BACKUP")
         self.manifest["scope"]["feature"] = "DH-BACKUP"
@@ -126,6 +132,14 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("backupRestoreCredentials/backupOperationFailed", result.stdout)
         self.assertIn("backup restore cleanup: UNVERIFIED (backupRollbackUnverified)", result.stdout)
+
+    def test_proxy_subscription_failure_is_parsed_alongside_cookie_events(self):
+        self.events.append(dict(self.events[-1], traceID=str(uuid.uuid4()), feature="DH-PROXY-SUB",
+                                stage="proxySubscriptionRefresh", code="operationFailed"))
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("proxySubscriptionRefresh/operationFailed", result.stdout)
 
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")

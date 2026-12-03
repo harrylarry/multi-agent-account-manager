@@ -562,7 +562,7 @@ final class ManagerSessions {
     private func performSend(provider: String, id: String, timezone: String, proxy: AccountProxyConfig?,
                              cookies: [[String]], text raw: String, verify: Bool, routing: Data,
                              cancellation: QueryCancellation, elapsed: TimeInterval,
-                             kind requestedKind: ManagerSendLedger.Kind? = nil, previousThread: String? = nil) async -> [String: Any] {
+                             kind requestedKind: ManagerSendLedger.Kind? = nil) async -> [String: Any] {
         func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
             ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
         }
@@ -612,16 +612,18 @@ final class ManagerSessions {
             entry = prepared
             let confirmed: String?
             var museMessage: String?
+            var liveFingerprintText: String?
             if provider == "muse" {
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
-                let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread,
-                                                              beforeAllocation: verifyRoute) { conversation in
+                let sent = try await reader.sendConversation(text, cancellation: cancellation,
+                                                              captureFingerprint: kind == .fingerprint, beforeAllocation: verifyRoute) { conversation in
                     try verifyRoute()
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
                 }
                 confirmed = sent?.conversation
                 museMessage = sent?.id
+                liveFingerprintText = sent?.liveFingerprintText
             } else {
                 let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
                 defer { reader.close() }
@@ -658,6 +660,7 @@ final class ManagerSessions {
             if kind == .fingerprint || kind == .harkFingerprint {
                 result["sendId"] = entry.sendID
                 result["messageId"] = museMessage
+                result["liveFingerprintText"] = liveFingerprintText
             }
             return result
         } catch {
@@ -1070,21 +1073,29 @@ final class ManagerSessions {
             let cookies = await readFingerprintCookies(provider: provider, uuid: uuid)
             guard !cookies.isEmpty else { throw SessionError(message: "该账号没有可用登录态") }
             var replies: [(text: String, expected: Int)] = []
-            var museThread: String?
+            let recorder = DiagnosticRecorder.shared
+            let diagnosticAccount = recorder.accountAlias(id)
             for challenge in challenges {
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled, UIApplication.shared.applicationState == .active,
                       session == nil else { throw CancellationError() }
                 let result = await performSend(provider: provider, id: uuid, timezone: account.timezone ?? "UTC",
                     proxy: account.proxy, cookies: cookies, text: challenge.prompt, verify: false, routing: routing,
-                    cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint,
-                    previousThread: museThread)
+                    cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint)
                 guard result["status"] as? String == "CONFIRMED", let thread = result["sessionId"] as? String else { break }
                 let sample: String?
                 if provider == "muse", let message = result["messageId"] as? String {
-                    museThread = thread
-                    let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: 90)
-                    sample = try? await reader.fingerprintReply(.init(conversation: thread, id: message), cancellation: cancellation)
+                    if let live = result["liveFingerprintText"] as? String,
+                       FingerprintSequence.accepted(live, expected: challenge.expected) != nil {
+                        sample = live
+                        recorder.record(.fingerprintLiveTerminal, .observed, traceID: token, account: diagnosticAccount)
+                    } else {
+                        let reader = try MuseAccountReader(cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: 90)
+                        sample = try? await reader.fingerprintReply(.init(conversation: thread, id: message), cancellation: cancellation)
+                        let usable = sample.flatMap { FingerprintSequence.accepted($0, expected: challenge.expected) } != nil
+                        recorder.record(usable ? .fingerprintHistoryTerminal : .fingerprintSampleUnavailable, .observed,
+                                        traceID: token, account: diagnosticAccount)
+                    }
                 } else if provider == "hark", let sendID = result["sendId"] as? String {
                     let reader = try HarkAccountReader(timezone: account.timezone ?? "UTC", cookies: cookies,
                         proxy: account.proxy, uuid: uuid, timeout: 90)
