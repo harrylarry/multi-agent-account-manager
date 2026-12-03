@@ -992,18 +992,28 @@ final class ManagerSessions {
         while let action = ApprovalNotificationDelegate.pendingActions().first {
             guard let id = action["actionId"] as? String else { break }
             defer { ApprovalNotificationDelegate.finishAction(id) }
+            let account = (action["uuid"] as? String).flatMap(UUID.init(uuidString:))
+            let trace = DiagnosticTrace(accountID: account)
+            trace.start(.notificationApprovalDecision)
             guard let uuid = action["uuid"] as? String, let approval = action["approvalId"] as? String,
                   let scope = action["sessionScopeId"] as? String, let expiry = action["expiresAtMs"] as? NSNumber,
-                  let decision = action["decision"] as? String, ["allow_once", "deny"].contains(decision) else { continue }
+                  let decision = action["decision"] as? String, ["allow_once", "deny"].contains(decision) else {
+                trace.finish(.failed, code: .notificationActionInvalid)
+                continue
+            }
             guard expiry.int64Value > Int64(Date().timeIntervalSince1970 * 1_000) else {
+                trace.finish(.failed, code: .notificationActionExpired)
                 notes.append("审批已停止或过期，尚未提交")
                 continue
             }
             do {
                 try await decideApproval(uuid: uuid, decision: ["approvalId": approval, "sessionScopeId": scope,
                     "expiresAtMs": expiry, "decision": decision, "scope": NSNull(), "permanentConfirmed": false])
+                trace.finish(.succeeded)
                 notes.append(decision == "allow_once" ? "通知审批已允许一次" : "通知审批已拒绝")
             } catch {
+                if Task.isCancelled || error is CancellationError { trace.finish(.cancelled) }
+                else { trace.finish(.failed, code: .notificationDecisionUnconfirmed) }
                 notes.append(error.localizedDescription)
             }
         }

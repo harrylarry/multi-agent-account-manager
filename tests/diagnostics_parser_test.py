@@ -77,6 +77,20 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("observed notificationSuppressedInForeground", result.stdout)
         self.assertNotIn("missing terminal evidence", result.stdout)
 
+    def test_notification_approval_separates_preflight_rejection_from_unconfirmed_receipt(self):
+        codes = ("notificationActionInvalid", "notificationActionExpired", "notificationDecisionUnconfirmed")
+        template = self.events[0]
+        self.events = [
+            dict(template, feature="DH-NOTIFY", traceID=str(uuid.uuid4()), stage="notificationApprovalDecision",
+                 kind="failed", code=code) for code in codes
+        ]
+        self.write_zip()
+        parsed = self.parse()
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        for code in codes:
+            self.assertIn(f"notificationApprovalDecision/{code}", parsed.stdout)
+        self.assertIn("root cause: UNVERIFIED", parsed.stdout)
+
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
         self.assertNotEqual(self.parse().returncode, 0)

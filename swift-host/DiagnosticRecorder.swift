@@ -11,13 +11,13 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
 enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
-    case notificationSchedule, notificationSuppressedInForeground
+    case notificationSchedule, notificationSuppressedInForeground, notificationApprovalDecision
     case acceptanceCase
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
-        case .notificationSchedule, .notificationSuppressedInForeground: return .notification
+        case .notificationSchedule, .notificationSuppressedInForeground, .notificationApprovalDecision: return .notification
         case .acceptanceCase: return .acceptance
         default: return .platform
         }
@@ -30,7 +30,7 @@ enum DiagnosticKind: String, Codable {
 
 enum DiagnosticCode: String, Codable {
     case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
-    case notificationScheduleRejected
+    case notificationScheduleRejected, notificationActionInvalid, notificationActionExpired, notificationDecisionUnconfirmed
 }
 
 struct DiagnosticBuild: Codable, Equatable {
