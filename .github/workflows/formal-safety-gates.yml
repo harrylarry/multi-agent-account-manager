@@ -13,13 +13,14 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 40
     env:
-      REVIEWED_SHA: 0c69b9854763fdd162f22c158b3a4d3582e42342
+      REVIEWED_SHA: f292e8ce599237aa1f38fef6cc7845b2218b68b0
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REVIEWED_SHA }}
           persist-credentials: false
       - name: Generate the formal Swift project at the exact source
+        id: project
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -33,25 +34,13 @@ jobs:
       - name: Run native safety XCTest with isolated fixtures
         run: |
           project=swift-host/DiehaoManager.xcodeproj
-          destinations="$RUNNER_TEMP/formal-safety-destinations.txt"
-          xcodebuild -project "$project" -scheme DiehaoManager ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES \
-            -showdestinations > "$destinations" 2>&1
-          device=$(sed -nE '/Available destinations/,/Ineligible destinations/{
-            /platform:iOS Simulator.*OS:26\.2.*name:iPhone/{
-              s/.*id:([[:xdigit:]-]{36}),.*/\1/p
-              q
-            }
-          }' "$destinations")
-          if [[ -z "$device" ]]; then
-            cat "$destinations"
-            exit 1
-          fi
-          xcrun simctl bootstatus "$device" -b
+          device=$(bash scripts/find-xcode-iphone-simulator.sh "$project" DiehaoManager x86_64)
           xcodebuild -project "$project" -scheme DiehaoManager -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests -resultBundlePath "$RUNNER_TEMP/FormalSafety.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
       - name: Compile the formal unsigned iPhoneOS application
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
