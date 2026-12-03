@@ -39,7 +39,7 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 | `events.jsonl` | 每行一条。Unix 秒、进程 ID、trace ID、事件生产者构建、功能 ID、阶段和类型。可选字段为账号别名、耗时毫秒、错误类别及系统聚合数量。runID、testID 留给自动验收。 |
 | `protocol-events.jsonl` | 格式 3 起另列 Noise、SSE、poll、订阅及回执等允许列表事件。每行必须与总事件里的对应行一致。没有符合记录时文件为空，清单记录 `protocolEvents` 证据缺口。 |
 | `network-metrics.jsonl` | 格式 5 起另列原生代理探测收到的 URLSession DNS、连接、TLS、请求和响应阶段耗时。每行必须与总事件里的对应行一致。无可用系统记录时文件为空，清单记录 `networkMetrics` 证据缺口。 |
-| `state-snapshot.json` | 格式 7 起记录导出时采集的账号、登录状态、代理配置和待清理数量。没有账号明细。按单一功能导出的日常报告省略聚合状态。未采集或读取失败时保留 `businessState` 证据缺口。 |
+| `state-snapshot.json` | 格式 7 起记录导出时采集的账号、登录状态、代理配置、待清理及普通未决发送数量。未决数量来自只读台账，读取过程不会触发迁移。按单一功能导出的日常报告省略聚合状态。采集失败时保留相应证据缺口。 |
 | `test-results.json` | 验收运行的构建、用例判定、前置阻断和批次授权范围。 |
 | `summary.md` | 构建、条数、失败阶段及缺失证据。App 内可单独复制。解析器依据结构化字段产生结论。 |
 

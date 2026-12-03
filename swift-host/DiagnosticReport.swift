@@ -11,12 +11,15 @@ struct DiagnosticStateSnapshot: Encodable, Sendable {
 
     let capturedAt: Date
     let accounts: AccountCounts?
+    let unresolvedSends: Int?
 
+    @MainActor
     static func capture(accountFile: URL) -> Self {
         let now = Date.now
+        let pending = ManagerSendLedger.unresolvedDiagnosticCount(accountFile: accountFile)
         guard let file = try? ManagerAccountFile.load(accountFile),
               (try? file.requireConsistentAccounts()) != nil else {
-            return Self(capturedAt: now, accounts: nil)
+            return Self(capturedAt: now, accounts: nil, unresolvedSends: pending)
         }
         let rows = file.accounts.filter { ["muse", "hark"].contains($0["providerId"] as? String ?? "") }
         return Self(capturedAt: now, accounts: AccountCounts(
@@ -24,7 +27,7 @@ struct DiagnosticStateSnapshot: Encodable, Sendable {
             hark: rows.filter { $0["providerId"] as? String == "hark" }.count,
             authenticated: rows.filter { $0["authState"] as? String == "authenticated" }.count,
             configuredProxy: rows.filter { ($0["proxy"] as? [String: Any])?["enabled"] as? Bool == true }.count,
-            cleanupReservations: file.pendingCleanup.count))
+            cleanupReservations: file.pendingCleanup.count), unresolvedSends: pending)
     }
 }
 
@@ -86,6 +89,7 @@ struct DiagnosticReport {
         self.events = events
         var gaps = ["installationSignature"]
         if state?.accounts == nil { gaps.append("businessState") }
+        if let state, state.unresolvedSends == nil { gaps.append("sendLedgerState") }
         if !events.contains(where: { $0.feature == .network }) { gaps.append("networkMetrics") }
         if !events.contains(where: { $0.stage.isProtocolEvent }) { gaps.append("protocolEvents") }
         if run == nil { gaps.insert("automatedRun", at: 0) }

@@ -57,7 +57,7 @@ CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "accep
          "backupRollbackUnverified", "notificationScheduleRejected", "sendInputInvalid", "sendLedgerUnavailable",
          "sendReconcileRequired", "sendRouteChanged", "sendOutcomeUncertain"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
-        "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
+        "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents", "sendLedgerState"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
 REASONS = {"assertion", "dependency", "prerequisite", "authorization", "timeout", "cancellation",
            "interruption", "cleanup", "evidenceMissing"}
@@ -153,8 +153,11 @@ def load_report(path):
     if STATE_FILE in names:
         accounts = None
         if state is not None:
-            fields(state, ("capturedAt",), ("accounts",))
+            fields(state, ("capturedAt",), ("accounts", "unresolvedSends"))
             number(state["capturedAt"])
+            if "unresolvedSends" in state:
+                require(integer(state["unresolvedSends"]) <= 100_000
+                        and "sendLedgerState" not in manifest["missingEvidence"], "Invalid unresolved send evidence")
             if "accounts" in state:
                 accounts = state["accounts"]
                 fields(accounts, ("muse", "hark", "authenticated", "configuredProxy", "cleanupReservations"))
@@ -441,6 +444,8 @@ def describe(manifest, events):
         lines.append(f'Account state at export: Muse {accounts["muse"]}, Hark {accounts["hark"]}, '
                      f'authenticated {accounts["authenticated"]}, proxy configured {accounts["configuredProxy"]}, '
                      f'cleanup reservations {accounts["cleanupReservations"]}')
+    if (pending := (manifest.get("businessStateAtExport") or {}).get("unresolvedSends")) is not None:
+        lines.append(f"Unresolved sends at export: {pending}")
     if run := manifest.get("acceptanceRun"):
         lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")} · catalog {run["build"]["testCatalogVersion"]}')
         if context := run.get("batch"):

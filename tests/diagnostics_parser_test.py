@@ -231,17 +231,20 @@ class DiagnosticParserTest(unittest.TestCase):
     def test_export_time_state_contains_only_consistent_aggregate_counts(self):
         self.manifest.update(schemaVersion=7, missingEvidence=["protocolEvents", "networkMetrics"])
         counts = {"muse": 2, "hark": 1, "authenticated": 1, "configuredProxy": 2, "cleanupReservations": 1}
-        state = {"capturedAt": 1230, "accounts": counts}
+        state = {"capturedAt": 1230, "accounts": counts, "unresolvedSends": 1}
         self.write_zip(protocol=[], metrics=[], state=state)
         report = self.parse("--triage-json")
         self.assertEqual(report.returncode, 0, report.stderr)
         self.assertEqual(json.loads(report.stdout)["businessStateAtExport"], state)
+        self.assertIn("Unresolved sends at export: 1", self.parse().stdout)
         for invalid in (dict(counts, authenticated=4), dict(counts, proxyPassword="PRIVATE MARKER")):
             self.write_zip(protocol=[], metrics=[], state=dict(state, accounts=invalid))
             rejected = self.parse()
             self.assertNotEqual(rejected.returncode, 0)
             self.assertEqual(rejected.stdout, "")
             self.assertNotIn("PRIVATE MARKER", rejected.stderr)
+        self.write_zip(protocol=[], metrics=[], state=dict(state, unresolvedSends=True))
+        self.assertNotEqual(self.parse().returncode, 0)
         self.write_zip(protocol=[], metrics=[], state={"capturedAt": 1230})
         self.assertIn("Business state evidence gap mismatch", self.parse().stderr)
         self.manifest["missingEvidence"].append("businessState")

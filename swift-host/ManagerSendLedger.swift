@@ -60,13 +60,9 @@ final class ManagerSendLedger {
     private(set) var unavailable = false
 
     init(accountFile: URL) {
-        file = accountFile.deletingLastPathComponent().appending(path: "send-ledger.json")
+        file = Self.journalURL(beside: accountFile)
         do {
-            let data = try Data(contentsOf: file)
-            journal = try JSONDecoder().decode(Journal.self, from: data)
-            guard journal.version == 1, Set(journal.attempts.map(\.sendID)).count == journal.attempts.count else {
-                throw SessionError(message: "发送台账版本或标识无效")
-            }
+            journal = try Self.readJournal(file)
             let originalCount = journal.attempts.count
             journal.attempts.removeAll { $0.kind == .room }
             var restored = journal.attempts.count != originalCount
@@ -81,6 +77,31 @@ final class ManagerSendLedger {
         } catch {
             unavailable = true
         }
+    }
+
+    static func unresolvedDiagnosticCount(accountFile: URL) -> Int? {
+        do {
+            let journal = try readJournal(journalURL(beside: accountFile))
+            return journal.attempts.filter { entry in
+                entry.kind != .room && [.prepared, .inFlight, .unknown].contains(entry.status)
+            }.count
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return 0
+        } catch {
+            return nil
+        }
+    }
+
+    private static func journalURL(beside accountFile: URL) -> URL {
+        accountFile.deletingLastPathComponent().appending(path: "send-ledger.json")
+    }
+
+    private static func readJournal(_ file: URL) throws -> Journal {
+        let journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: file))
+        guard journal.version == 1, Set(journal.attempts.map(\.sendID)).count == journal.attempts.count else {
+            throw SessionError(message: "发送台账版本或标识无效")
+        }
+        return journal
     }
 
     nonisolated static func digest(_ text: String) -> String {

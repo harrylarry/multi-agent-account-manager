@@ -22,6 +22,7 @@ final class ManagerCoreTests: XCTestCase {
         }
         let state = DiagnosticStateSnapshot.capture(accountFile: accountFile)
         XCTAssertEqual(state.accounts?.hark, 1)
+        XCTAssertEqual(state.unresolvedSends, 0)
         let scope = DiagnosticReport.Scope(from: .distantPast, through: .now, feature: nil, latestFailure: false)
         let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.0", state: state)
         XCTAssertEqual(report.manifest.schemaVersion, 7)
@@ -119,6 +120,10 @@ final class ManagerCoreTests: XCTestCase {
         let ledger = ManagerSendLedger(accountFile: file)
         let attempt = try ledger.begin(account: account, kind: .muse, text: "fixture message", conversation: "new")
         try ledger.transition(attempt.sendID, to: .inFlight, conversation: thread)
+        let journalURL = root.appending(path: "send-ledger.json")
+        let inFlight = try Data(contentsOf: journalURL)
+        XCTAssertEqual(ManagerSendLedger.unresolvedDiagnosticCount(accountFile: file), 1)
+        XCTAssertEqual(try Data(contentsOf: journalURL), inFlight)
         let restarted = ManagerSendLedger(accountFile: file)
         let pending = try XCTUnwrap(restarted.pending(account: account, kind: .muse, text: "fixture message"))
         XCTAssertEqual(pending.conversationID, thread)
@@ -197,6 +202,7 @@ final class ManagerCoreTests: XCTestCase {
 
         let unreadable = ManagerSendLedger(accountFile: file)
         XCTAssertTrue(unreadable.unavailable)
+        XCTAssertNil(ManagerSendLedger.unresolvedDiagnosticCount(accountFile: file))
         XCTAssertThrowsError(try unreadable.begin(account: "account", kind: .muse, text: "fixture", conversation: "new"))
         XCTAssertEqual(try Data(contentsOf: journal), corrupt)
 
