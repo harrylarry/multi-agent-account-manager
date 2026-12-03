@@ -30,6 +30,10 @@ struct ManagerAccountFile {
             }
             row["uuid"] = uuid
             row["providerId"] = provider
+            if var proxy = row["proxy"] as? [String: Any], let entryID = Self.uuid(proxy["poolEntryId"]) {
+                proxy["poolEntryId"] = entryID
+                row["proxy"] = proxy
+            }
             let alias = text(row["alias"] ?? row["name"])
             row["alias"] = alias.isEmpty ? "账号 \(uuid.prefix(8))" : alias
             row["autoAlias"] = (row["autoAlias"] ?? row["auto_alias"]) as? Bool ?? false
@@ -351,13 +355,35 @@ struct ManagerAccountFile {
             event["quotaDetailJson"] = nil
         }
         let hasQuota = event["quotaText"] != nil || event["quotaDetailJson"] != nil
+        let native = old["quotaObservation"] as? [String: Any]
+        let remaining = Self.quotaInteger(event["quotaPercent"]).flatMap { $0 <= 100 ? $0 : nil }
+        let used = remaining.map { 100 - Int($0) }
+        let loaded = result["observation"] as? String == "loaded"
+        if provider == "muse", !loaded || used == nil {
+            for key in ["quotaText", "quotaPercent", "quotaDetailJson"] { event[key] = nil }
+            try recordIdentity(provider: provider, id: id, event: event)
+            return "not_updated"
+        }
+        if provider == "muse", let used { event["quotaText"] = "已用 \(used)%" }
+        if native?["source"] as? String == "native" {
+            guard native?["stale"] as? Bool == true, loaded, let used else {
+                try recordIdentity(provider: provider, id: id, event: event)
+                return "native_retained"
+            }
+            event["quotaText"] = "已用 \(used)%"
+            // The previously measured native result is stale. Let the verified page update replace it.
+            accounts[index]["quotaObservation"] = ["source": "page"]
+            if event["quotaDetailJson"] == nil {
+                accounts[index]["quotaDetail"] = nil
+                accounts[index]["quota_detail"] = nil
+            }
+        }
         try recordIdentity(provider: provider, id: id, event: event)
-        guard hasQuota else { return "not_updated" }
-        guard (old["quotaObservation"] as? [String: Any])?["source"] as? String != "native" else { return "native_retained" }
-        if result["observation"] as? String == "loaded" {
+        guard hasQuota || event["quotaText"] != nil else { return "not_updated" }
+        if loaded {
             var observation: [String: Any] = ["source": "page", "stale": false,
                 "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
-            observation["percentUsed"] = (accounts[index]["quotaDetail"] as? [String: Any])?["planUsedPercent"]
+            observation["percentUsed"] = used
             accounts[index]["quotaObservation"] = observation
         }
         let compared = ["quotaText", "quotaPercent", "quotaDetail"]
@@ -376,6 +402,7 @@ struct ManagerAccountFile {
         guard let payload = quota as? [String: Any] else {
             if var observation = accounts[index]["quotaObservation"] as? [String: Any] {
                 observation["stale"] = true
+                observation["usageNotObserved"] = nil
                 accounts[index]["quotaObservation"] = observation
             }
             return
@@ -384,22 +411,27 @@ struct ManagerAccountFile {
               let flag = payload["usageObserved"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
             throw SessionError(message: "额度响应无法核对。")
         }
+        if !flag.boolValue {
+            var observation = accounts[index]["quotaObservation"] as? [String: Any] ?? ["source": "native"]
+            observation["stale"] = true
+            observation["usageNotObserved"] = true
+            accounts[index]["quotaObservation"] = observation
+            return
+        }
         var observation: [String: Any] = ["source": "native", "stale": false,
             "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
         observation["window"] = payload["window"] as? String
         if let value = payload["resetsAtMs"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
            let resets = UInt64(value.stringValue), resets > 0 { observation["resetsAtMs"] = resets }
-        if flag.boolValue {
-            let text = "已用 \(percent)%"
-            observation["percentUsed"] = percent
-            accounts[index]["quotaText"] = text
-            accounts[index]["quotaPercent"] = 100 - Int(percent)
-            if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
-                if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
-                detail["planValue"] = text
-                detail["planUsedPercent"] = percent
-                accounts[index]["quotaDetail"] = detail
-            }
+        let text = "已用 \(percent)%"
+        observation["percentUsed"] = percent
+        accounts[index]["quotaText"] = text
+        accounts[index]["quotaPercent"] = 100 - Int(percent)
+        if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
+            if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
+            detail["planValue"] = text
+            detail["planUsedPercent"] = percent
+            accounts[index]["quotaDetail"] = detail
         }
         accounts[index]["quotaObservation"] = observation
     }
@@ -415,7 +447,9 @@ struct ManagerAccountFile {
         accounts[index]["pendingApprovalCount"] = count
     }
 
-    mutating func recordApproval(id: String, context: Data, approval: String, confirm: Bool) throws {
+    mutating func recordApproval(id: String, context: Data, decision: MuseApprovals.Decision,
+                                 confirm: Bool, auditKey: SymmetricKey, budget: MuseApprovals.BudgetScope? = nil) throws {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
         if !confirm {
             guard try routingIdentity(provider: "muse", id: id) == context else {
                 throw SessionError(message: "账号设置有变化，审批已停止，尚未提交")
@@ -425,7 +459,7 @@ struct ManagerAccountFile {
                 throw SessionError(message: "请先登录此账号。")
             }
         }
-        let key = SHA256.hash(data: Data("\(id)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = Self.approvalAttemptKey(account: id, approval: decision.approvalId)
         var attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
         guard confirm ? attempts[key] == false : attempts[key] == nil else {
             throw SessionError(message: "本地已有该审批的提交记录，请打开会话核对")
@@ -433,8 +467,40 @@ struct ManagerAccountFile {
         guard confirm || attempts.count < 8_192 else {
             throw SessionError(message: "审批台账已达容量，请在服务页面处理")
         }
+        try ManagerApprovalAudit.record(document: &document, key: auditKey, account: account, attempt: key,
+                                        decision: decision, confirm: confirm, budget: budget)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
+    }
+
+    func pendingApprovalReviews(id: String, auditKey: SymmetricKey? = nil) throws -> [ManagerApprovalAudit.PendingReview] {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
+        _ = try index(provider: "muse", id: id)
+        return try ManagerApprovalAudit.pendingReviews(document: document, account: account, key: auditKey)
+    }
+
+    func approvalListForDisplay(_ result: [String: Any], account: String, context: Data,
+                                auditKey: SymmetricKey? = nil) throws -> [String: Any] {
+        guard try routingIdentity(provider: "muse", id: account) == context else {
+            throw SessionError(message: "账号设置有变化，审批读取已停止。")
+        }
+        guard result["ok"] as? Bool == true, let items = result["items"] as? [[String: Any]] else { return result }
+        try ManagerApprovalAudit.verifyDisplay(document: document, key: auditKey)
+        let attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
+        var output = result
+        output["items"] = items.map { item in
+            guard let approval = item["id"] as? String,
+                  let confirmed = attempts[Self.approvalAttemptKey(account: account, approval: approval)] else { return item }
+            var display = item
+            display["localSubmissionState"] = confirmed ? "confirmed" : "unresolved"
+            display["choices"] = [[String: Any]]()
+            return display
+        }
+        return output
+    }
+
+    private static func approvalAttemptKey(account: String, approval: String) -> String {
+        SHA256.hash(data: Data("\(account)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     mutating func applyTaskObservation(provider: String, id: String, context: Data, automatic: Bool, active: Bool,

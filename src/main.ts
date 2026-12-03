@@ -215,7 +215,8 @@ let spikeWatchAccount: string | null = null;
 interface SpikeApprovalItem {
   id: string; kind: string; displayName: string;
   requestedAtMs: number; expiresAtMs: number; status: string;
-  sessionScopeId: string; choices: { decision: string; scope: string | null }[];
+  sessionScopeId: string; choices: { decision: string; scope: string | null; binding?: { tool: string; target: string } }[];
+  localSubmissionState?: "unresolved" | "confirmed";
 }
 interface SpikeApprovalsResult {
   ok: boolean; phase: string; status: number | null;
@@ -1518,7 +1519,7 @@ async function callCommand(
     // another command is in flight is queued (only the latest one
     // matters) and runs as soon as the current command finishes;
     // other commands keep the old drop behavior.
-    if (cmd === "switch_account" || cmd === "open_muse_thread") {
+    if (cmd === "switch_account" || cmd === "open_muse_thread" || cmd === "open_hark_thread") {
       pendingSwitch = { cmd, args, optimisticTarget };
       if (optimisticTarget) {
         optimisticSwitching = optimisticTarget;
@@ -3068,6 +3069,8 @@ function renderApprovalsModal(view: Extract<ModalMode, { kind: "approvals" }>): 
         <div>类型 ${escapeHtml(item.kind || "未提供")}</div>
         <div>请求时间 ${formatTime(item.requestedAtMs)}</div>
         <div>到期时间 ${formatTime(item.expiresAtMs)}</div>
+        ${item.localSubmissionState === "unresolved" ? "<div>本机有提交记录，结果待核对。请打开账号查看。</div>" :
+          item.localSubmissionState === "confirmed" ? "<div>本机已有确认回执。请打开账号核对当前状态。</div>" : ""}
         ${item.status === "pending" && item.expiresAtMs > Date.now() && item.sessionScopeId ?
           `<div class="proxy-pool-actions">${(item.choices ?? []).map((choice, choiceIndex) => {
             const label = { allow_once: "允许一次", deny: "拒绝", allow_always: "始终允许" }[choice.decision];
@@ -3132,7 +3135,16 @@ function renderTasks(view: Extract<ModalMode, { kind: "tasks" }>): string {
   };
   const recent = current?.lastTaskReplyAtMs;
   const fingerprintRunning = spikeFingerprintTask?.accountUuid === account.uuid;
-  const records = [...(current?.fingerprintHistory ?? [])].sort((a, b) => b.recordedAtMs - a.recordedAtMs);
+  const records = [...(current?.fingerprintHistory ?? [])]
+    .sort((a, b) => b.recordedAtMs - a.recordedAtMs)
+    .map((record) => {
+      const scored = record.verdict === "scored" && record.validSamples === 3;
+      return {
+        record,
+        label: record.validSamples < 3 ? "有效样本不足" : scored ? record.model ?? "不可判定" : "不可判定",
+        confidence: scored && record.probabilityPpm != null ? `${(record.probabilityPpm / 10000).toFixed(1)}%` : null,
+      };
+    });
   const unreadStatus: Record<string, string> = {
     unread: "Muse 返回未读", zero: "服务已返回未读计数，本次为零",
     unavailable: "本次未收到未读计数", network_or_protocol: "未读查询失败", timeout: "未读查询超时",
@@ -3160,13 +3172,13 @@ function renderTasks(view: Extract<ModalMode, { kind: "tasks" }>): string {
         ${note ? `<div class="modal-desc" role="status">${escapeHtml(note)}</div>` : ""}
         ${section === "models" ? `
           <p class="modal-desc">检测会在隔离会话发送三条消息并消耗该账号额度。候选结果基于参考库。${account.providerId === "hark" ? "首次须验证同一账号的隔离发送和完整回复。" : ""}</p>
-          <details class="hark-reply" ${fingerprintRunning ? "open" : ""}><summary>检测记录 ${records.length ? "· " + escapeHtml(records[0].model ?? "不可判定") : ""}</summary>
+          <details class="hark-reply" ${fingerprintRunning ? "open" : ""}><summary>检测记录 ${records.length ? "· " + escapeHtml(records[0].label) : ""}</summary>
             ${fingerprintRunning ? `<div role="status">检测中 · 已取得 ${spikeFingerprintProgress?.samples ?? 0}/3 条样本</div>` : ""}
-            ${records.length ? records.map((record) => `<details class="iphone-disclosure">
-              <summary>${escapeHtml(record.model ?? "不可判定")} · ${new Date(record.recordedAtMs).toLocaleString()}</summary>
+            ${records.length ? records.map(({ record, label, confidence }) => `<details class="iphone-disclosure">
+              <summary>${escapeHtml(label)} · ${new Date(record.recordedAtMs).toLocaleString()}</summary>
               ${iphoneStatusList([
                 ["有效样本", `${record.validSamples}/3 条`],
-                ["校准置信度", record.probabilityPpm != null ? `${(record.probabilityPpm / 10000).toFixed(1)}%` : null],
+                ["校准置信度", confidence],
                 ["参考库时间", record.referenceBuiltAt],
                 ["参考库 SHA-256", record.referenceSha256?.slice(0, 12)],
               ])}
@@ -3887,7 +3899,9 @@ async function submitApproval(
   });
   const confirmed = accepted && (!permanent || await askConfirm({
     title: "确认持久授权",
-    desc: `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
+    desc: choice.binding
+      ? `后续「${choice.binding.tool}」针对「${choice.binding.target}」的相关请求可能继续被允许。`
+      : `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
     confirmLabel: "确认持久授权", danger: true,
   }));
   await setModal(view);
@@ -3900,7 +3914,7 @@ async function submitApproval(
       uuid: view.account.uuid,
       request: {
         approvalId: item.id, sessionScopeId: item.sessionScopeId, expiresAtMs: item.expiresAtMs,
-        decision: choice.decision, scope: choice.scope, permanentConfirmed: permanent,
+        decision: choice.decision, scope: choice.scope, binding: choice.binding, permanentConfirmed: permanent,
       },
     });
     view.decisionMessage = "审批结果已确认。";

@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import UserNotifications
 
 private enum NativeManagerPalette {
     static let ink = color(0x182639, 0xeaf0f8)
@@ -106,8 +107,15 @@ final class NativeManager: ObservableObject {
         case network, diagnostics(String), models(String)
     }
 
+    enum SearchScope: String, CaseIterable {
+        case all = "全部", sessions = "会话", accounts = "账号"
+    }
+
     @Published var page: Page = .accounts
     @Published var query = ""
+    @Published var searchScope: SearchScope = .all {
+        didSet { loadSearchThreadsIfNeeded() }
+    }
     @Published var provider = "muse"
     @Published var notice: String?
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
@@ -120,6 +128,8 @@ final class NativeManager: ObservableObject {
     func groups(for provider: String) -> [String] { groupCatalog[provider] ?? [] }
     @Published private(set) var conflicts: [Conflict] = []
     @Published private(set) var threads: [Thread] = []
+    @Published private(set) var searchThreadsRefreshing = false
+    @Published private(set) var failedSearchAccounts = Set<String>()
     @Published private(set) var activeKey: String?
     @Published private(set) var switchingKey: String?
     @Published private(set) var taskActivity: [String: String] = [:]
@@ -133,16 +143,19 @@ final class NativeManager: ObservableObject {
     let sessions: ManagerSessions
     var updateNavigation: (() -> Void)?
     private var searchReturn: Page = .accounts
+    private var accountDetailReturn: Page = .accounts
+    private var searchRequestedThreads = false
+    private var searchGeneration = UUID()
     private let cache: ManagerSessionCache
-    private var sessionReads: [String: UUID] = [:]
+    private var sessionReads: [String: (id: UUID, task: Task<String?, Never>)] = [:]
     private var foregroundLoop: Task<Void, Never>?
     private var proxySubscriptionRefresh: Task<Void, Never>?
     private var nextProxySubscriptionCheck = ContinuousClock.now
     private var notificationActions: Task<Void, Never>?
     private var taskIndex = 0
-    private var taskRetry: [String: Date] = [:]
+    private var taskRetry: [String: ContinuousClock.Instant] = [:]
     private var taskFailures: [String: Int] = [:]
-    private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
+    private var taskSamples: [String: (activity: String, source: String, observed: ContinuousClock.Instant)] = [:]
     @Published private(set) var accountRefreshRunning = false
     private var pendingCleanup = Set<String>()
     private var avatarImages: [String: UIImage] = [:]
@@ -174,7 +187,9 @@ final class NativeManager: ObservableObject {
         drafts = drafts.filter { keys.contains($0.key) }
         proxyFaults = proxyFaults.filter { keys.contains($0.key) }
         cache.removeUnavailable(eligible: eligible)
+        for (key, read) in sessionReads where !eligible.contains(key) { read.task.cancel() }
         sessionReads = sessionReads.filter { eligible.contains($0.key) }
+        failedSearchAccounts.formIntersection(eligible)
         taskActivity = taskActivity.filter { eligible.contains($0.key) }
         taskRetry = taskRetry.filter { eligible.contains($0.key) }
         taskFailures = taskFailures.filter { eligible.contains($0.key) }
@@ -220,6 +235,11 @@ final class NativeManager: ObservableObject {
         updateNavigation?()
     }
 
+    func showAccountDetail(_ key: String) {
+        accountDetailReturn = page == .search ? .search : .accounts
+        navigate(.detail(key))
+    }
+
     var glassPage: ManagerGlassLayout.Page {
         switch page {
         case .accounts: return .accounts
@@ -242,10 +262,18 @@ final class NativeManager: ObservableObject {
         case "manage": navigate(.manage)
         case "overview": navigate(.overview)
         case "search":
+            guard page != .search else { return }
             searchReturn = page
+            searchGeneration = UUID()
+            searchRequestedThreads = false
+            searchThreadsRefreshing = false
+            failedSearchAccounts = []
             query = ""
+            searchScope = .all
             navigate(.search)
-        case "query": query = event["value"] ?? ""
+        case "query":
+            query = event["value"] ?? ""
+            loadSearchThreadsIfNeeded()
         case "cancelSearch":
             query = ""
             navigate(searchReturn)
@@ -261,6 +289,10 @@ final class NativeManager: ObservableObject {
             case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key),
                  .harkReplies(let key), .diagnostics(let key), .models(let key):
                 navigate(.detail(key))
+            case .detail:
+                let destination = accountDetailReturn
+                accountDetailReturn = .accounts
+                navigate(destination)
             case .proxyPool, .backup, .network: navigate(.manage)
             default: navigate(.accounts)
             }
@@ -294,20 +326,65 @@ final class NativeManager: ObservableObject {
 
     func refreshThreads() async {
         let requestedProvider = provider
-        for account in visibleAccounts where account.authenticated && sessionReads[account.key] == nil {
-            let read = UUID()
-            sessionReads[account.key] = read
+        let failures = await refreshThreadLists(visibleAccounts)
+        if provider == requestedProvider, let last = failures.last { notice = last.message }
+    }
+
+    private func loadSearchThreadsIfNeeded() {
+        guard page == .search, searchScope != .accounts, !searchRequestedThreads,
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Task { await refreshSearchThreads() }
+    }
+
+    func refreshSearchThreads() async {
+        await refreshSearchThreads(read: refreshThreadLists)
+    }
+
+    func refreshSearchThreads(read: ([Account]) async -> [(key: String, message: String)]) async {
+        guard page == .search, searchScope != .accounts, !searchThreadsRefreshing else { return }
+        let generation = searchGeneration
+        searchRequestedThreads = true
+        searchThreadsRefreshing = true
+        let targets = failedSearchAccounts.isEmpty ? accounts : accounts.filter { failedSearchAccounts.contains($0.key) }
+        let failures = await read(targets)
+        guard generation == searchGeneration else { return }
+        failedSearchAccounts = Set(failures.map { $0.key })
+        searchThreadsRefreshing = false
+    }
+
+    private func refreshThreadLists(_ candidates: [Account]) async -> [(key: String, message: String)] {
+        var failures: [(key: String, message: String)] = []
+        for account in candidates {
+            guard !Task.isCancelled else { break }
+            guard eligibleKeys.contains(account.key) else { continue }
+            let task = sessionReads[account.key]?.task ?? startThreadRead(account)
+            if let message = await task.value, !Task.isCancelled, eligibleKeys.contains(account.key) {
+                failures.append((account.key, message))
+            }
+        }
+        return failures
+    }
+
+    private func startThreadRead(_ account: Account) -> Task<String?, Never> {
+        let id = UUID()
+        let task = Task<String?, Never> { @MainActor in
+            defer {
+                if sessionReads[account.key]?.id == id { sessionReads[account.key] = nil }
+            }
             do {
                 let rows = try await sessions.list(provider: account.provider, uuid: account.id)
-                if sessionReads[account.key] == read, eligibleKeys.contains(account.key) {
-                    cache.replace(key: account.key, items: rows)
-                    loadThreads()
-                }
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id,
+                      eligibleKeys.contains(account.key) else { return nil }
+                cache.replace(key: account.key, items: rows)
+                loadThreads()
+                return nil
             } catch {
-                if provider == requestedProvider { notice = error.localizedDescription }
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id else { return nil }
+                return error.localizedDescription
             }
-            if sessionReads[account.key] == read { sessionReads[account.key] = nil }
         }
+        sessionReads[account.key] = (id, task)
+        return task
     }
 
     private var eligibleKeys: Set<String> { Set(accounts.filter(\.authenticated).map(\.key)) }
@@ -346,14 +423,15 @@ final class NativeManager: ObservableObject {
         Task { await migrateSessionsCache() }
         guard foregroundLoop == nil else { return }
         foregroundLoop = Task { [weak self] in
-            var lastQuota = Date.now
+            var nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
             while !Task.isCancelled, self != nil {
                 await self?.pollForegroundTask()
-                if Date.now.timeIntervalSince(lastQuota) >= 60 {
+                guard !Task.isCancelled else { return }
+                if ContinuousClock.now >= nextQuota {
                     self?.checkProxySubscriptions()
                     let minutes = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)["quotaMinutes"] as? Int ?? 0
                     if minutes > 0 { self?.sessions.triggerQuotaSync(force: false) }
-                    lastQuota = .now
+                    nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
                 }
                 do { try await Task.sleep(for: .seconds(15)) }
                 catch { return }
@@ -391,7 +469,8 @@ final class NativeManager: ObservableObject {
         guard !accountRefreshRunning, UIApplication.shared.applicationState == .active,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         if case .tasks = page { return }
-        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? .distantPast) <= .now }
+        let now = ContinuousClock.now
+        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? now) <= now }
         guard !candidates.isEmpty else { return }
         let account = candidates[taskIndex % candidates.count]
         taskIndex = (taskIndex + 1) % max(1, accounts.count)
@@ -403,29 +482,30 @@ final class NativeManager: ObservableObject {
             try Task.checkCancellation()
             guard eligibleKeys.contains(account.key) else { return }
             let status = observation["activity"] as? String ?? "unknown"
-            guard status != "unknown", let time = (observation["observedAtMs"] as? NSNumber)?.doubleValue,
+            guard status != "unknown", observation["observedAtMs"] is NSNumber,
                   let source = observation["source"] as? String else { throw SessionError(message: "暂无可用任务事件") }
+            let observed = ContinuousClock.now
             if prior == status {
                 taskSamples[account.key] = nil
             } else if let sample = taskSamples[account.key], sample.activity == status, sample.source == source {
-                if time - sample.date >= 5_000 {
+                if sample.observed.duration(to: observed) >= .seconds(5) {
                     taskActivity[account.key] = status
                     taskSamples[account.key] = nil
                 }
             } else {
                 taskActivity[account.key] = "unknown"
-                taskSamples[account.key] = (status, source, time)
+                taskSamples[account.key] = (status, source, observed)
             }
             taskFailures[account.key] = nil
-            let seconds: Double = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
-            taskRetry[account.key] = .now.addingTimeInterval(seconds)
+            let seconds = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
+            taskRetry[account.key] = observed.advanced(by: .seconds(seconds))
         } catch {
             guard !Task.isCancelled, eligibleKeys.contains(account.key) else { return }
             taskActivity[account.key] = "unknown"
             taskSamples[account.key] = nil
             let failures = min(5, (taskFailures[account.key] ?? 0) + 1)
             taskFailures[account.key] = failures
-            taskRetry[account.key] = .now.addingTimeInterval(Double(min(180, 15 * (1 << failures))))
+            taskRetry[account.key] = ContinuousClock.now.advanced(by: .seconds(min(180, 15 * (1 << failures))))
         }
     }
 
@@ -502,7 +582,10 @@ final class NativeManager: ObservableObject {
         guard eligibleKeys.contains(account.key) else { throw SessionError(message: "账号已不可用。") }
         let timezone = account.timezone.isEmpty ? TimeZone.current.identifier : account.timezone
         switch stage {
-        case .quota: try await refreshQuota(account)
+        case .quota:
+            guard try await refreshQuota(account) else {
+                throw SessionError(message: "本次未观测到额度使用量。")
+            }
         case .unread:
             _ = try await sessions.refreshUnread(provider: account.provider, uuid: account.id, timezone: timezone)
         case .tasks:
@@ -517,29 +600,43 @@ final class NativeManager: ObservableObject {
         }
     }
 
-    func refreshQuota(_ account: Account) async throws {
+    func refreshQuota(_ account: Account) async throws -> Bool {
         if account.provider == "muse" {
+            let file = try ManagerAccountFile.load(sessions.accountFile)
+            let routing = try file.authenticatedRouting(provider: account.provider, id: account.id)
             let response = try await sessions.nativeQuota(uuid: account.id)
-            guard response["ok"] as? Bool == true else {
-                throw SessionError(message: response["error"] as? String ?? "额度未更新。")
+            if response["ok"] as? Bool == true,
+               (response["quota"] as? [String: Any])?["usageObserved"] as? Bool == true { return true }
+            try Task.checkCancellation()
+            let current = try ManagerAccountFile.load(sessions.accountFile)
+            guard try current.authenticatedRouting(provider: account.provider, id: account.id) == routing else {
+                throw SessionError(message: "账号设置有变化，额度同步已停止。")
             }
+            let fallback = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
+            if fallback.first?["proxy"] as? String == "blocked" || fallback.first?["proxy"] as? String == "push_failed" {
+                throw SessionError(message: "账号代理不可用，网页额度读取已停止。")
+            }
+            let final = try ManagerAccountFile.load(sessions.accountFile)
+            guard try final.authenticatedRouting(provider: account.provider, id: account.id) == routing else {
+                throw SessionError(message: "账号设置或登录态有变化，额度同步已停止。")
+            }
+            let index = try final.index(provider: account.provider, id: account.id)
+            let quota = final.accounts[index]["quotaObservation"] as? [String: Any]
+            return ["updated", "unchanged"].contains(fallback.first?["quota"] as? String ?? "") &&
+                quota?["source"] as? String == "page" && quota?["percentUsed"] != nil
         } else {
             let rows = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
             guard ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "") else {
                 throw SessionError(message: "网页额度未更新。")
             }
+            return true
         }
     }
 }
 
 @MainActor
 struct NativeManagerView: View {
-    private enum SearchScope: String, CaseIterable {
-        case all = "全部", sessions = "会话", accounts = "账号"
-    }
-
     @ObservedObject var manager: NativeManager
-    @State private var searchScope: SearchScope = .all
     @State private var groupFilters: [String: String] = [:]
     @State private var reordering = false
     @State private var showDiagnostics = false
@@ -598,7 +695,6 @@ struct NativeManagerView: View {
                 Task { await manager.refreshAccounts() }
             }
         }
-        .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
         .foregroundStyle(NativeManagerPalette.ink)
         .tint(NativeManagerPalette.blue)
         .background(LinearGradient(stops: [.init(color: NativeManagerPalette.wash, location: 0),
@@ -790,16 +886,23 @@ struct NativeManagerView: View {
             if unread.isEmpty && working.isEmpty && attention.isEmpty { Text("当前没有需要跟进的事项").foregroundStyle(.secondary) }
         case .search:
             let query = manager.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            Picker("结果类型", selection: $searchScope) {
-                ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("结果类型", selection: $manager.searchScope) {
+                ForEach(NativeManager.SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             if !query.isEmpty {
-                if searchScope != .sessions {
+                if manager.searchScope != .sessions {
                     ForEach(manager.accounts.filter { "\($0.alias) \($0.group)".localizedCaseInsensitiveContains(query) }, id: \.key) {
                         accountRow($0)
                     }
                 }
-                if searchScope != .accounts {
+                if manager.searchScope != .accounts {
+                    if manager.searchThreadsRefreshing {
+                        ProgressView("正在搜索两项服务的会话")
+                    } else if !manager.failedSearchAccounts.isEmpty {
+                        Text("\(manager.failedSearchAccounts.count) 个账号暂时无法读取，已保留缓存结果。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        row("重试会话搜索", icon: "arrow.clockwise") { Task { await manager.refreshSearchThreads() } }
+                    }
                     threadRows(manager.threads.filter { "\($0.title) \($0.account.alias) \($0.account.provider)".localizedCaseInsensitiveContains(query) })
                 }
             }
@@ -827,7 +930,9 @@ struct NativeManagerView: View {
                     let now = Date.now.timeIntervalSince1970 * 1_000
                     let stale = quota["stale"] as? Bool == true || last.map { now - $0 > 600_000 } == true ||
                         reset.map { $0 <= now } == true
-                    let syncStatus = stale ? "上次记录，待刷新" : "已同步"
+                    let syncStatus = quota["usageNotObserved"] as? Bool == true
+                        ? (last == nil ? "本次未观测到使用量" : "本次未观测到使用量，保留上次记录")
+                        : (stale ? "上次记录，待刷新" : "已同步")
                     LabeledContent("同步状态", value: syncStatus)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("同步状态")
@@ -841,8 +946,8 @@ struct NativeManagerView: View {
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
                         manager.notice = "正在查询额度…"
-                        try await manager.refreshQuota(account)
-                        manager.notice = "额度已更新。"
+                        let observed = try await manager.refreshQuota(account)
+                        manager.notice = observed ? "额度已更新。" : "本次未观测到额度使用量。"
                     }
                 }
             }
@@ -927,7 +1032,7 @@ struct NativeManagerView: View {
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.alias).font(.subheadline.weight(.semibold)).foregroundStyle(NativeManagerPalette.ink)
-                        Text(accountStatus(account))
+                        Text(manager.page == .search ? (hark ? "Hark · " : "Muse · ") + accountStatus(account) : accountStatus(account))
                             .font(.caption).foregroundStyle(NativeManagerPalette.secondary)
                     }
                     Spacer()
@@ -938,7 +1043,7 @@ struct NativeManagerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manager.open.\(account.alias)")
-            Button { manager.navigate(.detail(account.key)) } label: {
+            Button { manager.showAccountDetail(account.key) } label: {
                 Image(systemName: "info.circle").foregroundStyle(NativeManagerPalette.secondary).frame(width: 44, height: 44)
             }
             .accessibilityLabel(account.alias + "详情")
@@ -1185,16 +1290,26 @@ private struct NativeFingerprintHistory: View {
             if records.isEmpty { Text("本机暂无检测记录。").foregroundStyle(.secondary) }
             ForEach(records.indices, id: \.self) { index in
                 let row = records[index]
-                DisclosureGroup(row["model"] as? String ?? "不可判定") {
+                let sampleCount = row["validSamples"] as? Int
+                let calibrated = row["verdict"] as? String == "scored" && sampleCount == 3
+                DisclosureGroup {
                     if let date = (row["recordedAtMs"] as? NSNumber)?.doubleValue {
                         LabeledContent("检测时间", value: Date(timeIntervalSince1970: date / 1_000).formatted())
                     }
-                    if let samples = row["validSamples"] as? Int { LabeledContent("有效样本", value: "\(samples)/3") }
-                    if let ppm = row["probabilityPpm"] as? Int {
+                    if let sampleCount { LabeledContent("有效样本", value: "\(sampleCount)/3") }
+                    if calibrated, let ppm = row["probabilityPpm"] as? Int {
                         LabeledContent("校准置信度", value: (Double(ppm) / 1_000_000).formatted(.percent.precision(.fractionLength(1))))
                     }
                     if let reference = row["referenceBuiltAt"] as? String { LabeledContent("参考库时间", value: reference) }
                     if let sha = row["referenceSha256"] as? String { LabeledContent("参考库 SHA-256", value: String(sha.prefix(12))) }
+                } label: {
+                    if calibrated, let model = row["model"] as? String {
+                        Text(model)
+                    } else if let sampleCount, sampleCount < 3 {
+                        Text("有效样本不足")
+                    } else {
+                        Text("不可判定")
+                    }
                 }
             }
         }
@@ -1214,7 +1329,7 @@ private struct NativeFingerprintHistory: View {
             do {
                 let result = try await manager.sessions.runFingerprint(provider: account.provider, uuid: account.id) { value in samples = value }
                 manager.apply(result)
-                manager.notice = "检测已完成 · \(samples)/3 条有效样本"
+                manager.notice = samples == 3 ? "检测已完成 · 3/3 条有效样本" : "有效样本不足 · \(samples)/3"
             } catch is CancellationError {
                 manager.notice = "已停止模型检测"
             } catch { manager.notice = error.localizedDescription }
@@ -1646,9 +1761,11 @@ private struct NativeProxyView: View {
 @MainActor
 private struct NativeTaskView: View {
     @ObservedObject var manager: NativeManager
+    @Environment(\.openURL) private var openURL
     let account: NativeManager.Account
     @State private var enabled = false
     @State private var activity = "暂时无法确认任务状态"
+    @State private var notificationStatus: UNAuthorizationStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1658,13 +1775,33 @@ private struct NativeTaskView: View {
                     let reply = try await manager.sessions.setTaskNotifications(provider: account.provider, uuid: account.id, enabled: value)
                     manager.apply(reply)
                     enabled = value
-                    if value { try await observe() }
+                    if value {
+                        await readNotificationStatus()
+                        try await observe()
+                    }
                 }
             }))
+            if enabled {
+                if notificationStatus == .denied {
+                    Text("iOS 未允许通知。前台任务监测仍会运行。").foregroundStyle(.secondary)
+                    Button("打开系统设置") {
+                        if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                    }.buttonStyle(.bordered)
+                } else if notificationStatus == .notDetermined {
+                    Text("iOS 通知权限尚未确认。").foregroundStyle(.secondary)
+                    Button("允许系统通知") {
+                        manager.perform {
+                            await manager.sessions.requestTaskNotificationAuthorization()
+                            await readNotificationStatus()
+                        }
+                    }.buttonStyle(.bordered)
+                }
+            }
             Button("检查任务") { manager.perform { try await observe() } }.buttonStyle(.bordered)
         }
         .disabled(manager.busy)
         .task {
+            await readNotificationStatus()
             do {
                 let payload = try ManagerSnapshot.load(from: manager.sessions.accountFile).payload
                 enabled = (payload["accounts"] as? [[String: Any]])?.first {
@@ -1673,6 +1810,13 @@ private struct NativeTaskView: View {
                 try await observe()
             } catch { manager.notice = error.localizedDescription }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await readNotificationStatus() }
+        }
+    }
+
+    private func readNotificationStatus() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private func observe() async throws {

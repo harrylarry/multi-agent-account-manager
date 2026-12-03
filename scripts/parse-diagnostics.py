@@ -44,8 +44,9 @@ STAGES = {
     **dict.fromkeys(("proxyBinding", "proxyReachability", "proxyExit", "proxyWebExit",
                      "proxyConfigurationRejection"), "DH-PROXY-DNS"),
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
-    **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground"), "DH-NOTIFY"),
     **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
+    **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground",
+                     "notificationApprovalDecision"), "DH-NOTIFY"),
     **dict.fromkeys(("sendPreflight", "sendLedgerPrepare", "sendTargetAllocation", "sendLedgerStart", "sendOutcome",
                      "sendAcknowledgement", "sendCompleteReply", "sendReconcile", "sendLedgerFinalize"), "DH-SEND-LEDGER"),
 }
@@ -55,7 +56,8 @@ CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "accep
          "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled", "proxyBindingInvalid",
          "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported", "backupOperationFailed",
          "backupRollbackUnverified", "notificationScheduleRejected", "sendInputInvalid", "sendLedgerUnavailable",
-         "sendReconcileRequired", "sendRouteChanged", "sendOutcomeUncertain"}
+         "sendReconcileRequired", "sendRouteChanged", "sendOutcomeUncertain", "notificationActionInvalid",
+         "notificationActionExpired", "notificationDecisionUnconfirmed"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents", "sendLedgerState"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}

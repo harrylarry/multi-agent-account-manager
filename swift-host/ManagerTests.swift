@@ -350,6 +350,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 14), app.debugDescription)
         XCTAssertFalse(note.label.contains("通知选择无效"))
         XCTAssertTrue(note.label.contains("通知审批已允许一次"))
+        XCTAssertEqual(note.label.components(separatedBy: "通知审批已允许一次").count, 3)
         XCTAssertEqual(note.label.components(separatedBy: "审批结果未知").count, 2)
 
         select("Hark", whileShowing: "Muse", in: app)
@@ -587,7 +588,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(syncStatus.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(syncStatus.value as? String, "已同步")
         refresh.tap()
-        XCTAssertTrue(app.staticTexts["额度查询超时。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["本次未观测到额度使用量。"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["已用 27%"].exists)
         let stale = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "上次记录，待刷新"),
             object: syncStatus)
@@ -618,6 +619,37 @@ final class ManagerTests: XCTestCase {
         app.buttons["返回"].tap()
         XCTAssertTrue(network.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(app.webViews.count, 0)
+    }
+
+    @MainActor
+    func testNativeSearchReadsBothServicesWithoutOpeningSessionLists() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["manager.open.Muse A"].waitForExistence(timeout: 30), app.debugDescription)
+        select("Hark", whileShowing: "Muse", in: app)
+
+        app.buttons["全局搜索"].tap()
+        let query = app.textFields["全局搜索"]
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        query.tap()
+        query.typeText("a")
+        for title in ["Muse 缓存会话", "Hark 缓存会话"] {
+            let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(hit.waitForExistence(timeout: 15), app.debugDescription)
+        }
+        app.buttons["Hark A详情"].tap()
+        let back = app.buttons["返回"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        back.tap()
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(query.value as? String, "a")
+        app.buttons["取消搜索"].tap()
+        XCTAssertTrue(app.buttons["manager.open.Hark A"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     @MainActor

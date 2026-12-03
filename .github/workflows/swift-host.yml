@@ -16,6 +16,7 @@ on:
       - 'scripts/package-swift-manager.mjs'
       - 'scripts/parse-diagnostics.py'
       - 'tests/diagnostics_parser_test.py'
+      - 'tests/hark-sse-replay.swift'
       - 'tests/muse-fingerprint-replay.swift'
       - 'vite.config.ts'
       - 'package*.json'
@@ -31,6 +32,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hark-sse-replay:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Replay changed Hark frame parsing on Linux
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$PR_BASE" ]] && git diff --quiet "$PR_BASE...HEAD" -- swift-host/HarkReplyTracker.swift swift-host/HarkAccountReader.swift tests/hark-sse-replay.swift; then
+            exit 0
+          fi
+          swiftc swift-host/HarkReplyTracker.swift tests/hark-sse-replay.swift -o "$RUNNER_TEMP/hark-sse-replay"
+          "$RUNNER_TEMP/hark-sse-replay"
   diagnostics-parser:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -142,6 +162,7 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings
+              -only-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
@@ -249,13 +270,15 @@ jobs:
         shell: bash
         run: |
           build_sha=$(git rev-parse HEAD)
+          display_name=$(python3 -c 'print("\u53e0\u53f7")')
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/SwiftUpgrade" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             DIEHAO_GIT_SHA="$build_sha" \
-            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName=鍙犲彿 build
+            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager INFOPLIST_KEY_CFBundleDisplayName="$display_name" build
           app="$RUNNER_TEMP/SwiftUpgrade/Build/Products/Release-iphoneos/DiehaoManager.app"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "$display_name"
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
           plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
           test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
@@ -392,6 +415,7 @@ jobs:
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
             -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery )

@@ -89,6 +89,20 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_notification_approval_separates_preflight_rejection_from_unconfirmed_receipt(self):
+        codes = ("notificationActionInvalid", "notificationActionExpired", "notificationDecisionUnconfirmed")
+        template = self.events[0]
+        self.events = [
+            dict(template, feature="DH-NOTIFY", traceID=str(uuid.uuid4()), stage="notificationApprovalDecision",
+                 kind="failed", code=code) for code in codes
+        ]
+        self.write_zip()
+        parsed = self.parse()
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        for code in codes:
+            self.assertIn(f"notificationApprovalDecision/{code}", parsed.stdout)
+        self.assertIn("root cause: UNVERIFIED", parsed.stdout)
+
     def test_gateway_substage_takes_precedence_over_parent_failure(self):
         template = self.events[0]
         self.events = [dict(template, feature="DH-NOISE", stage=stage, kind=kind, **details)

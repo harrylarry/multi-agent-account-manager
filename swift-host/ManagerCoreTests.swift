@@ -5,6 +5,36 @@ import UIKit
 
 final class ManagerCoreTests: XCTestCase {
     @MainActor
+    func testReopenedSearchIgnoresThePreviousRefreshFailure() async {
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "accounts.json")
+        let controller = UIViewController()
+        let sessions = ManagerSessions(presenter: controller, accountFile: path, onUpdate: { _, _, _, _ in }, onEvent: { _, _ in })
+        let manager = NativeManager(sessions: sessions)
+        manager.handleNavigation(["action": "search"])
+
+        let oldReadStarted = expectation(description: "First search reached the reader")
+        var finishOldRead: CheckedContinuation<[(key: String, message: String)], Never>?
+        let oldRefresh = Task { @MainActor in
+            await manager.refreshSearchThreads { _ in
+                await withCheckedContinuation { pending in
+                    finishOldRead = pending
+                    oldReadStarted.fulfill()
+                }
+            }
+        }
+        await fulfillment(of: [oldReadStarted], timeout: 3)
+        guard let finishOldRead else { return }
+
+        manager.handleNavigation(["action": "cancelSearch"])
+        manager.handleNavigation(["action": "search"])
+        await manager.refreshSearchThreads { _ in [(key: "hark:current", message: "new failure")] }
+        finishOldRead.resume(returning: [(key: "muse:old", message: "old failure")])
+        await oldRefresh.value
+
+        XCTAssertEqual(manager.failedSearchAccounts, ["hark:current"])
+        XCTAssertFalse(manager.searchThreadsRefreshing)
+    }
+    @MainActor
     func testDiagnosticsExportUsesRealPreviewAndExcludesSensitiveInputs() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -132,6 +162,37 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertTrue(journal.contains("account_routing_changed"))
         XCTAssertFalse(journal.contains("fixture message"))
         XCTAssertFalse(journal.contains("fixture failed message"))
+    }
+
+    @MainActor
+    func testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let scopedMain = "hark-fixture-main"
+        let scope = ManagerSendLedger.digest(scopedMain)
+        let otherScope = ManagerSendLedger.digest("other-fixture-main")
+        let ledger = ManagerSendLedger(accountFile: file)
+
+        let old = try ledger.begin(account: account, kind: .harkVerified, text: "legacy", conversation: "new")
+        try ledger.transition(old.sendID, to: .inFlight, conversation: "legacy-project")
+        try ledger.transition(old.sendID, to: .confirmed)
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+
+        let proof = try ledger.begin(account: account, kind: .harkVerified, text: "scoped", conversation: "new",
+                                     harkMainDigest: scope)
+        try ledger.transition(proof.sendID, to: .inFlight, conversation: "isolated-project")
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+        try ledger.transition(proof.sendID, to: .confirmed)
+
+        let restarted = ManagerSendLedger(accountFile: file)
+        XCTAssertTrue(restarted.hasHarkIsolationProof(account: account, mainDigest: scope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: account, mainDigest: otherScope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: other, mainDigest: scope))
+        let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
+        XCTAssertFalse(journal.contains(scopedMain))
     }
 
     @MainActor
@@ -416,8 +477,25 @@ final class ManagerCoreTests: XCTestCase {
         let page: [String: Any] = ["authenticated": true, "quotaText": "已用 31%", "quotaPercent": 69, "observation": "loaded"]
         XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page), "native_retained")
         XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        let baselineObservation = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        try file.applyNativeQuota(id: id, context: context, quota: ["tier": "Fixture", "percentUsed": 0,
+                                                                  "usageObserved": false, "window": "day"])
+        let unobserved = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        XCTAssertEqual(unobserved["checkedAtMs"] as? Int64, baselineObservation["checkedAtMs"] as? Int64)
+        XCTAssertEqual(unobserved["window"] as? String, "week")
+        XCTAssertEqual(unobserved["usageNotObserved"] as? Bool, true)
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
         try file.applyNativeQuota(id: id, context: context, quota: NSNull())
         XCTAssertEqual((file.accounts[0]["quotaObservation"] as? [String: Any])?["stale"] as? Bool, true)
+        let incompletePage: [String: Any] = ["authenticated": true, "quotaText": "套餐", "observation": "loaded"]
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: incompletePage), "not_updated")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 27%")
+        XCTAssertEqual(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page), "updated")
+        XCTAssertEqual(file.accounts[0]["quotaText"] as? String, "已用 31%")
+        let pageObservation = try XCTUnwrap(file.accounts[0]["quotaObservation"] as? [String: Any])
+        XCTAssertEqual(pageObservation["source"] as? String, "page")
+        XCTAssertEqual(pageObservation["percentUsed"] as? Int, 31)
+        XCTAssertEqual(pageObservation["stale"] as? Bool, false)
         file.accounts[0]["timezone"] = "Asia/Shanghai"
         XCTAssertThrowsError(try file.applyPageQuota(provider: "muse", id: id, context: context, result: page))
     }
@@ -461,6 +539,9 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     func testTaskNotificationsAreScopedAndDeduplicated() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         var file = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id,
             "authState": "authenticated", "taskNotifications": true]])
@@ -480,20 +561,62 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(shortcut["deny"] as? Bool, true)
         XCTAssertEqual(file.accounts[0]["hasUnreadReply"] as? Bool, true)
         XCTAssertEqual(file.accounts[0]["pendingApprovalCount"] as? Int, 1)
-        XCTAssertTrue(try file.applyTaskObservation(provider: "muse", id: id, context: context,
-            automatic: false, active: false, observed: observation).isEmpty)
+        try file.save(url)
+        var restarted = try ManagerAccountFile.load(url)
+        XCTAssertTrue(try restarted.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: true, active: false, observed: observation).isEmpty)
+        XCTAssertEqual(restarted.accounts[0]["hasUnreadReply"] as? Bool, true)
+
+        restarted.accounts[0]["taskNotifications"] = false
+        XCTAssertThrowsError(try restarted.applyTaskObservation(provider: "muse", id: id, context: context,
+            automatic: true, active: false, observed: ["completed": ["new-after-resume"]]))
+        XCTAssertEqual(restarted.accounts[0]["taskNoticeKeys"] as? [String], file.accounts[0]["taskNoticeKeys"] as? [String])
+    }
+
+    func testApprovalHardDenyAppliesToListAndWriteRevalidation() throws {
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once",
+         "permanentConfirmed":false}
+        """.utf8))
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "tool_id": "read_document",
+            "target": ["entity_id": "document_fixture"],
+            "decision_options": ["allow_once", "deny", ["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(detail, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
+                       ["allow_once", "deny", "allow_always"])
+        var conflicting = detail
+        conflicting["scope"] = ["session_scope_id": "another-session"]
+        XCTAssertFalse(decision.stillMatches(conflicting, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [conflicting]])?.first?.choices.count, 0)
+        XCTAssertFalse(decision.stillMatches(["session_scope_id": "another-session", "result": ["approval": detail]], now: 100))
+        let receipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
+        XCTAssertTrue(decision.acknowledges(["result": receipt]))
+        XCTAssertFalse(decision.acknowledges(["session_scope_id": "another-session", "result": receipt]))
+        for (field, value) in [("tool_id", "delete_account"), ("action_label", "重置密码"), ("approval_type", "payment")] {
+            var blocked = detail
+            blocked[field] = value
+            XCTAssertFalse(decision.stillMatches(blocked, now: 100))
+            XCTAssertEqual(MuseApprovals.pending(["pending": [blocked]])?.first?.choices.map(\.decision), ["deny"])
+        }
+        detail["display"] = ["action_label": "sign_out"]
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
     }
 
     func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
         {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
-         "scope":"entity","permanentConfirmed":true}
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"document_fixture"}}
         """.utf8))
         try decision.validate()
         var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
-            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+            "request_expires_at_ms": 200, "tool_id": "read_document", "target": ["entity_id": "document_fixture"],
+            "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
         XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        for changed in [["tool_id": "different_tool"], ["entity_id": "different_target"], ["target": NSNull()]] as [[String: Any]] {
+            XCTAssertFalse(decision.stillMatches(detail.merging(changed) { _, new in new }, now: 100))
+        }
         XCTAssertFalse(decision.stillMatches(detail, now: 200))
         detail["session_scope_id"] = "other"
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
@@ -512,10 +635,119 @@ final class ManagerCoreTests: XCTestCase {
 
         var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
         let context = try store.routingIdentity(provider: "muse", id: id)
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false))
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true))
+        let auditKey = SymmetricKey(size: .bits256)
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        XCTAssertEqual(try store.pendingApprovalReviews(id: id, auditKey: auditKey).count, 1)
+        let pending: [String: Any] = ["ok": true, "items": [["id": "fixture", "choices": [["decision": "deny"]]],
+                                                             ["id": "another", "choices": [["decision": "deny"]]]]]
+        func displayedItems(_ file: ManagerAccountFile, account: String, routing: Data) throws -> [[String: Any]] {
+            let result = try file.approvalListForDisplay(pending, account: account, context: routing, auditKey: auditKey)
+            return try XCTUnwrap(result["items"] as? [[String: Any]])
+        }
+        var items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "unresolved")
+        XCTAssertEqual((items[0]["choices"] as? [[String: Any]])?.count, 0)
+        XCTAssertNil(items[1]["localSubmissionState"])
+
+        struct LegacyAudit: Codable {
+            struct Entry: Codable {
+                let decisionDigest: String
+                let reservedAt: Int64
+            }
+            let version: Int
+            let entries: [String: Entry]
+        }
+        let currentAudit = try XCTUnwrap(store.document["approvalAuditV1"] as? [String: Any])
+        let legacy = try JSONDecoder().decode(LegacyAudit.self, from: JSONSerialization.data(withJSONObject: currentAudit))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let legacyPayload = try encoder.encode(legacy)
+        var legacyAudit = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyPayload) as? [String: Any])
+        legacyAudit["tag"] = Data(HMAC<SHA256>.authenticationCode(for: legacyPayload, using: auditKey)).base64EncodedString()
+        var legacyStore = store
+        legacyStore.document["approvalAuditV1"] = legacyAudit
+        XCTAssertTrue(try legacyStore.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
+        XCTAssertEqual(try displayedItems(legacyStore, account: id, routing: context)[0]["localSubmissionState"] as? String, "unresolved")
+
+        let other = "b915f479-4e7e-42b3-b313-83430010883d"
+        store.accounts.append(["providerId": "muse", "uuid": other, "authState": "authenticated"])
+        let otherContext = try store.routingIdentity(provider: "muse", id: other)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: other, auditKey: auditKey).isEmpty)
+        XCTAssertNil(try displayedItems(store, account: other, routing: otherContext)[0]["localSubmissionState"])
+        XCTAssertThrowsError(try displayedItems(store, account: id, routing: otherContext))
+        var corrupted = store
+        var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
+        audit["entries"] = [:]
+        corrupted.document["approvalAuditV1"] = audit
+        XCTAssertThrowsError(try corrupted.pendingApprovalReviews(id: id, auditKey: auditKey))
+        XCTAssertThrowsError(try displayedItems(corrupted, account: id, routing: context))
+        XCTAssertThrowsError(try corrupted.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        var modifiedMirror = store
+        let attempts = try XCTUnwrap(modifiedMirror.document["approvalAttempts"] as? [String: Bool])
+        modifiedMirror.document["approvalAttempts"] = attempts.mapValues { _ in true }
+        XCTAssertThrowsError(try displayedItems(modifiedMirror, account: id, routing: context))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
+                                                      auditKey: SymmetricKey(size: .bits256)))
+        let differentTarget = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"different_target"}}
+        """.utf8))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: differentTarget, confirm: true,
+                                                      auditKey: auditKey))
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
+        items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "confirmed")
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        try store.save(path)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("allow_always"))
+        XCTAssertFalse(contents.contains("fixture"))
+    }
+
+    @MainActor
+    func testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks() throws {
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let key = SymmetricKey(size: .bits256)
+        var store = ManagerAccountFile(document: [:], accounts: [account, other].map {
+            ["providerId": "muse", "uuid": $0, "authState": "authenticated"]
+        })
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+
+        func reserve(_ index: Int, account: String, run: String = "task_fixture", tool: String = "tool_fixture",
+                     decision action: String = "allow_once") throws {
+            let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+                {"approvalId":"approval-\(index)","sessionScopeId":"session_fixture","expiresAtMs":400,
+                "decision":"\(action)","permanentConfirmed":false}
+                """.utf8))
+            let budget = try decision.budgetScope(in: ["run_id": run, "tool_id": tool])
+            let context = try store.routingIdentity(provider: "muse", id: account)
+            try store.recordApproval(id: account, context: context, decision: decision, confirm: false,
+                                     auditKey: key, budget: budget)
+        }
+
+        for index in 0..<5 { try reserve(index, account: account) }
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        XCTAssertThrowsError(try reserve(5, account: account))
+        for index in 5..<20 { try reserve(index, account: account, tool: "another-tool-\(index / 5)") }
+        XCTAssertThrowsError(try reserve(20, account: account, tool: "new-tool"))
+        try reserve(20, account: account, decision: "deny")
+        try reserve(21, account: account, run: "other_task")
+        try reserve(0, account: other)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("task_fixture"))
+        XCTAssertFalse(contents.contains("tool_fixture"))
     }
 
     @MainActor
@@ -696,7 +928,118 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(zero["resetsAtMs"] as? Int64, 1_700_000_000_000)
     }
 
+    func testHarkProofRequiresOwnedCompleteText() {
+        var tracker = HarkReplyTracker(conversation: "sample", requiresScopedCompletion: true)
+        let unscoped = #"{"type":"snapshot","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed","text":"sample text"}}}}"#
+        tracker.apply(Data(unscoped.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let empty = #"{"type":"snapshot","conversationId":"sample","data":{"messages":{"r":{"role":"assistant","jobStatus":"completed"}}}}"#
+        tracker.apply(Data(empty.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+        let complete = unscoped.replacingOccurrences(of: #""data":{"messages""#, with: #""conversationId":"sample","data":{"messages""#)
+        tracker.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == "sample text" && tracker.completedText("another-send") == nil)
+        for field in [#""conversation_id":"another""#, #""isStreaming":true"#, #""messageId":"another-send""#] {
+            var contradicted = tracker
+            let frame = complete.replacingOccurrences(of: #""role":"assistant""#,
+                                                       with: #""role":"assistant","# + field)
+            contradicted.apply(Data(frame.utf8), polling: true)
+            XCTAssertTrue(contradicted.rejectedFrame && contradicted.completedText("r") == nil,
+                         "A contradictory message row left an earlier completion usable as proof")
+        }
+        var conflictingTerminal = tracker
+        conflictingTerminal.apply(Data(complete.replacingOccurrences(of: #""completed""#, with: #""failed""#).utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A conflicting terminal state left the earlier completion usable as proof")
+        conflictingTerminal.apply(Data(complete.utf8), polling: true)
+        XCTAssertTrue(conflictingTerminal.rejectedFrame && conflictingTerminal.completedText("r") == nil,
+                     "A later clean observation cannot replace contradictory evidence")
+        tracker.apply(Data(complete.replacingOccurrences(of: "sample text", with: "changed text").utf8), polling: true)
+        XCTAssertTrue(tracker.completedText("r") == nil)
+    }
+
+    func testHarkSendReceiptRequiresExactNonContradictoryOwnership() {
+        func accepted(_ row: [String: Any]) -> Bool {
+            HarkAccountReader.matchesSendReceipt(row, conversation: "thread", sendID: "send", responseID: "reply")
+        }
+        XCTAssertTrue(accepted(["responseMessageId": "reply"]))
+        XCTAssertTrue(accepted(["conversation_id": "thread", "idempotency_key": "send"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "userMessageId": "unrelated"]))
+        XCTAssertFalse(accepted(["conversationId": "thread", "conversation_id": "other", "responseMessageId": "reply"]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "response_message_id": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "responseMessageId": "other"]))
+        XCTAssertFalse(accepted(["idempotencyKey": "send", "idempotency_key": 1]))
+        XCTAssertFalse(accepted(["responseMessageId": "reply", "success": false]))
+    }
+
+    func testHarkReadOnlyReconciliationRequiresAnExplicitlyOwnedReply() {
+        var proof = HarkReplyTracker(conversation: "thread", requiresScopedCompletion: true)
+        proof.apply(Data(#"{"type":"snapshot","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#.utf8),
+                    polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+        let scoped = #"{"type":"snapshot","conversationId":"thread","data":{"messages":{"reply":{"role":"assistant","jobStatus":"running"}}}}"#
+        proof.apply(Data(scoped.utf8), polling: true)
+        XCTAssertTrue(proof.sawOwnedReply("reply"))
+        XCTAssertFalse(proof.sawOwnedReply("other"))
+        XCTAssertNil(proof.completedText("reply"))
+
+        let conflict = scoped.replacingOccurrences(of: #""role":"assistant""#,
+                                                   with: #""role":"assistant","conversation_id":"other""#)
+        proof.apply(Data(conflict.utf8), polling: true)
+        XCTAssertFalse(proof.sawOwnedReply("reply"))
+    }
+
+    func testBoundedHarkRecoveryRead() async throws {
+        enum Rejection: Error { case authorization }
+        var attempts = 0
+        let result = try await HarkRecoveryRead.poll(pause: {}) {
+            attempts += 1
+            if attempts == 1 { throw URLError(.notConnectedToInternet) }
+            return 200
+        }
+        XCTAssertTrue(result == 200 && attempts == 2)
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw URLError(.timedOut)
+            }
+            XCTFail("A persistent network failure was treated as success")
+        } catch let error as URLError { XCTAssertTrue(error.code == .timedOut && attempts == 2) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: {}) {
+                attempts += 1
+                throw Rejection.authorization
+            }
+            XCTFail("An authorization failure was treated as success")
+        } catch Rejection.authorization { XCTAssertTrue(attempts == 1) }
+
+        attempts = 0
+        do {
+            let _: Int = try await HarkRecoveryRead.poll(pause: { throw CancellationError() }) {
+                attempts += 1
+                return 200
+            }
+            XCTFail("A cancelled recovery issued a request")
+        } catch is CancellationError { XCTAssertTrue(attempts == 0) }
+    }
+
+    func testHarkTimezoneUsesDeviceOnlyWhenNoAccountTimezoneIsConfigured() throws {
+        let device = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        XCTAssertEqual(HarkAccountReader.accountTimezone(nil, device: device), "Asia/Shanghai")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("America/New_York", device: device), "America/New_York")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("UTC", device: device), "UTC")
+    }
+
     func testHarkReadResponseValidation() throws {
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["main": ["id": "fixture-main"]]), "fixture-main")
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": "fixture-main"]), "fixture-main")
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "main": ["id": "other"]]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": 7]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "ok": false]))
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
         XCTAssertEqual(HarkAccountReader.unreadCount(["result": ["unread_count": NSNumber(value: 3)]]), NSNumber(value: 3))
@@ -958,6 +1301,68 @@ final class ManagerCoreTests: XCTestCase {
                 XCTAssertEqual((error as? SessionError)?.message, "备份代理标识与本机代理池配置冲突")
             }
         }
+    }
+
+    func testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation() throws {
+        let id = "07cb23ad-a26d-4804-aa29-a51f3c51ed2a"
+        let local = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://local.test:80", requiresAuth: false)
+        let equivalent = ManagerBackup.ProxyProfile(entryId: id.uppercased(), endpoint: local.endpoint, requiresAuth: false)
+        let conflicting = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://backup.test:80", requiresAuth: false)
+        let conflictingAuth = ManagerBackup.ProxyProfile(entryId: id, endpoint: local.endpoint, requiresAuth: true)
+        let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode([local]))
+        let existing = ManagerAccountFile(document: ["version": 2, "restoredProxyPool": stored], accounts: [])
+        let empty = ManagerAccountFile(document: ["version": 2], accounts: [])
+        var backup = ManagerBackup(accounts: [], includesGroups: false, includesProxyEndpoints: true,
+                                   proxyPool: [equivalent], expiresAtMs: nil, credentials: nil)
+        XCTAssertNoThrow(try existing.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: []))
+        var restored = existing
+        try restored.mergeBackup(backup, overwrite: true)
+        XCTAssertEqual(restored.storedProxyPool, [local])
+
+        for (file, incoming) in [(existing, [conflicting]), (existing, [conflictingAuth]), (empty, [local, conflicting])] {
+            backup.proxyPool = incoming
+            XCTAssertThrowsError(try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: [])) { error in
+                XCTAssertEqual((error as? SessionError)?.message, "备份含已存在但资料不同的代理池标识")
+            }
+            var attemptedRestore = file
+            XCTAssertThrowsError(try attemptedRestore.mergeBackup(backup, overwrite: true))
+            XCTAssertEqual(attemptedRestore.storedProxyPool, file.storedProxyPool)
+        }
+    }
+
+    func testBackupRestoreRejectsProxyBindingOwnedByAnotherAccountRegardlessOfUUIDCase() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appending(path: "accounts.json")
+        let id = "07cb23ad-a26d-4804-aa29-a51f3c51ed2a"
+        let owner = UUID().uuidString.lowercased()
+        let endpoint = "http://fixture.test:8080"
+        let restoredAccount = UUID().uuidString.lowercased()
+        func backup(binding: String) throws -> ManagerBackup {
+            let profile = ManagerBackup.Profile(providerId: "hark", uuid: restoredAccount, alias: "Fixture",
+                group: nil, timezone: nil, language: nil, lastMuseThread: nil, createdAtMs: 1,
+                proxyEndpoint: endpoint, proxyRequiresAuth: false, proxyEnabled: true, proxyPoolEntryId: binding)
+            return try ManagerBackup(accounts: [profile], includesGroups: false, includesProxyEndpoints: true,
+                proxyPool: [.init(entryId: id, endpoint: endpoint, requiresAuth: false)], expiresAtMs: nil, credentials: nil)
+                .validated(now: .now, hasCredentialHeader: false)
+        }
+        let legacy = ManagerAccountFile(document: ["version": 2], accounts: [
+            ["uuid": owner, "providerId": "muse", "alias": "Existing",
+             "proxy": ["uri": endpoint, "poolEntryId": id.uppercased()]]
+        ])
+        try legacy.save(path)
+        let original = try Data(contentsOf: path)
+        let incoming = try backup(binding: id)
+        XCTAssertThrowsError(try ManagerSnapshot.editFile(path) { file in
+            try file.mergeBackup(incoming, overwrite: false)
+        }) { error in
+            XCTAssertEqual((error as? SessionError)?.message, "备份会让两个账号使用同一代理池条目，已保留原资料")
+        }
+        XCTAssertEqual(try Data(contentsOf: path), original)
+
+        var fresh = ManagerAccountFile(document: ["version": 2], accounts: [])
+        try fresh.mergeBackup(backup(binding: id.uppercased()), overwrite: false)
+        XCTAssertEqual((fresh.accounts.first?["proxy"] as? [String: Any])?["poolEntryId"] as? String, id)
     }
 
     @MainActor
