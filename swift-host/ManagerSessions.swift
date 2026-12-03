@@ -706,8 +706,10 @@ final class ManagerSessions {
                 if receipt == true { trace.observed(.sendAcknowledgement) }
                 let checked: Bool
                 if kind == .harkVerified {
-                    checked = (try? await reader.fingerprintReply(conversation: target, sendID: prepared.sendID,
-                        cancellation: cancellation, seconds: 55)) != nil
+                    let sample = try? await reader.fingerprintSample(conversation: target, sendID: prepared.sendID,
+                                                                      cancellation: cancellation, seconds: 55)
+                    checked = sample != nil
+                    if sample?.source == .stream { trace.observed(.harkLiveEvent) }
                     if checked { trace.observed(.sendCompleteReply) }
                 } else if receipt == true { checked = true } else {
                     checked = (try? await reader.sendStage(seconds: 24, cancellation: cancellation) {

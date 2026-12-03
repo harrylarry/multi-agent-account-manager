@@ -124,6 +124,8 @@ enum AcceptanceCenter {
             case .harkCompletionSeen where event.testID == harkLiveID: return "已观察到 Hark 完成，正在等待 poll 对照。"
             case .harkNetworkDown: return "已记录断网。保持断网约 5 秒后恢复原网络。"
             case .harkNetworkRestored: return "已记录网络恢复。正在检查 Hark 补查与重新订阅。"
+            case .sendLedgerStart where event.testID == harkIsolationID:
+                return "Hark 测试发送已记入台账，正在核对回执与完整回复。"
             case .museListening: return "Muse 已监听。等待已有测试任务完成。"
             default: continue
             }

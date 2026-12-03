@@ -476,12 +476,13 @@ struct HarkAccountReader {
     }
 
     func fingerprintSample(conversation: String, sendID: String,
-                           cancellation: QueryCancellation) async throws -> HarkReplyTracker.FingerprintSample? {
+                           cancellation: QueryCancellation, seconds: Int = 90) async throws -> HarkReplyTracker.FingerprintSample? {
         guard Self.validID(conversation), let responseID = Self.responseID(sendID), !cancellation.isCancelled else { return nil }
         try Task.checkCancellation()
         let live = ReplyStream(conversation: conversation, collectsReplies: true, requiresScopedCompletion: true)
         async let window = observeStream(conversation, collector: live, seconds: 8)
-        let polled = try await fingerprintReply(conversation: conversation, sendID: sendID, cancellation: cancellation)
+        let polled = try await fingerprintReply(conversation: conversation, sendID: sendID,
+                                                cancellation: cancellation, seconds: seconds)
         _ = await window
         try Task.checkCancellation()
         guard !cancellation.isCancelled else { throw CancellationError() }
