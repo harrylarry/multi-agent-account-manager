@@ -5,6 +5,8 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case cookie = "DH-COOKIE"
     case backup = "DH-BACKUP"
     case platform = "DH-PLATFORM"
+    case fingerprint = "DH-FP-STREAM"
+    case proxySubscription = "DH-PROXY-SUB"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
 }
 
@@ -14,13 +16,17 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case backupRestoreDecode, backupRestorePlan, backupRestoreCredentials, backupRestoreCommit
     case backupRestoreReadback, backupRestoreRollback
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
+    case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
+    case proxySubscriptionRefresh
     case acceptanceCase
 
     var feature: DiagnosticFeature {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
+        case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
         case .backupPreviewDecode, .backupPreviewPlan, .backupRestoreDecode, .backupRestorePlan,
              .backupRestoreCredentials, .backupRestoreCommit, .backupRestoreReadback, .backupRestoreRollback: return .backup
+        case .proxySubscriptionRefresh: return .proxySubscription
         case .acceptanceCase: return .acceptance
         default: return .platform
         }
@@ -32,7 +38,7 @@ enum DiagnosticKind: String, Codable {
 }
 
 enum DiagnosticCode: String, Codable {
-    case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed
+    case inputRejected, domainOutsideProvider, snapshotUnavailable, acceptanceFailed, operationFailed
     case backupOperationFailed, backupRollbackUnverified
 }
 
