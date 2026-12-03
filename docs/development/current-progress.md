@@ -2,7 +2,7 @@
 
 ## 交付收口
 
-- **仍需实现**。Muse 审批现有候选覆盖硬拒绝、回执核验及签名审计。任务授权范围、单工具预算及待核对队列还需完成正式入口和回归。远端取消仍缺正式入口与服务回执验证。本机停止监听、取消诊断和发送台账对账均不证明服务端已停止。
+- **仍需实现**。Muse 审批现有候选覆盖硬拒绝、回执核验及签名审计。#70 已接入本机待核对队列，服务端列表读取失败时仍可按账号查看未决记录。#66/#70 已完成组合差异审查，Swift 回归为独立门禁。任务授权范围和单工具预算仍有代码缺口，任务授权是否允许后续自动放行涉及既有产品裁决。远端取消仍缺正式入口及可核验的服务端回执，需先查明官方路径和归属。[审批队列](https://github.com/harrylarry/multi-agent-account-manager/pull/70) · [审批组合](https://github.com/harrylarry/multi-agent-account-manager/commit/7102b88)
 - **仍需外部证据**。正式签名与原容器覆盖、真实发送及完整回复、实时指纹、真实订阅刷新、通知投递、备份实机恢复、代理 DNS 与故障阻断分别验收。代理 DNS 和 fail-closed 保持 `UNVERIFIED`。
 - **下一次集中真机入口**。沿用已经交付的双代隔离迁移包。先在本机用实际日用签名作参照核对两代测试签名及访问组隔离，再用合成资料做备份读回、覆盖、冷启动和回退演练。日用 App 保留原安装。正式包的同容器测试需可恢复的正式身份测试容器及独立签名匹配；真实写入仅在明确授权的非主力账号、场景和次数内执行。回传一份批次报告和脱敏签名结果即可。[双代交接与回退](https://github.com/harrylarry/multi-agent-account-manager/blob/a94b837/docs/acceptance/isolated-migration-batch.md)
 
@@ -10,7 +10,7 @@
 
 正式主线为 `1b5b571`。#61 发送前持久记账、#63 备份范围与凭据读回、#58 前台到期刷新与失败保留代理池均已按授权合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，正式候选完整签名真机验收 0/30。此次合入推进代理订阅行，仍缺真实订阅样本的正式验证。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送安全](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份安全](https://github.com/harrylarry/multi-agent-account-manager/pull/63) · [代理订阅](https://github.com/harrylarry/multi-agent-account-manager/pull/58)
 
-#59 已基于 `1b5b571` 复核九文件增量，产品文件与获批组合 `07e7b8f` 一致，独立 HEAD 为 `16f6d94`。#60 通知增量也已基于实际主线准备，九文件内容与已复核组合相同，独立 HEAD 为 `ddc09e4`。#65/#67 的 Hark 回复归属与断线恢复、#66/#70 的审批组合仍待正式集成。[#59 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47092939845) · [#60](https://github.com/harrylarry/multi-agent-account-manager/pull/60) · [#52 归档](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7376271597)
+#59 已基于 `1b5b571` 复核九文件增量，产品文件与获批组合 `07e7b8f` 一致，独立 HEAD 为 `16f6d94`。#60 通知当前评审 HEAD 为 `0fe6816`。#65/#67 的 Hark 回复归属与断线恢复、#66/#70 的审批组合仍待正式集成。[#59 独立 CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47092939845) · [#60](https://github.com/harrylarry/multi-agent-account-manager/pull/60) · [#52 归档](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7376271597)
 
 12 月 3 日收口前的 `deaef2c` 已包含 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区及 #56 审批回执。正式 iPhone 路线为同容器 Swift。已发布的 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待实际证据。[收口前主线](https://github.com/harrylarry/multi-agent-account-manager/commit/deaef2c) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
 
