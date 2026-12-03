@@ -29,6 +29,8 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 
 解析时可加 `--triage-json`，按每条 trace 的首次失败归并 `功能/阶段/原因码`，并输出已关联的 Issue 编号、构建 SHA 和测试阻断关系。关联编号用于定位跟踪记录，根因仍为 `UNVERIFIED`。输出省略账号、报告原文和 UUID。
 
+解析器兼容格式 1 至 8 的单次报告以及批次 ZIP。历史验收通过 `runBuild` 和 `runCatalog` 定位实际运行。导出应用的身份在 `exportBuild` 和 `exportCatalog`。需要同构建取证时用 `--require-sha` 和 `--require-catalog` 核对所有运行和事件。新版报告中的协议、网络与账号聚合证据在下游可单独检查。
+
 ## ZIP 格式 v1
 
 | 文件 | 字段和解释 |
