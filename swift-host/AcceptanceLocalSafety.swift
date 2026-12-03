@@ -13,7 +13,7 @@ enum AcceptanceLocalSafety {
                 kind: .local, operation: { _ in try checkBackup() }),
             AcceptanceCase(id: "DH-BACKUP-RESTORE-LOCAL-01", feature: "DH-BACKUP", issue: 41, version: 1,
                 kind: .local, dependencies: ["DH-BACKUP-CODEC-01"],
-                operation: { context in try checkBackupRestore(context) },
+                operation: { context in try await checkBackupRestore(context) },
                 cleanup: { context in try removeFixture(context) }),
             AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
                 kind: .local, operation: { context in try checkAccountRouting(context) },
@@ -118,7 +118,9 @@ enum AcceptanceLocalSafety {
                        harkRow["hasUnreadReply"] as? Bool == false)
     }
 
-    private static func checkBackupRestore(_ context: AcceptanceContext) throws -> AcceptanceVerdict {
+    @MainActor
+    private static func checkBackupRestore(_ context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        let probe = DiagnosticProbe(accountID: nil, context: context)
         let file = fixtureDirectory(context).appending(path: "accounts.json")
         let id = try ManagerSnapshot.editFile(file) { store in
             let id = try store.reserveAccount(provider: "muse")
@@ -148,13 +150,23 @@ enum AcceptanceLocalSafety {
                                                 managedProxyProfiles: [])
             }
         }
-        guard rejects({ try restore(stale) }), try Data(contentsOf: file) == edited,
-              let refreshed = try previewChecksum(), refreshed != stale else { return .init(.fail, .assertion) }
-        try restore(refreshed)
-        let store = try ManagerAccountFile.load(file)
-        let saved = store.accounts[try store.index(provider: "muse", id: id)]
-        return verdict(store.accounts.count == 1 && saved["alias"] as? String == profile.alias &&
-                       saved["timezone"] as? String == profile.timezone && saved["proxy"] == nil)
+        let protected = try await probe.step(.backupRestoreStalePreview, validates: { $0 }) {
+            guard rejects({ try restore(stale) }) else { return false }
+            return try Data(contentsOf: file) == edited
+        }
+        guard protected else { return .init(.fail, .assertion) }
+        let refreshed = try await probe.step(.backupRestorePlan, validates: { $0 != nil && $0 != stale }) {
+            try previewChecksum()
+        }
+        guard let refreshed, refreshed != stale else { return .init(.fail, .assertion) }
+        try await probe.step(.backupRestoreCommit) { try restore(refreshed) }
+        let restored = try await probe.step(.backupRestoreReadback, validates: { $0 }) {
+            let store = try ManagerAccountFile.load(file)
+            let saved = store.accounts[try store.index(provider: "muse", id: id)]
+            return store.accounts.count == 1 && saved["alias"] as? String == profile.alias &&
+                saved["timezone"] as? String == profile.timezone && saved["proxy"] == nil
+        }
+        return verdict(restored)
     }
 
     private static func rejects<T>(_ operation: () throws -> T) -> Bool {

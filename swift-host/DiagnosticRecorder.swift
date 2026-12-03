@@ -21,7 +21,7 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case previewTapped, readInput, decodeInput, validateInput, readAccountSnapshot
     case backupPreviewDecode, backupPreviewPlan
     case backupRestoreDecode, backupRestorePlan, backupRestoreCredentials, backupRestoreCommit
-    case backupRestoreReadback, backupRestoreRollback
+    case backupRestoreReadback, backupRestoreRollback, backupRestoreStalePreview
     case launch, active, background, memoryWarning, crashDelivery, hangDelivery
     case acceptanceCase, acceptanceSentinel
     case accountRouting, sessionCookies, vmLease, gatewayToken, noiseHandshake, gatewayPing, quotaResponse
@@ -40,7 +40,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         switch self {
         case .previewTapped, .readInput, .decodeInput, .validateInput: return .cookie
         case .backupPreviewDecode, .backupPreviewPlan, .backupRestoreDecode, .backupRestorePlan,
-             .backupRestoreCredentials, .backupRestoreCommit, .backupRestoreReadback, .backupRestoreRollback: return .backup
+             .backupRestoreCredentials, .backupRestoreCommit, .backupRestoreReadback, .backupRestoreRollback,
+             .backupRestoreStalePreview: return .backup
         case .acceptanceCase, .acceptanceSentinel: return .acceptance
         case .accountRouting, .sessionCookies, .vmLease, .gatewayToken: return .museAuth
         case .noiseHandshake, .noiseClientHello, .noiseServerHello, .noiseClientFinish, .gatewayPing: return .noise

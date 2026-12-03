@@ -112,7 +112,8 @@ class DiagnosticParserTest(unittest.TestCase):
         base = dict(self.events[0], feature="DH-BACKUP")
         self.manifest["scope"]["feature"] = "DH-BACKUP"
         self.events = [dict(base, stage=stage, kind=kind) for stage, kind in (
-            ("backupRestoreDecode", "succeeded"), ("backupRestorePlan", "succeeded"),
+            ("backupRestoreDecode", "succeeded"), ("backupRestoreStalePreview", "succeeded"),
+            ("backupRestorePlan", "succeeded"),
             ("backupRestoreCommit", "started"), ("backupRestoreCommit", "succeeded"),
             ("backupRestoreReadback", "started"), ("backupRestoreReadback", "failed"),
         )]

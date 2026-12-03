@@ -16,7 +16,7 @@ STAGES = {
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
     **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
                      "backupRestoreCredentials", "backupRestoreCommit", "backupRestoreReadback",
-                     "backupRestoreRollback"), "DH-BACKUP"),
+                     "backupRestoreRollback", "backupRestoreStalePreview"), "DH-BACKUP"),
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
