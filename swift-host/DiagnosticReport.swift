@@ -1,5 +1,33 @@
 import Foundation
 
+struct DiagnosticStateSnapshot: Encodable, Sendable {
+    struct AccountCounts: Encodable, Sendable {
+        let muse: Int
+        let hark: Int
+        let authenticated: Int
+        let configuredProxy: Int
+        let cleanupReservations: Int
+    }
+
+    let capturedAt: Date
+    let accounts: AccountCounts?
+
+    static func capture(accountFile: URL) -> Self {
+        let now = Date.now
+        guard let file = try? ManagerAccountFile.load(accountFile),
+              (try? file.requireConsistentAccounts()) != nil else {
+            return Self(capturedAt: now, accounts: nil)
+        }
+        let rows = file.accounts.filter { ["muse", "hark"].contains($0["providerId"] as? String ?? "") }
+        return Self(capturedAt: now, accounts: AccountCounts(
+            muse: rows.filter { $0["providerId"] as? String == "muse" }.count,
+            hark: rows.filter { $0["providerId"] as? String == "hark" }.count,
+            authenticated: rows.filter { $0["authState"] as? String == "authenticated" }.count,
+            configuredProxy: rows.filter { ($0["proxy"] as? [String: Any])?["enabled"] as? Bool == true }.count,
+            cleanupReservations: file.pendingCleanup.count))
+    }
+}
+
 struct DiagnosticReport {
     struct Manifest: Encodable {
         let schemaVersion: Int
@@ -25,10 +53,13 @@ struct DiagnosticReport {
     let manifest: Manifest
     let events: [DiagnosticEvent]
     let run: AcceptanceRun?
+    let state: DiagnosticStateSnapshot?
 
     init(snapshot: DiagnosticRecorder.Snapshot, scope: Scope, build: DiagnosticBuild = .current,
-         deviceModel: String, systemVersion: String, run: AcceptanceRun? = nil) {
+         deviceModel: String, systemVersion: String, run: AcceptanceRun? = nil,
+         state: DiagnosticStateSnapshot? = nil) {
         self.run = run
+        self.state = state
         let matching = snapshot.events.filter {
             (scope.feature == nil || scope.feature == $0.feature) && $0.runID == run?.id
         }
@@ -53,7 +84,8 @@ struct DiagnosticReport {
             events = selected
         }
         self.events = events
-        var gaps = ["businessState", "installationSignature"]
+        var gaps = ["installationSignature"]
+        if state?.accounts == nil { gaps.append("businessState") }
         if !events.contains(where: { $0.feature == .network }) { gaps.append("networkMetrics") }
         if !events.contains(where: { $0.stage.isProtocolEvent }) { gaps.append("protocolEvents") }
         if run == nil { gaps.insert("automatedRun", at: 0) }
@@ -68,7 +100,7 @@ struct DiagnosticReport {
         #else
         let environment = "device"
         #endif
-        manifest = Manifest(schemaVersion: run == nil ? 5 : 6, reportID: UUID(), exportedAt: .now, build: build,
+        manifest = Manifest(schemaVersion: run == nil ? 7 : 8, reportID: UUID(), exportedAt: .now, build: build,
                             deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: reportScope,
                             eventCount: events.count, persistenceIssue: snapshot.persistenceIssue,
                             missingEvidence: gaps)
@@ -123,14 +155,16 @@ struct DiagnosticReport {
             ("summary.md", Data(summary.utf8)),
             ("events.jsonl", lines),
             ("protocol-events.jsonl", protocolLines),
-            ("network-metrics.jsonl", networkLines)
+            ("network-metrics.jsonl", networkLines),
+            ("state-snapshot.json", try encoder.encode(state))
         ]
         if let run { entries.append(("test-results.json", try encoder.encode(run))) }
         return DiagnosticZIP.make(entries, date: manifest.exportedAt)
     }
 
     static func exportBatch(_ runs: [AcceptanceRun], snapshot: DiagnosticRecorder.Snapshot,
-                            deviceModel: String, systemVersion: String) throws -> URL {
+                            deviceModel: String, systemVersion: String,
+                            state: DiagnosticStateSnapshot? = nil) throws -> URL {
         guard let batch = runs.first?.batch, !runs.isEmpty, runs.count <= 9,
               runs.allSatisfy({ $0.batch?.id == batch.id && $0.finishedAt != nil }) else {
             throw AcceptanceEngineError.missingRun
@@ -146,7 +180,8 @@ struct DiagnosticReport {
         var entries = [("batch.json", try JSONEncoder().encode(index))]
         for run in runs {
             let scope = Scope(from: run.startedAt, through: through, feature: nil, latestFailure: false)
-            let report = Self(snapshot: snapshot, scope: scope, deviceModel: deviceModel, systemVersion: systemVersion, run: run)
+            let report = Self(snapshot: snapshot, scope: scope, deviceModel: deviceModel,
+                              systemVersion: systemVersion, run: run, state: state)
             entries.append(("run-\(run.id.uuidString).zip", try report.archive()))
         }
         return try saveArchive(DiagnosticZIP.make(entries, date: through), prefix: "diehao-batch", id: UUID())

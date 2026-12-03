@@ -31,7 +31,7 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 
 ## ZIP 格式
 
-日常报告的格式版本为 5，验收报告为 6。解析器也支持原格式 1 至 4。
+日常报告的格式版本为 7，验收报告为 8。解析器也支持原格式 1 至 6。
 
 | 文件 | 字段和解释 |
 | --- | --- |
@@ -39,9 +39,10 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 | `events.jsonl` | 每行一条。Unix 秒、进程 ID、trace ID、事件生产者构建、功能 ID、阶段和类型。可选字段为账号别名、耗时毫秒、错误类别及系统聚合数量。runID、testID 留给自动验收。 |
 | `protocol-events.jsonl` | 格式 3 起另列 Noise、SSE、poll、订阅及回执等允许列表事件。每行必须与总事件里的对应行一致。没有符合记录时文件为空，清单记录 `protocolEvents` 证据缺口。 |
 | `network-metrics.jsonl` | 格式 5 起另列原生代理探测收到的 URLSession DNS、连接、TLS、请求和响应阶段耗时。每行必须与总事件里的对应行一致。无可用系统记录时文件为空，清单记录 `networkMetrics` 证据缺口。 |
+| `state-snapshot.json` | 格式 7 起记录导出时采集的账号、登录状态、代理配置和待清理数量。没有账号明细。按单一功能导出的日常报告省略聚合状态。未采集或读取失败时保留 `businessState` 证据缺口。 |
 | `test-results.json` | 验收运行的构建、用例判定、前置阻断和批次授权范围。 |
 | `summary.md` | 构建、条数、失败阶段及缺失证据。App 内可单独复制。解析器依据结构化字段产生结论。 |
 
 日记保留最近七天且最多 512 条。最近失败模式先按范围找到失败，再取其仍留存的关联 trace。时间裁切、写盘失败和进程回收都可能造成证据缺口，未结束 trace 标为 UNVERIFIED。MetricKit 仅记录系统实际交付的崩溃和挂起聚合数量，归属为接收进程。账号别名由当前进程随机分配。
 
-系统可能省略复用连接或代理路径的阶段时间。代理 DNS 的实际解析位置和故障后的出站仍依赖独立观测。状态快照与签名通过 `missingEvidence` 明示。 [Apple URLSession 指标文档](https://developer.apple.com/documentation/foundation/urlsessiontasktransactionmetrics)
+系统可能省略复用连接或代理路径的阶段时间。代理 DNS 的实际解析位置和故障后的出站仍依赖独立观测。签名实证通过 `missingEvidence` 明示。 [Apple URLSession 指标文档](https://developer.apple.com/documentation/foundation/urlsessiontasktransactionmetrics)

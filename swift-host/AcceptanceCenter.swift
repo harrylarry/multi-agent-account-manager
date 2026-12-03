@@ -307,8 +307,9 @@ struct AcceptanceCenterView: View {
             do {
                 let snapshot = await DiagnosticRecorder.shared.snapshot()
                 let scope = DiagnosticReport.Scope(from: run.startedAt, through: .now, feature: nil, latestFailure: false)
+                let state = DiagnosticStateSnapshot.capture(accountFile: manager.sessions.accountFile)
                 let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: model,
-                                              systemVersion: system, run: run)
+                                              systemVersion: system, run: run, state: state)
                 export = Export(url: try await Task.detached(priority: .utility) { try report.export() }.value)
             } catch { notice = "无法写入验收 ZIP。" }
         }

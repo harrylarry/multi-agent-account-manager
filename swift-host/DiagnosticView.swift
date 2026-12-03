@@ -4,6 +4,7 @@ import Darwin
 
 @MainActor
 struct DiagnosticView: View {
+    var accountFile: URL? = nil
     @Environment(\.dismiss) private var dismiss
     @FocusState private var editingInput: Bool
     @State private var from = Date().addingTimeInterval(-3600)
@@ -31,11 +32,9 @@ struct DiagnosticView: View {
                     if !useNow { DatePicker("结束", selection: $through, in: ...Date()) }
                     Picker("功能", selection: $feature) {
                         Text("全部").tag(DiagnosticFeature?.none)
-                        Text("Cookie 预览").tag(Optional(DiagnosticFeature.cookie))
-                        Text("应用生命周期").tag(Optional(DiagnosticFeature.platform))
-                        Text("Muse 账号与认证").tag(Optional(DiagnosticFeature.museAuth))
-                        Text("Noise 网关").tag(Optional(DiagnosticFeature.noise))
-                        Text("Muse 额度").tag(Optional(DiagnosticFeature.quota))
+                        ForEach(DiagnosticFeature.allCases, id: \.self) { item in
+                            Text(Self.title(for: item)).tag(Optional(item))
+                        }
                     }
                     Toggle("仅最近一次失败及关联操作", isOn: $latestFailure)
                     if let message { Text(message) }
@@ -93,7 +92,9 @@ struct DiagnosticView: View {
             defer { inProgress = false }
             do {
                 let snapshot = await DiagnosticRecorder.shared.snapshot()
-                let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: model, systemVersion: system)
+                let state = scope.feature == nil ? accountFile.map { DiagnosticStateSnapshot.capture(accountFile: $0) } : nil
+                let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: model,
+                                              systemVersion: system, state: state)
                 if share {
                     let url = try await Task.detached(priority: .utility) { try report.export() }.value
                     delivery = Delivery(url: url)
@@ -105,6 +106,26 @@ struct DiagnosticView: View {
             } catch {
                 message = "无法写入诊断文件，请检查可用空间后重试。"
             }
+        }
+    }
+
+    private static func title(for feature: DiagnosticFeature) -> String {
+        switch feature {
+        case .cookie: "Cookie 预览"
+        case .backup: "备份与恢复"
+        case .platform: "应用生命周期"
+        case .notification: "通知"
+        case .fingerprint: "模型指纹"
+        case .send: "发送与对账"
+        case .network: "网络阶段耗时"
+        case .acceptance: "自动验收"
+        case .museAuth: "Muse 账号与认证"
+        case .noise: "Noise 网关"
+        case .quota: "Muse 额度"
+        case .proxy: "代理"
+        case .proxySubscription: "代理订阅"
+        case .harkSync: "Hark 同步"
+        case .museSync: "Muse 同步"
         }
     }
 }

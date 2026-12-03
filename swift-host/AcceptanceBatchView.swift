@@ -297,8 +297,10 @@ struct AcceptanceBatchView: View {
         Task {
             do {
                 let snapshot = await DiagnosticRecorder.shared.snapshot()
+                let state = DiagnosticStateSnapshot.capture(accountFile: manager.sessions.accountFile)
                 let url = try await Task.detached(priority: .utility) {
-                    try DiagnosticReport.exportBatch(runs, snapshot: snapshot, deviceModel: model, systemVersion: system)
+                    try DiagnosticReport.exportBatch(runs, snapshot: snapshot, deviceModel: model,
+                                                     systemVersion: system, state: state)
                 }.value
                 export = Export(url: url)
             } catch { notice = "无法导出批次 ZIP。" }

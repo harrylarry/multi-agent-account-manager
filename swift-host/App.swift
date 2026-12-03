@@ -277,7 +277,8 @@ final class ManagerController: UIViewController {
         startupError = label
         #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
         let diagnostics = UIButton(type: .system, primaryAction: UIAction(title: "日常故障诊断") { [weak self] _ in
-            self?.present(UIHostingController(rootView: DiagnosticView()), animated: true)
+            guard let self else { return }
+            self.present(UIHostingController(rootView: DiagnosticView(accountFile: self.accountFile)), animated: true)
         })
         diagnostics.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(diagnostics)

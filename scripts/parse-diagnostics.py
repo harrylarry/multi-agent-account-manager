@@ -14,6 +14,7 @@ from pathlib import Path
 FILES = {"manifest.json", "summary.md", "events.jsonl"}
 PROTOCOL_FILE = "protocol-events.jsonl"
 METRICS_FILE = "network-metrics.jsonl"
+STATE_FILE = "state-snapshot.json"
 NETWORK_STAGES = {"networkDNS", "networkConnect", "networkTLS", "networkRequest", "networkResponse"}
 PROTOCOL_STAGES = {
     "noiseHandshake", "noiseClientHello", "noiseServerHello", "noiseClientFinish", "gatewayPing",
@@ -121,7 +122,8 @@ def load_report(path):
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
         names = {item.filename for item in members}
-        require(len(members) == len(names) and FILES <= names <= FILES | {"test-results.json", PROTOCOL_FILE, METRICS_FILE},
+        require(len(members) == len(names)
+                and FILES <= names <= FILES | {"test-results.json", PROTOCOL_FILE, METRICS_FILE, STATE_FILE},
                 "Unexpected archive entries")
         require(sum(item.file_size for item in members) <= LIMIT, "Archive exceeds the uncompressed size limit")
         manifest = decode(archive.read("manifest.json"))
@@ -132,11 +134,13 @@ def load_report(path):
         events = [decode(line) for line in event_lines]
         protocol_lines = archive.read(PROTOCOL_FILE).splitlines() if PROTOCOL_FILE in names else None
         metric_lines = archive.read(METRICS_FILE).splitlines() if METRICS_FILE in names else None
+        state = decode(archive.read(STATE_FILE)) if STATE_FILE in names else None
     fields(manifest, ("schemaVersion", "reportID", "exportedAt", "build", "deviceModel", "systemVersion",
                       "executionEnvironment", "scope", "eventCount", "missingEvidence"), ("persistenceIssue",))
     version = integer(manifest["schemaVersion"])
-    require(version in (1, 2, 3, 4, 5, 6) and (version in (2, 4, 6)) == ("test-results.json" in names)
-            and (version >= 3) == (protocol_lines is not None) and (version >= 5) == (metric_lines is not None),
+    require(1 <= version <= 8 and (version % 2 == 0) == ("test-results.json" in names)
+            and (version >= 3) == (protocol_lines is not None) and (version >= 5) == (metric_lines is not None)
+            and (version >= 7) == (STATE_FILE in names),
             "Unsupported schema version or archive entries")
     identifier(manifest["reportID"])
     number(manifest["exportedAt"])
@@ -146,6 +150,20 @@ def load_report(path):
     require(manifest["executionEnvironment"] in ("device", "simulator"), "Invalid execution environment")
     require(isinstance(manifest["missingEvidence"], list)
             and all(gap in GAPS for gap in manifest["missingEvidence"]), "Unknown evidence gap")
+    if STATE_FILE in names:
+        accounts = None
+        if state is not None:
+            fields(state, ("capturedAt",), ("accounts",))
+            number(state["capturedAt"])
+            if "accounts" in state:
+                accounts = state["accounts"]
+                fields(accounts, ("muse", "hark", "authenticated", "configuredProxy", "cleanupReservations"))
+                require(all(integer(count) <= 100_000 for count in accounts.values()), "Invalid aggregate account count")
+                total = accounts["muse"] + accounts["hark"]
+                require(accounts["authenticated"] <= total and accounts["configuredProxy"] <= total,
+                        "Aggregate account counts conflict")
+        require(("businessState" in manifest["missingEvidence"]) == (accounts is None), "Business state evidence gap mismatch")
+        manifest["businessStateAtExport"] = state
     extensions = (
         (protocol_lines, PROTOCOL_STAGES, "protocolEvents", "protocolEventCount", "Protocol events"),
         (metric_lines, NETWORK_STAGES, "networkMetrics", "networkMetricCount", "Network metrics"),
@@ -187,7 +205,7 @@ def load_report(path):
             integer(event["observedCount"], 1)
             require(event["stage"] in ("crashDelivery", "hangDelivery") and event["kind"] == "observed",
                     "Unexpected system diagnostic count")
-    if version in (2, 4, 6):
+    if version % 2 == 0:
         validate_run(results, events)
         manifest["acceptanceRun"] = results
     else:
@@ -400,6 +418,7 @@ def triage(manifest, events):
             "retestCandidates": retests(run) if run else [],
             "protocolEventCount": manifest.get("protocolEventCount"),
             "networkMetricCount": manifest.get("networkMetricCount"),
+            "businessStateAtExport": manifest.get("businessStateAtExport"),
             "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
             "failures": [grouped[key] for key in sorted(grouped)], "results": results}
 
@@ -418,6 +437,10 @@ def describe(manifest, events):
         lines.append(f'Protocol events: {manifest["protocolEventCount"]}')
     if "networkMetricCount" in manifest:
         lines.append(f'Network timing observations: {manifest["networkMetricCount"]}')
+    if (accounts := (manifest.get("businessStateAtExport") or {}).get("accounts")) is not None:
+        lines.append(f'Account state at export: Muse {accounts["muse"]}, Hark {accounts["hark"]}, '
+                     f'authenticated {accounts["authenticated"]}, proxy configured {accounts["configuredProxy"]}, '
+                     f'cleanup reservations {accounts["cleanupReservations"]}')
     if run := manifest.get("acceptanceRun"):
         lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")} · catalog {run["build"]["testCatalogVersion"]}')
         if context := run.get("batch"):

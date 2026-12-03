@@ -38,7 +38,7 @@ class DiagnosticParserTest(unittest.TestCase):
                     event["code"] = "domainOutsideProvider"
                 self.events.append(event)
 
-    def write_zip(self, extra=None, run=None, protocol=None, metrics=None):
+    def write_zip(self, extra=None, run=None, protocol=None, metrics=None, state=None):
         self.manifest["eventCount"] = len(self.events)
         with zipfile.ZipFile(self.archive, "w") as report:
             report.writestr("manifest.json", json.dumps(self.manifest))
@@ -50,6 +50,8 @@ class DiagnosticParserTest(unittest.TestCase):
                 report.writestr("protocol-events.jsonl", "\n".join(map(json.dumps, protocol)))
             if metrics is not None:
                 report.writestr("network-metrics.jsonl", "\n".join(map(json.dumps, metrics)))
+            if state is not None:
+                report.writestr("state-snapshot.json", json.dumps(state))
             if extra:
                 report.writestr(extra, "")
 
@@ -226,6 +228,26 @@ class DiagnosticParserTest(unittest.TestCase):
         self.write_zip(protocol=[], metrics=[metric])
         self.assertIn("Invalid network timing observation", self.parse().stderr)
 
+    def test_export_time_state_contains_only_consistent_aggregate_counts(self):
+        self.manifest.update(schemaVersion=7, missingEvidence=["protocolEvents", "networkMetrics"])
+        counts = {"muse": 2, "hark": 1, "authenticated": 1, "configuredProxy": 2, "cleanupReservations": 1}
+        state = {"capturedAt": 1230, "accounts": counts}
+        self.write_zip(protocol=[], metrics=[], state=state)
+        report = self.parse("--triage-json")
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertEqual(json.loads(report.stdout)["businessStateAtExport"], state)
+        for invalid in (dict(counts, authenticated=4), dict(counts, proxyPassword="PRIVATE MARKER")):
+            self.write_zip(protocol=[], metrics=[], state=dict(state, accounts=invalid))
+            rejected = self.parse()
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout, "")
+            self.assertNotIn("PRIVATE MARKER", rejected.stderr)
+        self.write_zip(protocol=[], metrics=[], state={"capturedAt": 1230})
+        self.assertIn("Business state evidence gap mismatch", self.parse().stderr)
+        self.manifest["missingEvidence"].append("businessState")
+        self.write_zip(protocol=[], metrics=[], state={"capturedAt": 1230})
+        self.assertEqual(self.parse().returncode, 0)
+
     def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
         event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
         suppressed = dict(event, traceID=str(uuid.uuid4()))
@@ -350,6 +372,10 @@ class DiagnosticParserTest(unittest.TestCase):
         self.manifest["schemaVersion"] = 6
         self.write_zip(run=run, protocol=[], metrics=[])
         self.assertEqual(json.loads(self.parse("--triage-json").stdout)["networkMetricCount"], 0)
+        self.manifest["schemaVersion"] = 8
+        self.manifest["missingEvidence"].append("businessState")
+        self.write_zip(run=run, protocol=[], metrics=[], state={"capturedAt": 1200})
+        self.assertEqual(json.loads(self.parse("--triage-json").stdout)["businessStateAtExport"], {"capturedAt": 1200})
 
 
     def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):

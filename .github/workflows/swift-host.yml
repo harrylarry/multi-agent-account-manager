@@ -339,7 +339,7 @@ jobs:
               if path.is_file() and zipfile.is_zipfile(path):
                   with zipfile.ZipFile(path) as candidate:
                       entries = set(candidate.namelist())
-                  entries.difference_update({"protocol-events.jsonl", "network-metrics.jsonl"})
+                  entries.difference_update({"protocol-events.jsonl", "network-metrics.jsonl", "state-snapshot.json"})
                   if "batch.json" in entries:
                       reports.setdefault("batch", []).append(path)
                   elif entries == files or entries == files | {"test-results.json"}:

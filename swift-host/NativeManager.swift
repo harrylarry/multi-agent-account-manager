@@ -605,7 +605,7 @@ struct NativeManagerView: View {
             .init(color: NativeManagerPalette.page, location: 0.48)], startPoint: .topLeading, endPoint: .bottomTrailing))
         .sheet(isPresented: $reordering) { NativeAccountOrderView(manager: manager) }
         #if (DEBUG || DIEHAO_DIAGNOSTICS) && !DIEHAO_ORIGINAL_MANAGER
-        .sheet(isPresented: $showDiagnostics) { DiagnosticView() }
+        .sheet(isPresented: $showDiagnostics) { DiagnosticView(accountFile: manager.sessions.accountFile) }
         .sheet(isPresented: $showAcceptance) { AcceptanceCenterView(manager: manager) }
         #endif
         .confirmationDialog("从本机移除账号", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
