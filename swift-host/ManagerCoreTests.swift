@@ -683,13 +683,14 @@ final class ManagerCoreTests: XCTestCase {
 
     @MainActor
     func testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks() throws {
-        let account = UUID().uuidString
-        let other = UUID().uuidString
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
         let key = SymmetricKey(size: .bits256)
         var store = ManagerAccountFile(document: [:], accounts: [account, other].map {
             ["providerId": "muse", "uuid": $0, "authState": "authenticated"]
         })
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appending(path: "accounts.json")
 
