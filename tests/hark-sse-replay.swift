@@ -23,6 +23,26 @@ struct HarkSSEReplay {
         let withoutBlank = try frames("data: incomplete\r")
         precondition(withoutBlank.isEmpty)
 
+        // EOF can arrive without a URLError. Never publish a partial frame as a completion.
+        for newline in ["\n", "\r", "\r\n"] {
+            var interrupted = HarkSSEFrames()
+            let input = "\u{feff}data: complete\(newline)\(newline)data: truncated\(newline)"
+            for byte in input.utf8 { _ = try interrupted.consume(byte) }
+            precondition(interrupted.hasUndispatchedData)
+        }
+        for input in ["data: truncated", "\u{feff}data: truncated", "data"] {
+            var interrupted = HarkSSEFrames()
+            for byte in input.utf8 { _ = try interrupted.consume(byte) }
+            precondition(interrupted.hasUndispatchedData)
+        }
+        var cleanClose = HarkSSEFrames()
+        for byte in "data: complete\n\n: keep-alive".utf8 { _ = try cleanClose.consume(byte) }
+        precondition(!cleanClose.hasUndispatchedData)
+        precondition(HarkRecoveryRead.needsRecovery(after: "incomplete_frame"))
+        precondition(HarkRecoveryRead.needsRecovery(after: "network_interruption"))
+        precondition(!HarkRecoveryRead.needsRecovery(after: "closed"))
+        precondition(!HarkRecoveryRead.needsRecovery(after: "observation_window"))
+
         let snapshot = #"{"type":"snapshot","data":{"conversationId":"fixture","messages":{"reply":{"role":"assistant","content":"draft"}}}}"#
         let completion = #"{"type":"patches","data":[{"op":"message_update","id":"reply","fields":{"content":"complete reply","jobStatus":"completed"}}]}"#
         let emitted = try frames("data: \(snapshot)\r\rdata: \(completion)\r\rdata: \(completion)\r")
