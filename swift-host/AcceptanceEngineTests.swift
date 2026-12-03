@@ -135,6 +135,32 @@ final class AcceptanceEngineTests: XCTestCase {
         XCTAssertEqual(observed, ["started", "finished"])
     }
 
+    func testFailedCleanupQuarantinesResourceAcrossRuns() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let calls = Calls()
+        let resource = AcceptanceResource.proxy(UUID())
+        var dirty = test("DIRTY") { _ in .init(.pass) }
+        dirty.resources = [resource]
+        dirty.cleanup = { _ in throw CocoaError(.fileWriteUnknown) }
+        var same = test("SAME") { _ in await calls.record("shared"); return .init(.pass) }
+        same.resources = [resource]
+        var independent = test("INDEPENDENT") { _ in await calls.record("independent"); return .init(.pass) }
+        independent.resources = [.proxy(UUID())]
+        let engine = try engine(root, [dirty, same, independent])
+
+        let initial = try await engine.run(selecting: [dirty.id])
+        XCTAssertEqual(initial.results.first?.cleanupFailed, true)
+        let following = try await engine.run(selecting: [same.id, independent.id])
+        let outcomes = Dictionary(uniqueKeysWithValues: following.results.map { ($0.testID, $0) })
+        XCTAssertEqual(outcomes[same.id]?.outcome, .blocked)
+        XCTAssertEqual(outcomes[same.id]?.reason, .cleanup)
+        XCTAssertNil(outcomes[same.id]?.startedAt)
+        XCTAssertEqual(outcomes[independent.id]?.outcome, .pass)
+        let observed = await calls.values
+        XCTAssertEqual(observed, ["independent"])
+    }
+
     func testCatalogRejectsCyclesAndIncludesTransitiveDependencies() throws {
         var a = test("A") { _ in .init(.pass) }
         var b = test("B") { _ in .init(.pass) }
