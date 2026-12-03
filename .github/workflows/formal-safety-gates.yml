@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 40
     env:
-      REVIEWED_SHA: f292e8ce599237aa1f38fef6cc7845b2218b68b0
+      REVIEWED_SHA: 7b0fa2a9c395cd8613ac61e7fa30a003365f64b9
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +39,12 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             -only-testing:DiehaoManagerCoreTests -resultBundlePath "$RUNNER_TEMP/FormalSafety.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: formal-safety-xcresult
+          path: ${{ runner.temp }}/FormalSafety.xcresult
+          if-no-files-found: ignore
       - name: Compile the formal unsigned iPhoneOS application
         if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
@@ -50,9 +56,3 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
           test "$(lipo -archs "$app/DiehaoManager")" = arm64
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: formal-safety-xcresult
-          path: ${{ runner.temp }}/FormalSafety.xcresult
-          if-no-files-found: ignore
