@@ -287,6 +287,14 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), data)
     }
 
+    func testHarkBusinessPathsResolveAccountTimezoneBeforeLegacyRequestAndDeviceDefault() throws {
+        let device = try XCTUnwrap(TimeZone(identifier: "America/Denver"))
+        XCTAssertEqual(ManagerSessions.resolvedTimezone("Asia/Tokyo", requested: "UTC", device: device), "Asia/Tokyo")
+        XCTAssertEqual(ManagerSessions.resolvedTimezone(nil, requested: "Asia/Tokyo", device: device), "Asia/Tokyo")
+        XCTAssertEqual(ManagerSessions.resolvedTimezone(nil, device: device), "America/Denver")
+        XCTAssertEqual(ManagerSessions.resolvedTimezone("UTC", device: device), "UTC")
+    }
+
     func testOpeningSessionRejectsUnusableProxyAndWrongAccount() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         var account: [String: Any] = ["providerId": "muse", "uuid": id, "alias": "Fixture"]

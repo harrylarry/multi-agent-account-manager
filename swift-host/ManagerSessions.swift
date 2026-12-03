@@ -21,6 +21,11 @@ final class ManagerSessions {
         let proxy: AccountProxyConfig?
     }
 
+    nonisolated static func resolvedTimezone(_ account: String?, requested: String? = nil,
+                                             device: TimeZone = .autoupdatingCurrent) -> String {
+        account ?? requested ?? device.identifier
+    }
+
     let accountFile: URL
     private lazy var sendLedger = ManagerSendLedger(accountFile: accountFile)
     let lanBackup = ManagerLanBackup()
@@ -468,8 +473,9 @@ final class ManagerSessions {
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
             let result: [String: Any]
             if provider == "hark" {
-                let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
-                    cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
+                let timezone = Self.resolvedTimezone(account.timezone, requested: timed["timezone"] as? String)
+                let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: account.proxy,
+                                                   uuid: uuid, timeout: timeout)
                 result = try await reader.response(kind: kind, thread: timed["threadId"] as? String,
                     tier: timed["tier"] as? String, cancellation: cancellation, probe: probe)
             } else {
@@ -564,7 +570,7 @@ final class ManagerSessions {
         }
         let spec = try file.openSession(provider: provider, id: uuid)
         let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
-        return await performSend(provider: provider, id: account.uuid, timezone: account.timezone ?? "UTC",
+        return await performSend(provider: provider, id: account.uuid, timezone: Self.resolvedTimezone(account.timezone),
             proxy: account.proxy, cookies: cookies, text: body, verify: kind == "verifyConversation",
             routing: routing, cancellation: cancellation, elapsed: ProcessInfo.processInfo.systemUptime - startedAt)
     }
@@ -1089,7 +1095,7 @@ final class ManagerSessions {
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled, UIApplication.shared.applicationState == .active,
                       session == nil else { throw CancellationError() }
-                let result = await performSend(provider: provider, id: uuid, timezone: account.timezone ?? "UTC",
+                let result = await performSend(provider: provider, id: uuid, timezone: Self.resolvedTimezone(account.timezone),
                     proxy: account.proxy, cookies: cookies, text: challenge.prompt, verify: false, routing: routing,
                     cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint)
                 guard result["status"] as? String == "CONFIRMED", let thread = result["sessionId"] as? String else { break }
@@ -1107,7 +1113,7 @@ final class ManagerSessions {
                                         traceID: token, account: diagnosticAccount)
                     }
                 } else if provider == "hark", let sendID = result["sendId"] as? String {
-                    let reader = try HarkAccountReader(timezone: account.timezone ?? "UTC", cookies: cookies,
+                    let reader = try HarkAccountReader(timezone: Self.resolvedTimezone(account.timezone), cookies: cookies,
                         proxy: account.proxy, uuid: uuid, timeout: 90)
                     defer { reader.close() }
                     sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
@@ -1168,7 +1174,7 @@ final class ManagerSessions {
         let text = "这是叠号的隔离测试。请只回复 OK。"
         let check = sendLedger.pending(account: uuid, kind: .harkVerified, text: text) != nil
         return await withTaskCancellationHandler {
-            let result = await performSend(provider: "hark", id: uuid, timezone: account.timezone ?? "UTC",
+            let result = await performSend(provider: "hark", id: uuid, timezone: Self.resolvedTimezone(account.timezone),
                 proxy: account.proxy, cookies: cookies, text: text, verify: check, routing: routing,
                 cancellation: cancellation, elapsed: 0, kind: .harkVerified)
             return result["status"] as? String == "CONFIRMED"
