@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import UserNotifications
 
 private enum NativeManagerPalette {
     static let ink = color(0x182639, 0xeaf0f8)
@@ -152,9 +153,9 @@ final class NativeManager: ObservableObject {
     private var nextProxySubscriptionCheck = ContinuousClock.now
     private var notificationActions: Task<Void, Never>?
     private var taskIndex = 0
-    private var taskRetry: [String: Date] = [:]
+    private var taskRetry: [String: ContinuousClock.Instant] = [:]
     private var taskFailures: [String: Int] = [:]
-    private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
+    private var taskSamples: [String: (activity: String, source: String, observed: ContinuousClock.Instant)] = [:]
     @Published private(set) var accountRefreshRunning = false
     private var pendingCleanup = Set<String>()
     private var avatarImages: [String: UIImage] = [:]
@@ -422,14 +423,15 @@ final class NativeManager: ObservableObject {
         Task { await migrateSessionsCache() }
         guard foregroundLoop == nil else { return }
         foregroundLoop = Task { [weak self] in
-            var lastQuota = Date.now
+            var nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
             while !Task.isCancelled, self != nil {
                 await self?.pollForegroundTask()
-                if Date.now.timeIntervalSince(lastQuota) >= 60 {
+                guard !Task.isCancelled else { return }
+                if ContinuousClock.now >= nextQuota {
                     self?.checkProxySubscriptions()
                     let minutes = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)["quotaMinutes"] as? Int ?? 0
                     if minutes > 0 { self?.sessions.triggerQuotaSync(force: false) }
-                    lastQuota = .now
+                    nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
                 }
                 do { try await Task.sleep(for: .seconds(15)) }
                 catch { return }
@@ -467,7 +469,8 @@ final class NativeManager: ObservableObject {
         guard !accountRefreshRunning, UIApplication.shared.applicationState == .active,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         if case .tasks = page { return }
-        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? .distantPast) <= .now }
+        let now = ContinuousClock.now
+        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? now) <= now }
         guard !candidates.isEmpty else { return }
         let account = candidates[taskIndex % candidates.count]
         taskIndex = (taskIndex + 1) % max(1, accounts.count)
@@ -479,29 +482,30 @@ final class NativeManager: ObservableObject {
             try Task.checkCancellation()
             guard eligibleKeys.contains(account.key) else { return }
             let status = observation["activity"] as? String ?? "unknown"
-            guard status != "unknown", let time = (observation["observedAtMs"] as? NSNumber)?.doubleValue,
+            guard status != "unknown", observation["observedAtMs"] is NSNumber,
                   let source = observation["source"] as? String else { throw SessionError(message: "暂无可用任务事件") }
+            let observed = ContinuousClock.now
             if prior == status {
                 taskSamples[account.key] = nil
             } else if let sample = taskSamples[account.key], sample.activity == status, sample.source == source {
-                if time - sample.date >= 5_000 {
+                if sample.observed.duration(to: observed) >= .seconds(5) {
                     taskActivity[account.key] = status
                     taskSamples[account.key] = nil
                 }
             } else {
                 taskActivity[account.key] = "unknown"
-                taskSamples[account.key] = (status, source, time)
+                taskSamples[account.key] = (status, source, observed)
             }
             taskFailures[account.key] = nil
-            let seconds: Double = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
-            taskRetry[account.key] = .now.addingTimeInterval(seconds)
+            let seconds = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
+            taskRetry[account.key] = observed.advanced(by: .seconds(seconds))
         } catch {
             guard !Task.isCancelled, eligibleKeys.contains(account.key) else { return }
             taskActivity[account.key] = "unknown"
             taskSamples[account.key] = nil
             let failures = min(5, (taskFailures[account.key] ?? 0) + 1)
             taskFailures[account.key] = failures
-            taskRetry[account.key] = .now.addingTimeInterval(Double(min(180, 15 * (1 << failures))))
+            taskRetry[account.key] = ContinuousClock.now.advanced(by: .seconds(min(180, 15 * (1 << failures))))
         }
     }
 
@@ -1747,9 +1751,11 @@ private struct NativeProxyView: View {
 @MainActor
 private struct NativeTaskView: View {
     @ObservedObject var manager: NativeManager
+    @Environment(\.openURL) private var openURL
     let account: NativeManager.Account
     @State private var enabled = false
     @State private var activity = "暂时无法确认任务状态"
+    @State private var notificationStatus: UNAuthorizationStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1759,13 +1765,33 @@ private struct NativeTaskView: View {
                     let reply = try await manager.sessions.setTaskNotifications(provider: account.provider, uuid: account.id, enabled: value)
                     manager.apply(reply)
                     enabled = value
-                    if value { try await observe() }
+                    if value {
+                        await readNotificationStatus()
+                        try await observe()
+                    }
                 }
             }))
+            if enabled {
+                if notificationStatus == .denied {
+                    Text("iOS 未允许通知。前台任务监测仍会运行。").foregroundStyle(.secondary)
+                    Button("打开系统设置") {
+                        if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                    }.buttonStyle(.bordered)
+                } else if notificationStatus == .notDetermined {
+                    Text("iOS 通知权限尚未确认。").foregroundStyle(.secondary)
+                    Button("允许系统通知") {
+                        manager.perform {
+                            await manager.sessions.requestTaskNotificationAuthorization()
+                            await readNotificationStatus()
+                        }
+                    }.buttonStyle(.bordered)
+                }
+            }
             Button("检查任务") { manager.perform { try await observe() } }.buttonStyle(.bordered)
         }
         .disabled(manager.busy)
         .task {
+            await readNotificationStatus()
             do {
                 let payload = try ManagerSnapshot.load(from: manager.sessions.accountFile).payload
                 enabled = (payload["accounts"] as? [[String: Any]])?.first {
@@ -1774,6 +1800,13 @@ private struct NativeTaskView: View {
                 try await observe()
             } catch { manager.notice = error.localizedDescription }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await readNotificationStatus() }
+        }
+    }
+
+    private func readNotificationStatus() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private func observe() async throws {
