@@ -212,7 +212,8 @@ def validate_run(run, events):
         require(all(isinstance(test, str) and test in gated for test in batch["authorizedTests"]),
                 "Unknown authorized test")
         if "retestOf" in batch:
-            require(identifier(batch["retestOf"]) != run_id and not gated, "Invalid automatic retest")
+            require(identifier(batch["retestOf"]) != run_id and all(result["kind"] == "local" for result in run["results"]),
+                    "Invalid automatic retest")
 
 
 def load_batch(path):
@@ -253,6 +254,7 @@ def load_batch(path):
                 source = runs_by_id.get(identifier(source_id))
                 require(source is not None and source["finishedAt"] <= run["startedAt"],
                         "Retest source is missing or started too late")
+                verify_retest(source, run)
     return planned, seen, reports
 
 
@@ -264,6 +266,13 @@ def retests(run):
         if expanded == selected:
             return sorted(selected)
         selected = expanded
+
+
+def verify_retest(source, run):
+    require(source["build"] == run["build"], "Retest build differs from its source")
+    targets = {case["testID"] for case in run["results"]}
+    require(any(case["kind"] == "local" and case["outcome"] == "FAIL" and case["testID"] in targets
+                for case in source["results"]), "Retest did not include a failed local source case")
 
 
 def failure_key(result, events):

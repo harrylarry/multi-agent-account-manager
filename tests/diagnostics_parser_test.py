@@ -232,6 +232,49 @@ class DiagnosticParserTest(unittest.TestCase):
                 self.assertNotEqual(wrong_build.returncode, 0)
                 self.assertEqual(wrong_build.stdout, "")
 
+    def test_batch_retest_requires_same_build_and_a_failed_local_source_case(self):
+        source_id, retest_id, batch_id = (str(uuid.uuid4()) for _ in range(3))
+        planned = ["engineIsolation", "engineRetest"]
+        self.events = []
+        self.manifest["schemaVersion"] = 2
+        build = self.manifest["build"]
+
+        def report(run_id, scenario, timestamp, sha=SHA, test_id="DH-LOCAL-01", kind="local"):
+            result = {"testID": test_id, "traceID": str(uuid.uuid4()), "feature": "DH-COOKIE",
+                      "issue": 52, "version": 1, "kind": kind,
+                      "outcome": "FAIL" if run_id == source_id else "PASS",
+                      "finishedAt": timestamp + 1, "blockingTests": [], "cleanupFailed": False}
+            context = {"id": batch_id, "scenario": scenario, "planned": planned, "authorizedTests": []}
+            if run_id != source_id:
+                context["retestOf"] = source_id
+            run = {"id": run_id, "schemaVersion": 1, "build": dict(build, gitSHA=sha),
+                   "startedAt": timestamp, "finishedAt": timestamp + 1, "results": [result], "batch": context}
+            self.write_zip(run=run)
+            return self.archive.read_bytes()
+
+        source = report(source_id, planned[0], 100)
+        for options, expected in (
+            ({}, None),
+            ({"sha": "cd" * 20}, "Retest build differs"),
+            ({"test_id": "DH-UNRELATED-01"}, "did not include a failed local source case"),
+            ({"kind": "manual"}, "Invalid automatic retest"),
+        ):
+            with self.subTest(options=options):
+                retest = report(retest_id, planned[1], 102, **options)
+                index = {"schemaVersion": 1, "batchID": batch_id, "planned": planned, "runIDs": [source_id, retest_id]}
+                with zipfile.ZipFile(self.archive, "w") as archive:
+                    archive.writestr("batch.json", json.dumps(index))
+                    archive.writestr(f"run-{source_id}.zip", source)
+                    archive.writestr(f"run-{retest_id}.zip", retest)
+                parsed = self.parse("--triage-json")
+                if expected:
+                    self.assertNotEqual(parsed.returncode, 0)
+                    self.assertIn(expected, parsed.stderr)
+                    self.assertEqual(parsed.stdout, "")
+                else:
+                    self.assertEqual(parsed.returncode, 0, parsed.stderr)
+                    self.assertEqual(len(json.loads(parsed.stdout)["reports"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
