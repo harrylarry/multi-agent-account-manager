@@ -31,6 +31,18 @@ struct HarkSSEReplay {
         tracker.apply(Data(completion.utf8), polling: true)
         precondition(emitted.count == 2 && tracker.completed == ["reply"] && tracker.completedText("reply") == "complete reply")
 
+        var proof = HarkReplyTracker(conversation: "fixture", requiresScopedCompletion: true)
+        let unscoped = snapshot.replacingOccurrences(of: #""conversationId":"fixture","#, with: "")
+        proof.apply(Data(unscoped.utf8), polling: true)
+        precondition(!proof.sawOwnedReply("reply"))
+        for frame in emitted { proof.apply(Data(frame.utf8), polling: false) }
+        precondition(proof.sawOwnedReply("reply") && proof.completedText("reply") == nil)
+        let scopedCompletion = #"{"type":"patches","conversationId":"fixture","data":[{"op":"message_update","id":"reply","fields":{"content":"complete reply","jobStatus":"completed"}}]}"#
+        proof.apply(Data(scopedCompletion.utf8), polling: true)
+        precondition(proof.completedText("reply") == "complete reply")
+        proof.apply(Data(scopedCompletion.replacingOccurrences(of: "fixture", with: "foreign").utf8), polling: true)
+        precondition(!proof.sawOwnedReply("reply") && proof.completedText("reply") == nil)
+
         for oversized in ["data: 12345678901234567\n\n", String(repeating: "data: 12345\n", count: 4) + "\n"] {
             do {
                 _ = try frames(oversized, limit: 16)
