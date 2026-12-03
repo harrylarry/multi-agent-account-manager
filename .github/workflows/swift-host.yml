@@ -121,7 +121,7 @@ jobs:
           path: ${{ runner.temp }}/acceptance-impact.json
           if-no-files-found: error
   sync-state-regression:
-    if: ${{ contains(fromJSON('["feat/issue-52-m3c-sync","feat/issue-52-m3d-foundation","verify/issue-52-integrated-candidate","verify/issue-52-formal-product","verify/issue-52-consolidated-product","verify/issue-52-hark-proof-candidate","verify/issue-52-formal-live-capture","verify/issue-52-formal-fingerprint-evidence","verify/issue-52-formal-recovery"]'), github.head_ref || github.ref_name) }}
+    if: ${{ contains(fromJSON('["feat/issue-52-m3c-sync","feat/issue-52-m3d-foundation","verify/issue-52-integrated-candidate","verify/issue-52-formal-product","verify/issue-52-consolidated-product","verify/issue-52-hark-proof-candidate","verify/issue-52-formal-live-capture","verify/issue-52-formal-fingerprint-evidence","verify/issue-52-formal-recovery","verify/issue-52-hark-ownership"]'), github.head_ref || github.ref_name) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
