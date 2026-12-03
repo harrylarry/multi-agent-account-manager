@@ -93,13 +93,14 @@ struct MuseAccountReader {
     }
 
     func sendConversation(_ text: String, cancellation: QueryCancellation, existing: String? = nil,
+                          beforeAllocation: @escaping @MainActor () throws -> Void,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> SentMessage? {
         try await perform(cancellation: cancellation) { gateway in
             let target: String
             if let existing, let id = UUID(uuidString: existing) {
                 target = id.uuidString.lowercased()
             } else {
-                target = try await allocateConversation(gateway)
+                target = try await allocateConversation(gateway, beforeAllocation: beforeAllocation)
             }
             let params: [String: Any] = ["items": [["type": "text", "text": text]], "node_id": "", "session_id": target,
                 "capabilities": ["hotel_results", "chat_cancel", "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]]
@@ -113,10 +114,13 @@ struct MuseAccountReader {
         }
     }
 
-    private func allocateConversation(_ gateway: Gateway) async throws -> String {
+    private func allocateConversation(_ gateway: Gateway,
+                                      beforeAllocation: @MainActor () throws -> Void) async throws -> String {
         let before = try await gateway.requestRaw("/api/session/list", headers: Self.headers(json: false))
         let existing = try Self.conversationIDs(before.status, before.body)
         let data = Data(#"{"method":"/api/session/start","params":{"origin":"fresh","lifecycle":"persistent"}}"#.utf8)
+        try await beforeAllocation()
+        try Task.checkCancellation()
         let (status, response) = try await gateway.requestRaw("/session/start", verb: "POST", headers: Self.headers(json: true), body: data)
         let raw = try Self.successfulObject(status, response)
         let payload = (raw["result"] ?? raw["data"]) as? [String: Any] ?? raw
