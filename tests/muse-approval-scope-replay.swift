@@ -16,9 +16,18 @@ struct MuseApprovalScopeReplay {
         """.utf8))
         try decision.validate()
         precondition(decision.stillMatches(row, now: 100))
+        let consistent = row.merging(["scope": ["session_scope_id": "scope"]]) { _, new in new }
+        precondition(decision.stillMatches(consistent, now: 100))
         for conflicting: [String: Any] in [["destination_domain": "other.example"], ["tool_id": "delete_account"],
-                                             ["target": ["host": "docs.example/path"]], ["target": NSNull()]] {
+                                             ["target": ["host": "docs.example/path"]], ["target": NSNull()],
+                                             ["scope": ["session_scope_id": "foreign"]], ["session_scope_id": 12]] {
             precondition(!decision.stillMatches(row.merging(conflicting) { _, new in new }, now: 100))
         }
+        let foreign = row.merging(["scope": ["session_scope_id": "foreign"]]) { _, new in new }
+        precondition(MuseApprovals.pending(["pending": [foreign]])?.first?.choices.isEmpty == true)
+        precondition(!decision.stillMatches(["session_scope_id": "foreign", "result": ["approval": row]], now: 100))
+        let receipt = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
+        precondition(decision.acknowledges(["result": receipt]))
+        precondition(!decision.acknowledges(["scope": ["session_scope_id": "foreign"], "result": receipt]))
     }
 }
