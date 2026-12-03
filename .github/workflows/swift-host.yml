@@ -35,6 +35,7 @@ on:
       - 'tests/acceptance_impact_test.py'
       - 'tests/swift-sync-regression.swift'
       - 'tests/muse-fingerprint-replay.swift'
+      - 'tests/hark-sse-replay.swift'
       - 'vite.config.ts'
       - 'package*.json'
       - '.github/workflows/ios.yml'
@@ -49,6 +50,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  hark-sse-replay:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Replay changed Hark frame parsing on Linux
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$PR_BASE...HEAD" -- swift-host/HarkReplyTracker.swift swift-host/HarkAccountReader.swift tests/hark-sse-replay.swift)
+          if [[ -z "$changed" ]]; then exit 0; fi
+          swiftc swift-host/HarkReplyTracker.swift tests/hark-sse-replay.swift -o "$RUNNER_TEMP/hark-sse-replay"
+          "$RUNNER_TEMP/hark-sse-replay"
   diagnostics-parser:
     runs-on: ubuntu-latest
     timeout-minutes: 5
