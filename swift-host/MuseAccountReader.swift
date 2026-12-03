@@ -90,18 +90,14 @@ struct MuseAccountReader {
     struct SentMessage {
         let conversation: String
         let id: String
+        var liveFingerprintText: String? = nil
     }
 
-    func sendConversation(_ text: String, cancellation: QueryCancellation, existing: String? = nil,
+    func sendConversation(_ text: String, cancellation: QueryCancellation, captureFingerprint: Bool = false,
                           beforeAllocation: @escaping @MainActor () throws -> Void,
                           beforeWrite: @escaping @MainActor (String) throws -> Void) async throws -> SentMessage? {
         try await perform(cancellation: cancellation) { gateway in
-            let target: String
-            if let existing, let id = UUID(uuidString: existing) {
-                target = id.uuidString.lowercased()
-            } else {
-                target = try await allocateConversation(gateway, beforeAllocation: beforeAllocation)
-            }
+            let target = try await allocateConversation(gateway, beforeAllocation: beforeAllocation)
             let params: [String: Any] = ["items": [["type": "text", "text": text]], "node_id": "", "session_id": target,
                 "capabilities": ["hotel_results", "chat_cancel", "delta_stream", "custom_reactions", "custom_reactions_facebook_thumbs_up_v1"]]
             let encoded = try JSONSerialization.data(withJSONObject: params)
@@ -109,8 +105,8 @@ struct MuseAccountReader {
             try await beforeWrite(target)
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
-            let id = try await gateway.sendChat(encoded, headers: Self.headers(json: true), conversation: target)
-            return id.map { SentMessage(conversation: target, id: $0) }
+            return try await gateway.sendChat(encoded, headers: Self.headers(json: true), conversation: target,
+                                              captureFingerprint: captureFingerprint)
         }
     }
 
@@ -157,35 +153,7 @@ struct MuseAccountReader {
 
     static func fingerprintText(_ data: Data, message: SentMessage) -> String? {
         guard let object = try? successfulObject(200, data) else { return nil }
-        let body = object["result"] as? [String: Any] ?? object
-        let sharedScope = body["session_id"] as? String
-        guard sharedScope == nil || sharedScope == message.conversation,
-              let rows = body["chat_events"] as? [[String: Any]] else { return nil }
-        var received = false
-        var completion: String?
-        for row in rows.sorted(by: { (uint($0["seq"]) ?? 0) < (uint($1["seq"]) ?? 0) }) {
-            guard let event = row["event_name"] as? String,
-                  ["message.user", "message.assistant"].contains(event) else { continue }
-            let fields = row["payload"] as? [String: Any] ?? [:]
-            let scope = fields["session_id"] as? String ?? sharedScope
-            guard scope == message.conversation else { return nil }
-            if event == "message.user" {
-                if received, row["message_id"] as? String != message.id { break }
-                received = row["message_id"] as? String == message.id
-                continue
-            }
-            guard received, row["visibility"] as? String == "public",
-                  ["complete", "completed", "done", "finished"].contains(
-                    fields["status"] as? String ?? row["status"] as? String ?? "") else { continue }
-            let parent = field(row, ["reply_to_message_id"]) ?? field(fields, ["reply_to_message_id"])
-            guard parent == nil || parent == message.id else { continue }
-            let parts = fields["content"] as? [[String: Any]] ?? []
-            let text = field(fields, ["text", "content"]) ?? parts.compactMap { part in
-                part["type"] as? String == "text" ? part["text"] as? String : nil
-            }.joined()
-            if !text.isEmpty, text.utf8.count <= 64 * 1024 { completion = text }
-        }
-        return completion
+        return MuseFingerprintReplyEvidence.historyText(object, conversation: message.conversation, requestID: message.id)
     }
 
     func reconcile(conversation: String, digest: String, cancellation: QueryCancellation) async throws -> Bool {
@@ -646,7 +614,8 @@ struct MuseAccountReader {
 
         func close() { socket.cancel(with: .goingAway, reason: nil) }
 
-        func sendChat(_ data: Data, headers: [(String, String)], conversation: String) async throws -> String? {
+        func sendChat(_ data: Data, headers: [(String, String)], conversation: String,
+                      captureFingerprint: Bool) async throws -> SentMessage? {
             let (stream, packets) = try transport.request(path: "/chat/stream", verb: "POST", headers: headers, body: data)
             for packet in packets {
                 try Task.checkCancellation()
@@ -655,6 +624,11 @@ struct MuseAccountReader {
             var line = Data()
             var status: Int?
             var total = 0
+            var acknowledgement: String?
+            var terminalLines: [Data] = []
+            var completeCapture = captureFingerprint
+            var settle: Task<Void, Never>?
+            defer { settle?.cancel() }
             func receipt(_ line: Data, _ status: Int?) -> String?? {
                 guard let raw = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                       raw["type"] as? String != "event" else { return nil }
@@ -673,22 +647,65 @@ struct MuseAccountReader {
                 guard let id = Self.nonempty(row["message_id"]) ?? Self.nonempty(row["user_message_id"]) else { return nil }
                 return .some(Self.nonempty(row["session_id"]) == conversation ? id : nil)
             }
-            while !Task.isCancelled {
-                guard case .data(let message) = try await socket.receive(),
-                      let reply = try transport.response(message), reply.stream == stream else { continue }
-                if let value = reply.status { status = value }
-                total += reply.body.count
-                guard total <= 2 * 1024 * 1024 else { return nil }
-                for byte in reply.body {
-                    if byte == 10 {
-                        if let outcome = receipt(line, status) { return outcome }
-                        line.removeAll(keepingCapacity: true)
-                    } else if line.count < 256 * 1024 { line.append(byte) }
-                    else { return nil }
-                }
-                if reply.end { return receipt(line, status) ?? nil }
+            func result(streamEnded: Bool = false) -> SentMessage? {
+                guard let id = acknowledgement else { return nil }
+                let text = streamEnded && completeCapture
+                    ? MuseFingerprintReplyEvidence.text(from: terminalLines, conversation: conversation, requestID: id) : nil
+                return SentMessage(conversation: conversation, id: id, liveFingerprintText: text)
             }
-            throw CancellationError()
+            func stopAfterLine(_ data: Data) -> Bool {
+                if let outcome = receipt(data, status) {
+                    guard let id = outcome, acknowledgement == nil || acknowledgement == id else {
+                        acknowledgement = nil
+                        return true
+                    }
+                    acknowledgement = id
+                    guard completeCapture else { return true }
+                    if settle == nil {
+                        settle = Task { [socket] in
+                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                            guard !Task.isCancelled else { return }
+                            socket.cancel(with: .goingAway, reason: nil)
+                        }
+                    }
+                } else if completeCapture && MuseFingerprintReplyEvidence.isTerminal(data) {
+                    guard terminalLines.count < 16 else {
+                        completeCapture = false
+                        terminalLines.removeAll()
+                        return acknowledgement != nil
+                    }
+                    terminalLines.append(data)
+                }
+                return false
+            }
+            do {
+                while !Task.isCancelled {
+                    guard case .data(let message) = try await socket.receive(),
+                          let reply = try transport.response(message), reply.stream == stream else { continue }
+                    if let value = reply.status {
+                        status = value
+                        if (300..<600).contains(value) { return nil }
+                    }
+                    total += reply.body.count
+                    guard total <= 2 * 1024 * 1024 else { return result() }
+                    for byte in reply.body {
+                        if byte == 10 {
+                            if stopAfterLine(line) { return result() }
+                            line.removeAll(keepingCapacity: true)
+                        } else if line.count < 256 * 1024 { line.append(byte) }
+                        else { return result() }
+                    }
+                    if reply.end {
+                        if !line.isEmpty, stopAfterLine(line) { return result() }
+                        return result(streamEnded: true)
+                    }
+                }
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                if let acknowledged = result() { return acknowledged }
+                throw error
+            }
         }
 
         private static func nonempty(_ value: Any?) -> String? {
