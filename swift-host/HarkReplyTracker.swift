@@ -58,6 +58,18 @@ enum HarkRecoveryRead {
         streamEnd == "network_interruption" || streamEnd == "incomplete_frame"
     }
 
+    static func reconnect(pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(750)) },
+                          interrupted: () async -> Void, stream: () async -> String) async -> String {
+        let first = await stream()
+        guard needsRecovery(after: first), !Task.isCancelled else { return first }
+        await interrupted()
+        do {
+            try await pause()
+            try Task.checkCancellation()
+        } catch { return first }
+        return await stream()
+    }
+
     static func isTransient(_ error: Error) -> Bool {
         guard let code = (error as? URLError)?.code else { return false }
         return [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,

@@ -145,7 +145,11 @@ struct HarkAccountReader {
         let thread = try await mainID()
         let captured = ReplyStream(conversation: thread, collectsReplies: tier == nil && !diagnostic)
         let streamEnd = await withTaskGroup(of: String.self) { group in
-            group.addTask { await streamReplies(thread, collector: captured) }
+            group.addTask {
+                await HarkRecoveryRead.reconnect(interrupted: { await captured.markInterrupted() }) {
+                    await streamReplies(thread, collector: captured)
+                }
+            }
             group.addTask {
                 do { try await Task.sleep(for: .seconds(12)) } catch { return "cancelled" }
                 return "observation_window"
@@ -155,16 +159,18 @@ struct HarkAccountReader {
         }
         try Task.checkCancellation()
         var tracker = await captured.tracker
+        let interrupted = await captured.interrupted
         var output: [String: Any] = ["streamEnd": streamEnd]
         if diagnostic {
             output["restStatus"] = 200
             output["sseStatus"] = await captured.status as Any? ?? NSNull()
             output["sseFrames"] = await captured.frames
+            output["sseInterrupted"] = interrupted
         }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
             let result: (frames: [String], status: Int)
-            if HarkRecoveryRead.needsRecovery(after: streamEnd) {
+            if interrupted || HarkRecoveryRead.needsRecovery(after: streamEnd) {
                 let configuration = session.configuration
                 configuration.waitsForConnectivity = false
                 let recovery = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
@@ -198,6 +204,7 @@ struct HarkAccountReader {
         private(set) var tracker: HarkReplyTracker
         private(set) var status: Int?
         private(set) var frames = 0
+        private(set) var interrupted = false
 
         init(conversation: String, collectsReplies: Bool) {
             var observed = HarkReplyTracker(conversation: conversation)
@@ -205,6 +212,7 @@ struct HarkAccountReader {
             tracker = observed
         }
         func response(_ status: Int) { self.status = status }
+        func markInterrupted() { interrupted = true }
         func consume(_ frame: Data) {
             tracker.apply(frame, polling: false)
             frames += 1
