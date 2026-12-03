@@ -3,7 +3,14 @@ name: Verify native safety changes at the reviewed SHA
 on:
   push:
     branches: ['verify/issue-52-hark-ownership']
-    paths: ['.github/workflows/formal-safety-gates.yml']
+    paths:
+      - '.github/workflows/formal-safety-gates.yml'
+      - 'swift-host/**'
+      - 'scripts/find-xcode-iphone-simulator.sh'
+
+concurrency:
+  group: formal-safety-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 40
     env:
-      REVIEWED_SHA: 7b0fa2a9c395cd8613ac61e7fa30a003365f64b9
+      REVIEWED_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
