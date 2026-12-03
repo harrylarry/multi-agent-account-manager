@@ -8,6 +8,8 @@
 
 12 月 3 日收口前的 `deaef2c` 已包含 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区及 #56 审批回执。正式 iPhone 路线为同容器 Swift。已发布的 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待实际证据。[收口前主线](https://github.com/harrylarry/multi-agent-account-manager/commit/deaef2c) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
 
+Cookie 恢复候选 `d766455` 的定向 XCTest 已验证临时 WebKit 存储发生写后读回失败时恢复原 Cookie 的路径。正式持久槽、Keychain 与覆盖迁移仍需独立验收。Muse 审批 #66 修复内外两层审批标识或决定矛盾时仍被记为确认的问题，拒绝永久授权与单次授权的矛盾回执，定向 Swift 回放已通过。[Cookie 回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47080282465) · [审批回放](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47083007136)
+
 清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的 `f292e8c` 已通过正式标识 arm64 编译。额度 XCTest 的主线程隔离错误修复后，在 `7b0fa2a` 补跑最新发送、备份和报告回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47025262018)
 
 ## 当前入口

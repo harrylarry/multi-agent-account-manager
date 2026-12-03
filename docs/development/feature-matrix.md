@@ -35,7 +35,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
 | DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
 | DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证实际账号槽、写后故障回滚、导出确认与剪贴板到期。 |
-| DH-COOKIE-TRANSFER-LOCAL-01 | M4 | 清单 v14 使用正式 Cookie 传输逻辑，在临时 WebKit 存储中检查 Muse 双域导入、只读导出、混合外域拒绝和跨槽隔离。 |
+| DH-COOKIE-TRANSFER-LOCAL-01 | M4 | 清单 v15 在临时 WebKit 存储中验证 Muse 双域导入、只读导出、外域拒绝、跨槽隔离，以及模拟写后丢失时读回原 Cookie。已通过 Intel 模拟器定向 XCTest。正式持久槽、Keychain 和迁移验收仍为 `UNVERIFIED`。[CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47080282465) |
 | DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
 | DH-ACCOUNT-ROUTING-01 | M4 | 清单 v9 的隔离账号文件通过正式持久化入口检查跨账号和过期路由拒绝，核对未读状态及原文件内容。WebKit、Keychain 和真机隔离另验 |
 | DH-ACCOUNT-UI-01 | M4 | #57 已合入；新增及编辑支持按服务隔离的分组和设备、预设、自定义时区。精确 HEAD 的 Swift XCTest、XCUITest、诊断 ZIP 和正式编译已通过。正式签名环境的真实设置待验 |
