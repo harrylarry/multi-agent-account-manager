@@ -144,6 +144,7 @@ final class NativeManager: ObservableObject {
     private var searchReturn: Page = .accounts
     private var accountDetailReturn: Page = .accounts
     private var searchRequestedThreads = false
+    private var searchGeneration = UUID()
     private let cache: ManagerSessionCache
     private var sessionReads: [String: (id: UUID, task: Task<String?, Never>)] = [:]
     private var foregroundLoop: Task<Void, Never>?
@@ -260,7 +261,9 @@ final class NativeManager: ObservableObject {
         case "search":
             guard page != .search else { return }
             searchReturn = page
+            searchGeneration = UUID()
             searchRequestedThreads = false
+            searchThreadsRefreshing = false
             failedSearchAccounts = []
             query = ""
             searchScope = .all
@@ -332,12 +335,14 @@ final class NativeManager: ObservableObject {
 
     func refreshSearchThreads() async {
         guard page == .search, searchScope != .accounts, !searchThreadsRefreshing else { return }
+        let generation = searchGeneration
         searchRequestedThreads = true
         searchThreadsRefreshing = true
-        defer { searchThreadsRefreshing = false }
         let targets = failedSearchAccounts.isEmpty ? accounts : accounts.filter { failedSearchAccounts.contains($0.key) }
         let failures = await refreshThreadLists(targets)
+        guard generation == searchGeneration else { return }
         failedSearchAccounts = Set(failures.map { $0.key })
+        searchThreadsRefreshing = false
     }
 
     private func refreshThreadLists(_ candidates: [Account]) async -> [(key: String, message: String)] {
