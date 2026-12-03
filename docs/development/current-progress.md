@@ -1,6 +1,12 @@
 # 当前开发进度
 
-2026-12-03（北京时间）。`main` 已合入 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区及 #56 审批回执，接续基线为 `deaef2c`。正式 iPhone 路线仍为同容器 Swift。已发布基线 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待取得实际证据。[主线提交](https://github.com/harrylarry/multi-agent-account-manager/commit/deaef2c) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
+## 交付收口
+
+正式主线为 `9bc6ed7`。在 `07e7b8f` 的原生、旧管理页定向补验及正式设备编译完成后，#61 发送前持久记账和 #63 备份范围与凭据读回已按授权分别合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，本轮正式候选完整签名真机验收 0/30。发送及备份的新增主线安全路径保留对应真机门禁。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送合入](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份合入](https://github.com/harrylarry/multi-agent-account-manager/pull/63)
+
+#58 已同步 `9bc6ed7`。只处理了备份与代理订阅的诊断字段和测试冲突，相关产品文件与已验证的组合一致，本地解析器通过。等待新 HEAD 独立验证后按授权合入，再复核 #59 的实际增量。#65/#67 的 Hark 回复归属和断线恢复组合以及 #66/#70 的审批组仍分别待正式集成。记录继续对应 [30 项功能矩阵](feature-matrix.md) 与 [#52](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。[代理新 HEAD CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47081785514)
+
+12 月 3 日收口前的 `deaef2c` 已包含 #53 诊断、#55 M2、#51 启动迁移和发送台账、#57 分组与时区及 #56 审批回执。正式 iPhone 路线为同容器 Swift。已发布的 Swift 0.2.1 (2) 为 `6fef305`，arm64、iOS 26.0+。签名及日用容器覆盖仍待实际证据。[收口前主线](https://github.com/harrylarry/multi-agent-account-manager/commit/deaef2c) · [发布基线](https://github.com/harrylarry/multi-agent-account-manager/releases/tag/ios-v0.2.1) · [#52 接续证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7361859409)
 
 清单 v11 集中隔离预览 `4908d6e` 已核对 IPA 哈希、内嵌 SHA、arm64 和隔离 Bundle ID。运行基线 `d1e5307` 的 58 项核心与 3 项原生 UI 已通过，两提交之间只有打包变更。清单 v13 的 `f292e8c` 已通过正式标识 arm64 编译。额度 XCTest 的主线程隔离错误修复后，在 `7b0fa2a` 补跑最新发送、备份和报告回归。[隔离预览 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47015312305/artifacts/15678211849) · [正式 Swift 复跑](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47025262018)
 
