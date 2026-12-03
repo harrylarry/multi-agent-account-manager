@@ -1138,6 +1138,28 @@ final class ManagerCoreTests: XCTestCase {
         }
     }
 
+    func testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation() throws {
+        let id = UUID().uuidString.lowercased()
+        let local = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://local.test:80", requiresAuth: false)
+        let conflicting = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://backup.test:80", requiresAuth: false)
+        let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode([local]))
+        let existing = ManagerAccountFile(document: ["version": 2, "restoredProxyPool": stored], accounts: [])
+        let empty = ManagerAccountFile(document: ["version": 2], accounts: [])
+        var backup = ManagerBackup(accounts: [], includesGroups: false, includesProxyEndpoints: true,
+                                   proxyPool: [local], expiresAtMs: nil, credentials: nil)
+        XCTAssertNoThrow(try existing.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: []))
+
+        for (file, incoming) in [(existing, [conflicting]), (empty, [local, conflicting])] {
+            backup.proxyPool = incoming
+            XCTAssertThrowsError(try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: [])) { error in
+                XCTAssertEqual((error as? SessionError)?.message, "备份含已存在但资料不同的代理池标识")
+            }
+            var attemptedRestore = file
+            XCTAssertThrowsError(try attemptedRestore.mergeBackup(backup, overwrite: true))
+            XCTAssertEqual(attemptedRestore.storedProxyPool, file.storedProxyPool)
+        }
+    }
+
     @MainActor
     func testMetadataRestoreWithProviderConflictRollsBackEarlierChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
