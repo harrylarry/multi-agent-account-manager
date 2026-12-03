@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
+import UserNotifications
 
 private enum NativeManagerPalette {
     static let ink = color(0x182639, 0xeaf0f8)
@@ -1649,9 +1650,11 @@ private struct NativeProxyView: View {
 @MainActor
 private struct NativeTaskView: View {
     @ObservedObject var manager: NativeManager
+    @Environment(\.openURL) private var openURL
     let account: NativeManager.Account
     @State private var enabled = false
     @State private var activity = "暂时无法确认任务状态"
+    @State private var notificationStatus: UNAuthorizationStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1661,13 +1664,27 @@ private struct NativeTaskView: View {
                     let reply = try await manager.sessions.setTaskNotifications(provider: account.provider, uuid: account.id, enabled: value)
                     manager.apply(reply)
                     enabled = value
-                    if value { try await observe() }
+                    if value {
+                        await readNotificationStatus()
+                        try await observe()
+                    }
                 }
             }))
+            if enabled {
+                if notificationStatus == .denied {
+                    Text("iOS 未允许通知。前台任务监测仍会运行。").foregroundStyle(.secondary)
+                    Button("打开系统设置") {
+                        if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                    }.buttonStyle(.bordered)
+                } else if notificationStatus == .notDetermined {
+                    Text("iOS 通知权限尚未确认。").foregroundStyle(.secondary)
+                }
+            }
             Button("检查任务") { manager.perform { try await observe() } }.buttonStyle(.bordered)
         }
         .disabled(manager.busy)
         .task {
+            await readNotificationStatus()
             do {
                 let payload = try ManagerSnapshot.load(from: manager.sessions.accountFile).payload
                 enabled = (payload["accounts"] as? [[String: Any]])?.first {
@@ -1676,6 +1693,13 @@ private struct NativeTaskView: View {
                 try await observe()
             } catch { manager.notice = error.localizedDescription }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await readNotificationStatus() }
+        }
+    }
+
+    private func readNotificationStatus() async {
+        notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 
     private func observe() async throws {
