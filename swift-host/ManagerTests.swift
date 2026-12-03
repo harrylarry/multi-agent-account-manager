@@ -621,6 +621,37 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testNativeSearchReadsBothServicesWithoutOpeningSessionLists() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["manager.open.Muse A"].waitForExistence(timeout: 30), app.debugDescription)
+        select("Hark", whileShowing: "Muse", in: app)
+
+        app.buttons["全局搜索"].tap()
+        let query = app.textFields["全局搜索"]
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        query.tap()
+        query.typeText("a")
+        for title in ["Muse 缓存会话", "Hark 缓存会话"] {
+            let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(hit.waitForExistence(timeout: 15), app.debugDescription)
+        }
+        app.buttons["Hark A详情"].tap()
+        let back = app.buttons["返回"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        back.tap()
+        XCTAssertTrue(query.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(query.value as? String, "a")
+        app.buttons["取消搜索"].tap()
+        XCTAssertTrue(app.buttons["manager.open.Hark A"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    @MainActor
     func testNativeComposerUsesReceiptAndReadOnlyReconciliation() {
         continueAfterFailure = false
         let app = XCUIApplication()

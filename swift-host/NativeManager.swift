@@ -106,8 +106,15 @@ final class NativeManager: ObservableObject {
         case network, diagnostics(String), models(String)
     }
 
+    enum SearchScope: String, CaseIterable {
+        case all = "全部", sessions = "会话", accounts = "账号"
+    }
+
     @Published var page: Page = .accounts
     @Published var query = ""
+    @Published var searchScope: SearchScope = .all {
+        didSet { loadSearchThreadsIfNeeded() }
+    }
     @Published var provider = "muse"
     @Published var notice: String?
     #if DEBUG && targetEnvironment(simulator) && DIEHAO_SESSION_TESTS
@@ -120,6 +127,8 @@ final class NativeManager: ObservableObject {
     func groups(for provider: String) -> [String] { groupCatalog[provider] ?? [] }
     @Published private(set) var conflicts: [Conflict] = []
     @Published private(set) var threads: [Thread] = []
+    @Published private(set) var searchThreadsRefreshing = false
+    @Published private(set) var failedSearchAccounts = Set<String>()
     @Published private(set) var activeKey: String?
     @Published private(set) var switchingKey: String?
     @Published private(set) var taskActivity: [String: String] = [:]
@@ -133,8 +142,11 @@ final class NativeManager: ObservableObject {
     let sessions: ManagerSessions
     var updateNavigation: (() -> Void)?
     private var searchReturn: Page = .accounts
+    private var accountDetailReturn: Page = .accounts
+    private var searchRequestedThreads = false
+    private var searchGeneration = UUID()
     private let cache: ManagerSessionCache
-    private var sessionReads: [String: UUID] = [:]
+    private var sessionReads: [String: (id: UUID, task: Task<String?, Never>)] = [:]
     private var foregroundLoop: Task<Void, Never>?
     private var proxySubscriptionRefresh: Task<Void, Never>?
     private var nextProxySubscriptionCheck = ContinuousClock.now
@@ -174,7 +186,9 @@ final class NativeManager: ObservableObject {
         drafts = drafts.filter { keys.contains($0.key) }
         proxyFaults = proxyFaults.filter { keys.contains($0.key) }
         cache.removeUnavailable(eligible: eligible)
+        for (key, read) in sessionReads where !eligible.contains(key) { read.task.cancel() }
         sessionReads = sessionReads.filter { eligible.contains($0.key) }
+        failedSearchAccounts.formIntersection(eligible)
         taskActivity = taskActivity.filter { eligible.contains($0.key) }
         taskRetry = taskRetry.filter { eligible.contains($0.key) }
         taskFailures = taskFailures.filter { eligible.contains($0.key) }
@@ -220,6 +234,11 @@ final class NativeManager: ObservableObject {
         updateNavigation?()
     }
 
+    func showAccountDetail(_ key: String) {
+        accountDetailReturn = page == .search ? .search : .accounts
+        navigate(.detail(key))
+    }
+
     var glassPage: ManagerGlassLayout.Page {
         switch page {
         case .accounts: return .accounts
@@ -242,10 +261,18 @@ final class NativeManager: ObservableObject {
         case "manage": navigate(.manage)
         case "overview": navigate(.overview)
         case "search":
+            guard page != .search else { return }
             searchReturn = page
+            searchGeneration = UUID()
+            searchRequestedThreads = false
+            searchThreadsRefreshing = false
+            failedSearchAccounts = []
             query = ""
+            searchScope = .all
             navigate(.search)
-        case "query": query = event["value"] ?? ""
+        case "query":
+            query = event["value"] ?? ""
+            loadSearchThreadsIfNeeded()
         case "cancelSearch":
             query = ""
             navigate(searchReturn)
@@ -261,6 +288,10 @@ final class NativeManager: ObservableObject {
             case .edit(let key), .cookies(let key), .accountProxy(let key), .quota(let key), .tasks(let key), .approvals(let key),
                  .harkReplies(let key), .diagnostics(let key), .models(let key):
                 navigate(.detail(key))
+            case .detail:
+                let destination = accountDetailReturn
+                accountDetailReturn = .accounts
+                navigate(destination)
             case .proxyPool, .backup, .network: navigate(.manage)
             default: navigate(.accounts)
             }
@@ -294,20 +325,65 @@ final class NativeManager: ObservableObject {
 
     func refreshThreads() async {
         let requestedProvider = provider
-        for account in visibleAccounts where account.authenticated && sessionReads[account.key] == nil {
-            let read = UUID()
-            sessionReads[account.key] = read
+        let failures = await refreshThreadLists(visibleAccounts)
+        if provider == requestedProvider, let last = failures.last { notice = last.message }
+    }
+
+    private func loadSearchThreadsIfNeeded() {
+        guard page == .search, searchScope != .accounts, !searchRequestedThreads,
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Task { await refreshSearchThreads() }
+    }
+
+    func refreshSearchThreads() async {
+        await refreshSearchThreads(read: refreshThreadLists)
+    }
+
+    func refreshSearchThreads(read: ([Account]) async -> [(key: String, message: String)]) async {
+        guard page == .search, searchScope != .accounts, !searchThreadsRefreshing else { return }
+        let generation = searchGeneration
+        searchRequestedThreads = true
+        searchThreadsRefreshing = true
+        let targets = failedSearchAccounts.isEmpty ? accounts : accounts.filter { failedSearchAccounts.contains($0.key) }
+        let failures = await read(targets)
+        guard generation == searchGeneration else { return }
+        failedSearchAccounts = Set(failures.map { $0.key })
+        searchThreadsRefreshing = false
+    }
+
+    private func refreshThreadLists(_ candidates: [Account]) async -> [(key: String, message: String)] {
+        var failures: [(key: String, message: String)] = []
+        for account in candidates {
+            guard !Task.isCancelled else { break }
+            guard eligibleKeys.contains(account.key) else { continue }
+            let task = sessionReads[account.key]?.task ?? startThreadRead(account)
+            if let message = await task.value, !Task.isCancelled, eligibleKeys.contains(account.key) {
+                failures.append((account.key, message))
+            }
+        }
+        return failures
+    }
+
+    private func startThreadRead(_ account: Account) -> Task<String?, Never> {
+        let id = UUID()
+        let task = Task<String?, Never> { @MainActor in
+            defer {
+                if sessionReads[account.key]?.id == id { sessionReads[account.key] = nil }
+            }
             do {
                 let rows = try await sessions.list(provider: account.provider, uuid: account.id)
-                if sessionReads[account.key] == read, eligibleKeys.contains(account.key) {
-                    cache.replace(key: account.key, items: rows)
-                    loadThreads()
-                }
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id,
+                      eligibleKeys.contains(account.key) else { return nil }
+                cache.replace(key: account.key, items: rows)
+                loadThreads()
+                return nil
             } catch {
-                if provider == requestedProvider { notice = error.localizedDescription }
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id else { return nil }
+                return error.localizedDescription
             }
-            if sessionReads[account.key] == read { sessionReads[account.key] = nil }
         }
+        sessionReads[account.key] = (id, task)
+        return task
     }
 
     private var eligibleKeys: Set<String> { Set(accounts.filter(\.authenticated).map(\.key)) }
@@ -534,12 +610,7 @@ final class NativeManager: ObservableObject {
 
 @MainActor
 struct NativeManagerView: View {
-    private enum SearchScope: String, CaseIterable {
-        case all = "全部", sessions = "会话", accounts = "账号"
-    }
-
     @ObservedObject var manager: NativeManager
-    @State private var searchScope: SearchScope = .all
     @State private var groupFilters: [String: String] = [:]
     @State private var reordering = false
     @State private var showDiagnostics = false
@@ -598,7 +669,6 @@ struct NativeManagerView: View {
                 Task { await manager.refreshAccounts() }
             }
         }
-        .onChange(of: manager.page) { _, page in if page == .search { searchScope = .all } }
         .foregroundStyle(NativeManagerPalette.ink)
         .tint(NativeManagerPalette.blue)
         .background(LinearGradient(stops: [.init(color: NativeManagerPalette.wash, location: 0),
@@ -790,16 +860,23 @@ struct NativeManagerView: View {
             if unread.isEmpty && working.isEmpty && attention.isEmpty { Text("当前没有需要跟进的事项").foregroundStyle(.secondary) }
         case .search:
             let query = manager.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            Picker("结果类型", selection: $searchScope) {
-                ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("结果类型", selection: $manager.searchScope) {
+                ForEach(NativeManager.SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             if !query.isEmpty {
-                if searchScope != .sessions {
+                if manager.searchScope != .sessions {
                     ForEach(manager.accounts.filter { "\($0.alias) \($0.group)".localizedCaseInsensitiveContains(query) }, id: \.key) {
                         accountRow($0)
                     }
                 }
-                if searchScope != .accounts {
+                if manager.searchScope != .accounts {
+                    if manager.searchThreadsRefreshing {
+                        ProgressView("正在搜索两项服务的会话")
+                    } else if !manager.failedSearchAccounts.isEmpty {
+                        Text("\(manager.failedSearchAccounts.count) 个账号暂时无法读取，已保留缓存结果。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        row("重试会话搜索", icon: "arrow.clockwise") { Task { await manager.refreshSearchThreads() } }
+                    }
                     threadRows(manager.threads.filter { "\($0.title) \($0.account.alias) \($0.account.provider)".localizedCaseInsensitiveContains(query) })
                 }
             }
@@ -927,7 +1004,7 @@ struct NativeManagerView: View {
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account.alias).font(.subheadline.weight(.semibold)).foregroundStyle(NativeManagerPalette.ink)
-                        Text(accountStatus(account))
+                        Text(manager.page == .search ? (hark ? "Hark · " : "Muse · ") + accountStatus(account) : accountStatus(account))
                             .font(.caption).foregroundStyle(NativeManagerPalette.secondary)
                     }
                     Spacer()
@@ -938,7 +1015,7 @@ struct NativeManagerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manager.open.\(account.alias)")
-            Button { manager.navigate(.detail(account.key)) } label: {
+            Button { manager.showAccountDetail(account.key) } label: {
                 Image(systemName: "info.circle").foregroundStyle(NativeManagerPalette.secondary).frame(width: 44, height: 44)
             }
             .accessibilityLabel(account.alias + "详情")

@@ -142,6 +142,7 @@ jobs:
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeManagerEditsOriginalAccountFile
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings
+              -only-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation
               -only-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery
@@ -394,6 +395,7 @@ jobs:
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeNavigationAndSettings \
+            -skip-testing:DiehaoManagerTests/ManagerTests/testNativeSearchReadsBothServicesWithoutOpeningSessionLists \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeDiagnosticPreview \
             -skip-testing:DiehaoManagerTests/ManagerTests/testAcceptanceCenterRunsCookieCasesAndKeepsHistory \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeProxyAndDualDomainCookieRecovery )

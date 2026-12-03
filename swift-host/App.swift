@@ -83,6 +83,7 @@ final class ManagerController: UIViewController {
                         try file.addProfile(provider: provider, id: id, options: ["alias": alias], route: nil)
                         let env = ProcessInfo.processInfo.environment
                         if (env["DIEHAO_LEGACY_CACHE_FIXTURE"] == "write" && provider == "muse") ||
+                            (env["DIEHAO_SEARCH_FIXTURE"] == "1" && alias != "Muse B") ||
                             (env["DIEHAO_ACCOUNT_REFRESH_FIXTURE"] == "1" && alias == "Muse A") {
                             let index = try file.index(provider: provider, id: id)
                             file.accounts[index]["authState"] = "authenticated"
