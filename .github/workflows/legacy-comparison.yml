@@ -1,4 +1,4 @@
-name: Issue 52 integrated native and original manager regression
+name: Issue 52 exact delivery SHA Apple regression
 
 on:
   push:
@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+  REVIEWED_SHA: 07e7b8fbab3bd5d43f275d458c28f5d941ae5f1c
+  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
   native-manager-ui:
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REVIEWED_SHA }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Run the native UI against isolated fixture accounts
         run: |
@@ -35,10 +37,13 @@ jobs:
           grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
           xcodegen generate --spec "$spec"
           project=swift-host/DiehaoManager.xcodeproj
-          device=$(bash scripts/find-xcode-iphone-simulator.sh "$project" DiehaoManager x86_64)
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
+          device=$(bash "$helper" "$project" DiehaoManager x86_64)
           prefix=DiehaoManagerTests/ManagerTests
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests \
             -only-testing:"$prefix/testAcceptanceCenterRunsCookieCasesAndKeepsHistory" \
             -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
             -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
@@ -49,6 +54,16 @@ jobs:
             -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - name: Compile unsigned iPhoneOS app and verify formal identity
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Delivery" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" build
+          app="$RUNNER_TEMP/Delivery/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -84,6 +99,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ env.REVIEWED_SHA }}
       - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
       - uses: actions/setup-node@v6
@@ -111,7 +127,9 @@ jobs:
           path.with_name("project-original-test.yml").write_text(spec)
           PY
           xcodegen generate --spec swift-host/project-original-test.yml
-          device=$(bash scripts/find-xcode-iphone-simulator.sh swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
+          device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
           read -r -a methods <<< "$LEGACY_TESTS"
           tests=()
           for method in "${methods[@]}"; do
