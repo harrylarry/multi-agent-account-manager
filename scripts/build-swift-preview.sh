@@ -15,7 +15,15 @@ app="$RUNNER_TEMP/SwiftPreview/Build/Products/Release-iphoneos/DiehaoManager.app
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager.migration-preview
 test "$(lipo -archs "$app/DiehaoManager")" = arm64
 test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$build_sha"
+test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
 plutil -extract DiehaoTestCatalogVersion raw -expect integer "$app/Info.plist"
+test ! -e "$app/_CodeSignature"
+test ! -e "$app/embedded.mobileprovision"
+load_commands=$(otool -l "$app/DiehaoManager")
+if grep -q 'cmd LC_CODE_SIGNATURE' <<< "$load_commands"; then
+  echo 'The Swift preview unexpectedly contains a code signature.'
+  exit 1
+fi
 test ! -d "$app/Assets"
 test -z "$(find "$app" -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -print -quit)"
 symbols=$(nm "$app/DiehaoManager")
