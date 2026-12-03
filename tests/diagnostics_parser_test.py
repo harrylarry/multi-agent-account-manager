@@ -65,6 +65,21 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_triage_groups_the_first_failure_per_trace_and_omits_raw_report_text(self):
+        first = self.events[-1]
+        second = dict(first, traceID=str(uuid.uuid4()))
+        self.events = [first, dict(first, stage="readInput", code="inputRejected"), second]
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--triage-json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(output["failures"], [{
+            "fingerprint": "DH-COOKIE/validateInput/domainOutsideProvider",
+            "relatedIssues": [41, 54], "rootCause": "UNVERIFIED", "traceCount": 2,
+            "evidenceBuilds": [SHA], "tests": [],
+        }])
+        self.assertNotIn("PRIVATE MARKER", result.stdout)
+
     def test_later_observations_preserve_earlier_evidence_and_open_stages(self):
         event = dict(self.events[0], feature="DH-PLATFORM", traceID=str(uuid.uuid4()))
         self.events = [dict(event, kind="observed", stage="crashDelivery", observedCount=2),
@@ -106,6 +121,12 @@ class DiagnosticParserTest(unittest.TestCase):
         completed = self.parse("--require-sha", SHA)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("FAIL (timeout)", completed.stdout)
+        event.update(stage="validateInput", kind="failed", code="domainOutsideProvider")
+        result["traceID"] = result["traceID"].upper()
+        self.write_zip(run=run)
+        triage = json.loads(self.parse("--triage-json").stdout)
+        self.assertEqual(triage["results"][0]["reportedIssue"], 54)
+        self.assertEqual(triage["results"][0]["fingerprint"], "DH-COOKIE/validateInput/domainOutsideProvider")
         event["runID"] = str(uuid.uuid4())
         self.write_zip(run=run)
         self.assertNotEqual(self.parse().returncode, 0)

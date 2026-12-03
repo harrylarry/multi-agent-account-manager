@@ -27,6 +27,8 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 - 应观察到重开后的新进程及重开前的两条记录。设备、系统、构建 SHA、IPA 哈希和实际安装方式分别核对。
 - 检查 ZIP 无输入、日志自由文本或真实账号标识。完成真实交接及解析后才标为 `DEVICE_VERIFIED`。Swift XCTest、模拟器和解析器合成数据只作为 E2 证据。
 
+解析时可加 `--triage-json`，按每条 trace 的首次失败归并 `功能/阶段/原因码`，并输出已关联的 Issue 编号、构建 SHA 和测试阻断关系。关联编号用于定位跟踪记录，根因仍为 `UNVERIFIED`。输出省略账号、报告原文和 UUID。
+
 ## ZIP 格式 v1
 
 | 文件 | 字段和解释 |
