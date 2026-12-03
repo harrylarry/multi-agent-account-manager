@@ -161,12 +161,16 @@ struct AcceptanceStore: Sendable {
 
     func save(_ run: AcceptanceRun) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = try JSONEncoder().encode(run)
+        #if canImport(Darwin)
         var folder = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
-        let bytes = try JSONEncoder().encode(run)
         try bytes.write(to: file(run.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try bytes.write(to: file(run.id), options: .atomic)
+        #endif
     }
 
     func load(_ id: UUID) throws -> AcceptanceRun {

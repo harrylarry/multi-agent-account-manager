@@ -52,6 +52,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  acceptance-engine-replay:
+    if: github.ref_name == 'verify/issue-52-hark-ownership'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Replay the production scheduler and journal on Linux
+        run: |
+          swiftc swift-host/AcceptanceEngine.swift tests/acceptance-engine-replay.swift -o "$RUNNER_TEMP/acceptance-engine"
+          "$RUNNER_TEMP/acceptance-engine"
   hark-sse-replay:
     if: github.event_name == 'pull_request' || github.ref_name == 'verify/issue-52-formal-recovery' || github.ref_name == 'verify/issue-52-hark-ownership'
     runs-on: ubuntu-24.04
