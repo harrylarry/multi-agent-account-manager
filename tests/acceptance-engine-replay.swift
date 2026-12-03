@@ -57,6 +57,26 @@ struct AcceptanceEngineReplay {
         try await checkWriteFailure(in: root.appending(path: "write-failure"), independent: independent)
         try await checkCancellationDuringCleanup(in: root.appending(path: "cancel-cleanup"))
         try await checkClockRollback(in: root.appending(path: "clock-rollback"))
+        try await checkMixedDependencyRetest(in: root.appending(path: "mixed-dependency"))
+    }
+
+    private static func checkMixedDependencyRetest(in root: URL) async throws {
+        let local = AcceptanceCase(id: "DH-LOCAL-FAIL", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, operation: { _ in .init(.fail, .assertion) })
+        var controlled = AcceptanceCase(id: "DH-WRITE-FAIL", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .sideEffect, operation: { _ in .init(.fail, .assertion) })
+        controlled.afterIfSelected = [local.id]
+        let read = AcceptanceCase(id: "DH-DEPENDENT-READ", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .remoteRead, dependencies: [local.id, controlled.id], operation: { _ in .init(.pass) })
+        let catalog = try AcceptanceCatalog([read, controlled, local])
+        precondition(catalog.safeRetestTargets([read.id, controlled.id, local.id, "DH-OBSOLETE"]) == [local.id])
+        let engine = AcceptanceEngine(catalog: catalog, store: AcceptanceStore(directory: root))
+        let run = try await engine.run(authorized: [controlled.id, read.id])
+        let dependent = run.results.first { $0.testID == read.id }
+        precondition(dependent?.outcome == .blocked && dependent?.startedAt == nil)
+        precondition(dependent?.reason == .dependency)
+        precondition(dependent?.blockingTests == [local.id, controlled.id].sorted())
+        precondition(run.retryableFailures == [local.id])
     }
 
     private static func checkWriteFailure(in root: URL, independent: AcceptanceCase) async throws {

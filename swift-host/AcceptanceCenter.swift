@@ -218,9 +218,7 @@ struct AcceptanceCenterView: View {
                             let failures = run.retryableFailures
                             if !failures.isEmpty {
                                 Button("重跑失败项") {
-                                    if !failures.isDisjoint(with: AcceptanceCenter.harkSyncIDs.union([AcceptanceCenter.harkLiveID, AcceptanceCenter.harkOutageID])) ||
-                                        failures.contains("DH-HARK-ACCOUNT-STATE-01") { requestHark(failures) }
-                                    else { requestRun(failures) }
+                                    requestRetest(failures)
                                 }.disabled(running)
                             }
                             Button("导出验收 ZIP") { prepare(run) }
@@ -272,10 +270,24 @@ struct AcceptanceCenterView: View {
         else { start(selection) }
     }
 
-    private func start(_ selection: Set<String>?, authorized: Set<String> = []) {
-        guard let engine = AcceptanceCenter.engine else { notice = "无法加载验收用例。"; return }
+    private func requestRetest(_ failures: Set<String>) {
+        guard let catalog = try? currentCatalog() else { notice = "无法加载验收用例。"; return }
+        let selection = catalog.safeRetestTargets(failures)
+        guard !selection.isEmpty else { notice = "当前没有可安全重跑的用例。"; return }
+        if !selection.isDisjoint(with: AcceptanceCenter.harkSyncIDs.union([AcceptanceCenter.harkLiveID, AcceptanceCenter.harkOutageID])) ||
+            selection.contains("DH-HARK-ACCOUNT-STATE-01") { requestHark(selection) }
+        else { requestRun(selection) }
+    }
+
+    private func currentCatalog() throws -> AcceptanceCatalog {
         let account = museAccounts.first { $0.id == accountID }.flatMap { UUID(uuidString: $0.id) }
         let hark = manager.accounts.first { $0.provider == "hark" && $0.id == harkID }.flatMap { UUID(uuidString: $0.id) }
+        return try AcceptanceCenter.catalog(sessions: manager.sessions, account: account, hark: hark)
+    }
+
+    private func start(_ selection: Set<String>?, authorized: Set<String> = []) {
+        guard let engine = AcceptanceCenter.engine else { notice = "无法加载验收用例。"; return }
+        guard let catalog = try? currentCatalog() else { notice = "无法加载验收用例。"; return }
         running = true
         notice = nil
         if let selection, !selection.isDisjoint(with: [AcceptanceCenter.harkLiveID, AcceptanceCenter.harkOutageID, AcceptanceCenter.museSyncID]) {
@@ -284,7 +296,6 @@ struct AcceptanceCenterView: View {
         }
         Task {
             do {
-                let catalog = try AcceptanceCenter.catalog(sessions: manager.sessions, account: account, hark: hark)
                 _ = try await engine.run(selecting: selection, authorized: authorized, catalog: catalog)
             }
             catch { notice = "验收无法完成，请检查本机存储或重试。" }

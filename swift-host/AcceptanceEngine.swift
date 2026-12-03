@@ -102,6 +102,13 @@ struct AcceptanceCatalog: Sendable {
         }
         return cases.filter { selected.contains($0.id) }
     }
+
+    func safeRetestTargets(_ ids: Set<String>) -> Set<String> {
+        Set(ids.filter { id in
+            guard let selection = try? selecting([id]) else { return false }
+            return selection.allSatisfy { $0.kind == .local || $0.kind == .remoteRead }
+        })
+    }
 }
 
 struct AcceptanceResult: Codable, Sendable {
@@ -132,7 +139,9 @@ struct AcceptanceRun: Codable, Sendable, Identifiable {
         let eligible = results.filter { $0.kind == .local || $0.kind == .remoteRead }
         var selected = Set(eligible.filter { $0.outcome == .fail }.map(\.testID))
         while true {
-            let affected = eligible.filter { !selected.isDisjoint(with: $0.blockingTests) }.map(\.testID)
+            let affected = eligible.filter {
+                !$0.blockingTests.isEmpty && selected.isSuperset(of: $0.blockingTests)
+            }.map(\.testID)
             let expanded = selected.union(affected)
             if expanded == selected { return selected }
             selected = expanded
@@ -330,8 +339,8 @@ actor AcceptanceEngine {
                     }
                     let immediate: AcceptanceVerdict?
                     if Task.isCancelled { immediate = .init(.cancelled, .cancellation) }
+                    else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) != nil }) { continue }
                     else if !blockers.isEmpty { immediate = .init(.blocked, .dependency) }
-                    else if !test.dependencies.allSatisfy({ (recorded[$0] ?? nil) == .pass }) { continue }
                     else if !test.afterIfSelected.intersection(selectedIDs).allSatisfy({ (recorded[$0] ?? nil) != nil }) { continue }
                     else if !quarantinedResources.isDisjoint(with: test.resources) { immediate = .init(.blocked, .cleanup) }
                     else if [.sideEffect, .remoteRead].contains(test.kind) && !authorized.contains(test.id) {

@@ -99,11 +99,11 @@ extension ManagerAccountFile {
             }
             var row: [String: Any] = ["providerId": profile.providerId, "uuid": profile.uuid, "alias": profile.alias,
                                      "createdAtMs": profile.createdAtMs, "authState": "unknown"]
-            row["group"] = profile.group
+            if backup.includesGroups { row["group"] = profile.group }
             row["timezone"] = profile.timezone
             row["language"] = profile.language
             row["lastMuseThread"] = profile.lastMuseThread
-            var route = restoredProxy(profile, existing: nil)
+            var route = backup.includesProxyEndpoints ? restoredProxy(profile, existing: nil) : nil
             if let proxy = credential?.proxy {
                 guard route != nil else { throw SessionError(message: "缺少账号代理资料") }
                 route?["username"] = proxy.username

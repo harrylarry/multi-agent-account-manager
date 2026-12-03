@@ -334,6 +334,32 @@ class DiagnosticParserTest(unittest.TestCase):
         self.write_zip(run=run)
         self.assertNotEqual(self.parse().returncode, 0)
 
+    def test_retest_recommendation_requires_every_recorded_blocker_to_be_retestable(self):
+        self.manifest["schemaVersion"] = 2
+        self.events = []
+        case = {"feature": "DH-BACKUP", "issue": 41, "version": 1, "kind": "local",
+                "outcome": "FAIL", "reason": "assertion", "startedAt": 1000, "finishedAt": 1100,
+                "blockingTests": [], "cleanupFailed": False}
+        local = dict(case, testID="DH-LOCAL-01", traceID=str(uuid.uuid4()))
+        other = dict(case, testID="DH-LOCAL-02", traceID=str(uuid.uuid4()))
+        write = dict(case, testID="DH-WRITE-01", traceID=str(uuid.uuid4()), kind="sideEffect")
+        remote = dict(case, testID="DH-READ-01", traceID=str(uuid.uuid4()), kind="remoteRead",
+                      outcome="BLOCKED", reason="dependency", finishedAt=1200)
+        run = {"id": str(uuid.uuid4()), "schemaVersion": 1, "build": self.manifest["build"],
+               "startedAt": 999, "finishedAt": 1200, "results": [local, other, write, remote]}
+        remote["blockingTests"] = [local["testID"], write["testID"]]
+        self.write_zip(run=run)
+        mixed = self.parse("--triage-json")
+        self.assertEqual(mixed.returncode, 0, mixed.stderr)
+        self.assertEqual(json.loads(mixed.stdout)["retestCandidates"], [local["testID"], other["testID"]])
+
+        remote["blockingTests"] = [local["testID"], other["testID"]]
+        self.write_zip(run=run)
+        eligible = self.parse("--triage-json")
+        self.assertEqual(eligible.returncode, 0, eligible.stderr)
+        self.assertEqual(json.loads(eligible.stdout)["retestCandidates"],
+                         [local["testID"], other["testID"], remote["testID"]])
+
     def test_historical_triage_preserves_execution_build_and_catalog_without_events(self):
         self.manifest["schemaVersion"] = 2
         self.manifest["build"] = dict(self.manifest["build"], gitSHA="fe" * 20, testCatalogVersion=2)
