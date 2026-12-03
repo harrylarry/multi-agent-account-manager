@@ -42,6 +42,18 @@ struct MuseApprovalScopeReplay {
         {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once","permanentConfirmed":false}
         """.utf8))
         try once.validate()
+        let noTask = try once.budgetScope(in: row)
+        precondition(noTask == nil)
+        let withTask = row.merging(["run_id": "run-fixture", "tool_name": "Browse documents"]) { _, new in new }
+        let budget = try once.budgetScope(in: ["result": ["approval": withTask]])
+        precondition(budget == .init(run: "run-fixture", tool: "browse"))
+        for ambiguous: [String: Any] in [["run_id": "run-a", "task_id": "run-b", "tool_id": "browse"],
+                                             ["run_id": "run-a"], ["run_id": 123, "tool_id": "browse"]] {
+            do {
+                _ = try once.budgetScope(in: ambiguous)
+                preconditionFailure("An ambiguous task budget must fail closed")
+            } catch is SessionError {}
+        }
         let onceReceipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
         precondition(once.acknowledges(["result": onceReceipt]))
         precondition(!once.acknowledges(["decision": "deny", "result": onceReceipt]))

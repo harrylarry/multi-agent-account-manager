@@ -54,6 +54,8 @@ struct NativeApprovalView: View {
     }
 
     @State private var items: [Item] = []
+    @State private var pendingReviews: [ManagerApprovalAudit.PendingReview] = []
+    @State private var auditStatus: String?
     @State private var status = "正在读取待审批…"
     @State private var selected: (Item, Choice)?
     @State private var permanent: (Item, Choice)?
@@ -63,6 +65,16 @@ struct NativeApprovalView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if !status.isEmpty { Text(status).font(.subheadline) }
+            if let auditStatus { Text(auditStatus).font(.subheadline) }
+            if !pendingReviews.isEmpty {
+                DisclosureGroup("本机待核对（\(pendingReviews.count)）") {
+                    Text("这些提交尚无确认回执。请打开账号在服务页面核对。")
+                    ForEach(pendingReviews) { entry in
+                        Text(Date(timeIntervalSince1970: Double(entry.reservedAt) / 1_000),
+                             format: .dateTime.month().day().hour().minute())
+                    }
+                }
+            }
             ForEach(items) { item in
                 DisclosureGroup(item.title) {
                     Text(Date(timeIntervalSince1970: Double(item.expiry) / 1000), style: .time)
@@ -110,7 +122,16 @@ struct NativeApprovalView: View {
     }
 
     private func load() async throws {
-        let response = try await manager.sessions.approvals(uuid: account.id)
+        refreshPendingReviews()
+        items = []
+        status = "正在读取待审批…"
+        let response: [String: Any]
+        do {
+            response = try await manager.sessions.approvals(uuid: account.id)
+        } catch {
+            status = "暂时无法确认待审批"
+            throw error
+        }
         guard response["ok"] as? Bool == true else {
             items = []
             status = "暂时无法确认待审批"
@@ -120,8 +141,19 @@ struct NativeApprovalView: View {
         status = items.isEmpty ? "当前没有待审批" : ""
     }
 
+    private func refreshPendingReviews() {
+        do {
+            pendingReviews = try manager.sessions.pendingApprovalReviews(uuid: account.id)
+            auditStatus = nil
+        } catch {
+            pendingReviews = []
+            auditStatus = error.localizedDescription
+        }
+    }
+
     private func submit(_ selected: (Item, Choice)) {
         manager.perform {
+            defer { refreshPendingReviews() }
             let (item, choice) = selected
             var request: [String: Any] = ["approvalId": item.id, "sessionScopeId": item.scopeID,
                 "expiresAtMs": item.expiry, "decision": choice.id, "permanentConfirmed": choice.permanent]

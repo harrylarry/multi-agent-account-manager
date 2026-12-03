@@ -498,10 +498,11 @@ final class ManagerSessions {
                     }
                     let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: JSONSerialization.data(withJSONObject: raw))
                     let routing = try file.routingIdentity(provider: provider, id: uuid)
-                    try await reader.decide(decision, cancellation: cancellation) { confirmed in
+                    try await reader.decide(decision, cancellation: cancellation) { confirmed, budget in
                         try ManagerSnapshot.editFile(self.accountFile) { current in
                             let key = try ManagerApprovalAudit.key(for: current.document)
-                            try current.recordApproval(id: uuid, context: routing, decision: decision, confirm: confirmed, auditKey: key)
+                            try current.recordApproval(id: uuid, context: routing, decision: decision,
+                                                       confirm: confirmed, auditKey: key, budget: budget)
                         }
                     }
                     return [:]
@@ -743,6 +744,10 @@ final class ManagerSessions {
             onUpdate(payload, session, committed, nil)
         }
         return try ManagerAccountFile.load(accountFile).approvalListForDisplay(result, account: uuid, context: context)
+    }
+
+    func pendingApprovalReviews(uuid: String) throws -> [ManagerApprovalAudit.PendingReview] {
+        try ManagerAccountFile.load(accountFile).pendingApprovalReviews(id: uuid)
     }
 
     func decideApproval(uuid: String, decision: [String: Any]) async throws {

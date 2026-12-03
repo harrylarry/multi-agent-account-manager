@@ -119,6 +119,11 @@ enum MuseApprovals {
         }
     }
 
+    struct BudgetScope: Equatable, Sendable {
+        let run: String
+        let tool: String
+    }
+
     struct Decision: Decodable {
         let approvalId: String
         let sessionScopeId: String
@@ -146,6 +151,27 @@ enum MuseApprovals {
             return row["status"] as? String == "pending" && item.id == approvalId &&
                 item.sessionScopeId == sessionScopeId && item.expiresAtMs == expiresAtMs && expiresAtMs > now &&
                 item.choices.contains { $0.decision == decision && $0.scope == scope && $0.binding == binding }
+        }
+
+        func budgetScope(in raw: [String: Any]) throws -> BudgetScope? {
+            guard decision != "deny" else { return nil }
+            let row = MuseApprovals.detail(raw)
+            let scope = row["scope"] as? [String: Any] ?? [:]
+            let runs = [row["run_id"], row["task_id"], scope["run_id"], scope["task_id"]].compactMap { $0 }
+                .filter { !($0 is NSNull) }
+            guard !runs.isEmpty else { return nil }
+            func identity(_ values: [Any]) -> String? {
+                guard let value = values.first as? String,
+                      value.range(of: #"^[A-Za-z0-9_.:@-]{1,128}$"#, options: .regularExpression) != nil,
+                      values.allSatisfy({ ($0 as? String) == value }) else { return nil }
+                return value
+            }
+            // A canonical tool ID takes precedence over a display name.
+            let toolIdentity = [row["tool_id"], row["tool_name"]].compactMap { $0 }.first { !($0 is NSNull) }
+            guard let run = identity(runs), let toolIdentity, let tool = identity([toolIdentity]) else {
+                throw SessionError(message: "无法核对该任务的工具预算，尚未提交审批")
+            }
+            return BudgetScope(run: run, tool: tool)
         }
 
         var payload: [String: Any] {
