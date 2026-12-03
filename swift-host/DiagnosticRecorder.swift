@@ -7,6 +7,7 @@ enum DiagnosticFeature: String, Codable, CaseIterable {
     case platform = "DH-PLATFORM"
     case notification = "DH-NOTIFY"
     case fingerprint = "DH-FP-STREAM"
+    case send = "DH-SEND-LEDGER"
     case acceptance = "DH-DEVICE-ACCEPTANCE-INFRA"
     case museAuth = "DH-MUSE-AUTH"
     case noise = "DH-NOISE"
@@ -35,6 +36,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
     case proxySubscriptionRefresh
     case notificationSchedule, notificationSuppressedInForeground
     case fingerprintLiveTerminal, fingerprintHistoryTerminal, fingerprintSampleUnavailable
+    case sendPreflight, sendLedgerPrepare, sendTargetAllocation, sendLedgerStart, sendOutcome
+    case sendAcknowledgement, sendCompleteReply, sendReconcile, sendLedgerFinalize
 
     var feature: DiagnosticFeature {
         switch self {
@@ -55,6 +58,8 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         case .proxySubscriptionRefresh: return .proxySubscription
         case .notificationSchedule, .notificationSuppressedInForeground: return .notification
         case .fingerprintLiveTerminal, .fingerprintHistoryTerminal, .fingerprintSampleUnavailable: return .fingerprint
+        case .sendPreflight, .sendLedgerPrepare, .sendTargetAllocation, .sendLedgerStart, .sendOutcome,
+             .sendAcknowledgement, .sendCompleteReply, .sendReconcile, .sendLedgerFinalize: return .send
         default: return .platform
         }
     }
@@ -71,6 +76,7 @@ enum DiagnosticCode: String, Codable {
     case operationFailed, observationRejected, requestTimedOut, transportUnavailable
     case proxyAccountStoreUnreadable, proxyAccountUnavailable, proxyBindingMissing, proxyBindingDisabled
     case proxyBindingInvalid, proxyProtocolMismatch, proxyCredentialUnavailable, proxyConfigurationUnsupported
+    case sendInputInvalid, sendLedgerUnavailable, sendReconcileRequired, sendRouteChanged, sendOutcomeUncertain
 }
 
 struct DiagnosticProbe: Sendable {

@@ -34,13 +34,16 @@ STAGES = {
     "proxySubscriptionRefresh": "DH-PROXY-SUB",
     **dict.fromkeys(("notificationSchedule", "notificationSuppressedInForeground"), "DH-NOTIFY"),
     **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
+    **dict.fromkeys(("sendPreflight", "sendLedgerPrepare", "sendTargetAllocation", "sendLedgerStart", "sendOutcome",
+                     "sendAcknowledgement", "sendCompleteReply", "sendReconcile", "sendLedgerFinalize"), "DH-SEND-LEDGER"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed",
          "operationFailed", "observationRejected", "requestTimedOut", "transportUnavailable", "proxyAccountStoreUnreadable",
          "proxyAccountUnavailable", "proxyBindingMissing", "proxyBindingDisabled", "proxyBindingInvalid",
          "proxyProtocolMismatch", "proxyCredentialUnavailable", "proxyConfigurationUnsupported", "backupOperationFailed",
-         "backupRollbackUnverified", "notificationScheduleRejected"}
+         "backupRollbackUnverified", "notificationScheduleRejected", "sendInputInvalid", "sendLedgerUnavailable",
+         "sendReconcileRequired", "sendRouteChanged", "sendOutcomeUncertain"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
@@ -300,7 +303,7 @@ def failure_key(result, events):
 
 
 TRIAGE_ISSUES = {"DH-COOKIE": (41, 54), "DH-PLATFORM": (52,), "DH-DEVICE-ACCEPTANCE-INFRA": (52,),
-                 "DH-NOTIFY": (52,),
+                 "DH-NOTIFY": (52,), "DH-SEND-LEDGER": (43,),
                  "DH-BACKUP": (41,), "DH-MUSE-AUTH": (42,), "DH-NOISE": (42,),
                  "DH-HARK-REST": (42,), "DH-MUSE-SUB": (42,), "DH-QUOTA": (42,),
                  "DH-PROXY-DNS": (41, 52), "DH-PROXY-SUB": (47,), "DH-FP-STREAM": (46,)}

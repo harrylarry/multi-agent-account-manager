@@ -166,6 +166,26 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("backupRestoreCredentials/backupOperationFailed", result.stdout)
         self.assertIn("backup restore cleanup: UNVERIFIED (backupRollbackUnverified)", result.stdout)
 
+    def test_send_acknowledgement_does_not_imply_a_complete_reply_or_known_root_cause(self):
+        event = dict(self.events[0], traceID=str(uuid.uuid4()), feature="DH-SEND-LEDGER")
+        self.events = [dict(event, stage=stage, kind=kind, **details) for stage, kind, details in (
+            ("sendLedgerStart", "succeeded", {}),
+            ("sendOutcome", "started", {}),
+            ("sendAcknowledgement", "observed", {}),
+            ("sendOutcome", "failed", {"code": "sendOutcomeUncertain"}),
+            ("sendLedgerFinalize", "succeeded", {}),
+        )]
+        self.write_zip()
+        report = self.parse()
+        self.assertEqual(report.returncode, 0, report.stderr)
+        self.assertIn("last successful stage: sendLedgerStart", report.stdout)
+        self.assertIn("observed sendAcknowledgement", report.stdout)
+        self.assertNotIn("sendCompleteReply", report.stdout)
+        failure, = json.loads(self.parse("--triage-json").stdout)["failures"]
+        self.assertEqual(failure["fingerprint"], "DH-SEND-LEDGER/sendOutcome/sendOutcomeUncertain")
+        self.assertEqual(failure["rootCause"], "UNVERIFIED")
+        self.assertEqual(failure["relatedIssues"], [43])
+
     def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
         event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
         suppressed = dict(event, traceID=str(uuid.uuid4()))

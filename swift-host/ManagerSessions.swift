@@ -589,25 +589,47 @@ final class ManagerSessions {
                              cookies: [[String]], text raw: String, verify: Bool, routing: Data,
                              cancellation: QueryCancellation, elapsed: TimeInterval,
                              kind requestedKind: ManagerSendLedger.Kind? = nil) async -> [String: Any] {
+        let trace = DiagnosticTrace(accountID: UUID(uuidString: id))
+        trace.start(.sendPreflight)
         func receipt(_ status: ManagerSendLedger.Status, _ conversation: String? = nil) -> [String: Any] {
             ["status": status.rawValue, "sessionId": conversation as Any? ?? NSNull()]
         }
+        func recordFailure(_ error: Error) {
+            if error is CancellationError || cancellation.isCancelled { trace.finish(.cancelled) }
+            else if sendLedger.unavailable { trace.finish(.failed, code: .sendLedgerUnavailable) }
+            else if (error as? ManagerSendLedger.Failure) == .routingChanged { trace.finish(.failed, code: .sendRouteChanged) }
+            else if (error as? URLError)?.code == .timedOut { trace.finish(.failed, code: .requestTimedOut) }
+            else { trace.finish(.failed, code: .operationFailed) }
+        }
         let kind = requestedKind ?? (provider == "muse" ? .muse : .hark)
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.unicodeScalars.count <= 16_000 else { return receipt(verify ? .unknown : .failed) }
-        guard !sendLedger.unavailable else { return receipt(.unknown) }
+        guard !text.isEmpty, text.unicodeScalars.count <= 16_000 else {
+            trace.finish(.failed, code: .sendInputInvalid)
+            return receipt(verify ? .unknown : .failed)
+        }
+        guard !sendLedger.unavailable else {
+            trace.finish(.failed, code: .sendLedgerUnavailable)
+            return receipt(.unknown)
+        }
         let pending = sendLedger.pending(account: id, kind: kind, text: text)
-        if verify != (pending != nil) { return receipt(.unknown) }
+        guard verify == (pending != nil) else {
+            trace.finish(.failed, code: verify ? .sendOutcomeUncertain : .sendReconcileRequired)
+            return receipt(.unknown)
+        }
         @MainActor func verifyRoute() throws {
             try Self.requireCurrentSendRoute(in: accountFile, provider: provider, id: id,
                                              expected: routing, cancellation: cancellation)
         }
         if let pending {
+            trace.start(.sendReconcile)
             do {
                 let found: Bool
                 if provider == "muse" {
                     let timeout = 26 - elapsed
-                    guard timeout > 0 else { return receipt(.unknown) }
+                    guard timeout > 0 else {
+                        trace.finish(.failed, code: .requestTimedOut)
+                        return receipt(.unknown)
+                    }
                     let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: timeout)
                     found = try await reader.reconcile(conversation: pending.conversationID, digest: pending.digest, cancellation: cancellation)
                 } else {
@@ -622,19 +644,30 @@ final class ManagerSessions {
                         }
                     }
                 }
-                guard found else { return receipt(.unknown) }
+                guard found else {
+                    trace.finish(.failed, code: .sendOutcomeUncertain)
+                    return receipt(.unknown)
+                }
+                if kind == .harkVerified { trace.observed(.sendCompleteReply) }
                 try verifyRoute()
+                trace.start(.sendLedgerFinalize)
                 try sendLedger.transition(pending.sendID, to: .confirmed)
+                trace.finish(.succeeded)
                 return receipt(.confirmed, pending.conversationID)
-            } catch { return receipt(.unknown) }
+            } catch {
+                recordFailure(error)
+                return receipt(.unknown)
+            }
         }
 
         var entry: ManagerSendLedger.Entry?
         var writing = false
         do {
             try verifyRoute()
+            trace.start(.sendLedgerPrepare)
             let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
             entry = prepared
+            trace.start(.sendTargetAllocation)
             let confirmed: String?
             var museMessage: String?
             var liveFingerprintText: String?
@@ -643,12 +676,16 @@ final class ManagerSessions {
                 let sent = try await reader.sendConversation(text, cancellation: cancellation,
                                                               captureFingerprint: kind == .fingerprint, beforeAllocation: verifyRoute) { conversation in
                     try verifyRoute()
+                    trace.start(.sendLedgerStart)
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
+                    trace.start(.sendOutcome)
                 }
                 confirmed = sent?.conversation
                 museMessage = sent?.id
                 liveFingerprintText = sent?.liveFingerprintText
+                if sent != nil { trace.observed(.sendAcknowledgement) }
+                if liveFingerprintText != nil { trace.observed(.sendCompleteReply) }
             } else {
                 let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
                 defer { reader.close() }
@@ -656,15 +693,19 @@ final class ManagerSessions {
                     try await reader.allocateConversation(beforeAllocation: verifyRoute)
                 }
                 try verifyRoute()
+                trace.start(.sendLedgerStart)
                 try sendLedger.transition(prepared.sendID, to: .inFlight, conversation: target)
                 writing = true
+                trace.start(.sendOutcome)
                 let receipt = try? await reader.sendStage(seconds: 18, cancellation: cancellation) {
                     try await reader.sendMessage(text, conversation: target, sendID: prepared.sendID)
                 }
+                if receipt == true { trace.observed(.sendAcknowledgement) }
                 let checked: Bool
                 if kind == .harkVerified {
                     checked = (try? await reader.fingerprintReply(conversation: target, sendID: prepared.sendID,
                         cancellation: cancellation, seconds: 55)) != nil
+                    if checked { trace.observed(.sendCompleteReply) }
                 } else if receipt == true { checked = true } else {
                     checked = (try? await reader.sendStage(seconds: 24, cancellation: cancellation) {
                         while !cancellation.isCancelled {
@@ -677,10 +718,16 @@ final class ManagerSessions {
                 }
                 confirmed = checked ? target : nil
             }
-            guard let entry else { return receipt(.unknown) }
+            guard let entry else {
+                trace.finish(.failed, code: .sendLedgerUnavailable)
+                return receipt(.unknown)
+            }
             try verifyRoute()
             let status: ManagerSendLedger.Status = confirmed == nil ? .unknown : .confirmed
+            if confirmed == nil { trace.finish(.failed, code: .sendOutcomeUncertain) }
+            trace.start(.sendLedgerFinalize)
             try sendLedger.transition(entry.sendID, to: status)
+            trace.finish(.succeeded)
             var result = receipt(status, confirmed)
             if kind == .fingerprint || kind == .harkFingerprint {
                 result["sendId"] = entry.sendID
@@ -698,6 +745,7 @@ final class ManagerSessions {
                 else { failure = .sessionPreparation }
                 try? sendLedger.transition(entry.sendID, to: status, failure: failure)
             }
+            recordFailure(error)
             return receipt(sendLedger.unavailable ? .unknown : status)
         }
     }
