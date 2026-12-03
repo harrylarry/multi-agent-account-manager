@@ -1,8 +1,8 @@
-name: Issue 52 exact delivery SHA Apple regression
+name: Native search on the exact reviewed PR 73 head
 
 on:
   push:
-    branches: ['verify/issue-52-legacy-comparison']
+    branches: ['verify/issue-42-search-native-apple']
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 0aad77354819acbd477d53528917efd07b28d9e5
+  REVIEWED_SHA: 0e1bab53f11199a61e7eb373fb28c43e229363fb
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
@@ -25,7 +25,7 @@ jobs:
           ref: ${{ env.REVIEWED_SHA }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Run the native UI against isolated fixture accounts
+      - name: Open cross-service search with a cold fixture cache
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -43,41 +43,12 @@ jobs:
           prefix=DiehaoManagerTests/ManagerTests
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests \
-            -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
-            -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
-            -only-testing:"$prefix/testNativeAccountRefreshProgressQuotaAndUnread" \
-            -only-testing:"$prefix/testNativeNavigationAndSettings" \
-            -only-testing:"$prefix/testNativeDiagnosticPreview" \
-            -only-testing:"$prefix/testNativeComposerUsesReceiptAndReadOnlyReconciliation" \
-            -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
+            -only-testing:"$prefix/testNativeSearchReadsBothServicesWithoutOpeningSessionLists" \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
-      - name: Parse the synthetic Swift diagnostic ZIP
-        run: |
-          output="$RUNNER_TEMP/DiagnosticFixture"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
-          python3 - "$output" "$(git rev-parse HEAD)" <<'PY'
-          import pathlib, subprocess, sys, zipfile
-          root = pathlib.Path(sys.argv[1])
-          files = {"manifest.json", "summary.md", "events.jsonl"}
-          reports = {}
-          for path in root.rglob("*"):
-              if path.is_file() and zipfile.is_zipfile(path):
-                  with zipfile.ZipFile(path) as candidate:
-                      entries = set(candidate.namelist())
-                  if entries == files or entries == files | {"test-results.json"}:
-                      reports.setdefault(len(entries), []).append(path)
-          if any(len(reports.get(size, [])) != 1 for size in (3, 4)):
-              sys.exit("Expected one daily ZIP and one acceptance ZIP")
-          for size, fixtures in reports.items():
-              flags = ["--expect-cookie-preview"] if size == 3 else []
-              subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(fixtures[0]),
-                              "--require-sha", sys.argv[2], *flags], check=True)
-          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pr-58-native-manager-xcresult
+          name: pr-73-search-xcresult
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
