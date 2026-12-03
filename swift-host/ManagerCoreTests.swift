@@ -960,6 +960,68 @@ final class ManagerCoreTests: XCTestCase {
         }
     }
 
+    func testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation() throws {
+        let id = "07cb23ad-a26d-4804-aa29-a51f3c51ed2a"
+        let local = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://local.test:80", requiresAuth: false)
+        let equivalent = ManagerBackup.ProxyProfile(entryId: id.uppercased(), endpoint: local.endpoint, requiresAuth: false)
+        let conflicting = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://backup.test:80", requiresAuth: false)
+        let conflictingAuth = ManagerBackup.ProxyProfile(entryId: id, endpoint: local.endpoint, requiresAuth: true)
+        let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode([local]))
+        let existing = ManagerAccountFile(document: ["version": 2, "restoredProxyPool": stored], accounts: [])
+        let empty = ManagerAccountFile(document: ["version": 2], accounts: [])
+        var backup = ManagerBackup(accounts: [], includesGroups: false, includesProxyEndpoints: true,
+                                   proxyPool: [equivalent], expiresAtMs: nil, credentials: nil)
+        XCTAssertNoThrow(try existing.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: []))
+        var restored = existing
+        try restored.mergeBackup(backup, overwrite: true)
+        XCTAssertEqual(restored.storedProxyPool, [local])
+
+        for (file, incoming) in [(existing, [conflicting]), (existing, [conflictingAuth]), (empty, [local, conflicting])] {
+            backup.proxyPool = incoming
+            XCTAssertThrowsError(try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: [])) { error in
+                XCTAssertEqual((error as? SessionError)?.message, "备份含已存在但资料不同的代理池标识")
+            }
+            var attemptedRestore = file
+            XCTAssertThrowsError(try attemptedRestore.mergeBackup(backup, overwrite: true))
+            XCTAssertEqual(attemptedRestore.storedProxyPool, file.storedProxyPool)
+        }
+    }
+
+    func testBackupRestoreRejectsProxyBindingOwnedByAnotherAccountRegardlessOfUUIDCase() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appending(path: "accounts.json")
+        let id = "07cb23ad-a26d-4804-aa29-a51f3c51ed2a"
+        let owner = UUID().uuidString.lowercased()
+        let endpoint = "http://fixture.test:8080"
+        let restoredAccount = UUID().uuidString.lowercased()
+        func backup(binding: String) throws -> ManagerBackup {
+            let profile = ManagerBackup.Profile(providerId: "hark", uuid: restoredAccount, alias: "Fixture",
+                group: nil, timezone: nil, language: nil, lastMuseThread: nil, createdAtMs: 1,
+                proxyEndpoint: endpoint, proxyRequiresAuth: false, proxyEnabled: true, proxyPoolEntryId: binding)
+            return try ManagerBackup(accounts: [profile], includesGroups: false, includesProxyEndpoints: true,
+                proxyPool: [.init(entryId: id, endpoint: endpoint, requiresAuth: false)], expiresAtMs: nil, credentials: nil)
+                .validated(now: .now, hasCredentialHeader: false)
+        }
+        let legacy = ManagerAccountFile(document: ["version": 2], accounts: [
+            ["uuid": owner, "providerId": "muse", "alias": "Existing",
+             "proxy": ["uri": endpoint, "poolEntryId": id.uppercased()]]
+        ])
+        try legacy.save(path)
+        let original = try Data(contentsOf: path)
+        let incoming = try backup(binding: id)
+        XCTAssertThrowsError(try ManagerSnapshot.editFile(path) { file in
+            try file.mergeBackup(incoming, overwrite: false)
+        }) { error in
+            XCTAssertEqual((error as? SessionError)?.message, "备份会让两个账号使用同一代理池条目，已保留原资料")
+        }
+        XCTAssertEqual(try Data(contentsOf: path), original)
+
+        var fresh = ManagerAccountFile(document: ["version": 2], accounts: [])
+        try fresh.mergeBackup(backup(binding: id.uppercased()), overwrite: false)
+        XCTAssertEqual((fresh.accounts.first?["proxy"] as? [String: Any])?["poolEntryId"] as? String, id)
+    }
+
     @MainActor
     func testMetadataRestoreWithProviderConflictRollsBackEarlierChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

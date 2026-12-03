@@ -27,7 +27,9 @@ extension ManagerAccountFile {
             fields.map { row[$0] ?? NSNull() }
         }, options: [.sortedKeys]))
         let localProxyPool = try readStoredProxyPool()
-        if let incoming = backup.proxyPool, !incoming.isEmpty {
+        let incoming = backup.proxyPool ?? []
+        _ = try Self.mergeProxyPool(localProxyPool, with: incoming)
+        if !incoming.isEmpty {
             for profile in incoming {
                 if let current = managedProxyProfiles.first(where: { $0.id == profile.id }),
                    current.endpoint != profile.endpoint || current.requiresAuth != profile.requiresAuth {
@@ -68,14 +70,7 @@ extension ManagerAccountFile {
 
     mutating func mergeBackup(_ backup: ManagerBackup, overwrite: Bool) throws {
         try requireConsistentAccounts()
-        var pool = try readStoredProxyPool()
-        for entry in backup.proxyPool ?? [] {
-            if let previous = pool.first(where: { $0.id == entry.id }), previous != entry {
-                throw SessionError(message: "备份含已存在但资料不同的代理池标识")
-            }
-            if !pool.contains(entry) { pool.append(entry) }
-        }
-        guard pool.count <= 256 else { throw SessionError(message: "恢复后的代理池元数据超过容量，原资料保留") }
+        let pool = try Self.mergeProxyPool(readStoredProxyPool(), with: backup.proxyPool ?? [])
         let previousGroups = groups
         for profile in backup.accounts {
             let credential = backup.credentials?.first { $0.uuid == profile.uuid }
@@ -121,17 +116,33 @@ extension ManagerAccountFile {
         document["accountGroups"] = groups
     }
 
+    private static func mergeProxyPool(_ existing: [ManagerBackup.ProxyProfile],
+                                       with incoming: [ManagerBackup.ProxyProfile]) throws -> [ManagerBackup.ProxyProfile] {
+        var pool = existing
+        for entry in incoming {
+            if let previous = pool.first(where: { $0.id == entry.id }) {
+                guard previous.endpoint == entry.endpoint, previous.requiresAuth == entry.requiresAuth else {
+                    throw SessionError(message: "备份含已存在但资料不同的代理池标识")
+                }
+            } else {
+                pool.append(entry)
+            }
+        }
+        guard pool.count <= 256 else { throw SessionError(message: "恢复后的代理池元数据超过容量，原资料保留") }
+        return pool
+    }
+
     private func restoredProxy(_ profile: ManagerBackup.Profile, existing: [String: Any]?) -> [String: Any]? {
         guard profile.proxyEndpoint != nil || profile.proxyEnabled == true else { return existing }
         if var existing, let endpoint = profile.proxyEndpoint, let uri = existing["uri"] as? String,
            ManagerBackup.safeEndpoint(uri) == endpoint, !profile.proxyRequiresAuth || existing["credentialRef"] is String {
             existing["enabled"] = profile.proxyEnabled == true || existing["enabled"] as? Bool == true
-            if let binding = profile.proxyPoolEntryId { existing["poolEntryId"] = binding }
+            if let binding = profile.proxyPoolEntryId { existing["poolEntryId"] = binding.lowercased() }
             return existing
         }
         var result: [String: Any] = ["uri": profile.proxyEndpoint ?? "",
                                      "enabled": profile.proxyEnabled == true || existing?["enabled"] as? Bool == true]
-        result["poolEntryId"] = profile.proxyPoolEntryId
+        result["poolEntryId"] = profile.proxyPoolEntryId?.lowercased()
         if profile.proxyRequiresAuth { result["credentialRef"] = "proxy-restore-\(profile.uuid)" }
         return result
     }
