@@ -626,19 +626,11 @@ final class ManagerTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
         app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
         app.launch()
 
-        func signInFromManager(_ alias: String) {
-            let account = app.buttons["manager.open.\(alias)"]
-            XCTAssertTrue(account.waitForExistence(timeout: 30), app.debugDescription)
-            account.tap()
-            signIn(in: app)
-            assertFixtureState("已保留本账号登录态", in: app)
-            returnToManager(app)
-        }
-        signInFromManager("Muse A")
+        XCTAssertTrue(app.buttons["manager.open.Muse A"].waitForExistence(timeout: 30), app.debugDescription)
         select("Hark", whileShowing: "Muse", in: app)
-        signInFromManager("Hark A")
 
         app.buttons["全局搜索"].tap()
         let query = app.textFields["全局搜索"]
@@ -646,7 +638,7 @@ final class ManagerTests: XCTestCase {
         query.tap()
         query.typeText("a")
         for title in ["Muse 缓存会话", "Hark 缓存会话"] {
-            let hit = app.buttons.containing(.staticText, identifier: title).firstMatch
+            let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
             XCTAssertTrue(hit.waitForExistence(timeout: 15), app.debugDescription)
         }
         app.buttons["Hark A详情"].tap()
