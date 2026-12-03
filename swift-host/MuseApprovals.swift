@@ -12,16 +12,15 @@ enum MuseApprovals {
         }
 
         init?(_ row: [String: Any], scope: String) {
-            let target = row["target"] as? [String: Any] ?? [:]
-            let envelope = row["scope"] as? [String: Any] ?? [:]
             guard let tool = Self.bound([row["tool_id"] ?? row["tool_name"]], pattern: #"^[A-Za-z0-9_.:@-]{1,128}$"#) else { return nil }
+            let fields = Self.targets(in: row, scope: scope)
             let destination: String?
             switch scope {
             case "entity":
-                destination = Self.bound([target["entity_id"], target["entity"], envelope["entity_id"], row["entity_id"]],
+                destination = Self.bound(fields,
                                          pattern: #"^[A-Za-z0-9_.:@-]{1,128}$"#)
             case "destination_domain":
-                destination = Self.bound([target["host"], envelope["destination_domain"], row["destination_domain"]],
+                destination = Self.bound(fields,
                                          pattern: #"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"#,
                                          lowercase: true)
             default: return nil
@@ -29,6 +28,23 @@ enum MuseApprovals {
             guard let destination else { return nil }
             self.tool = tool
             self.target = destination
+        }
+
+        func matchesReceiptEcho(_ row: [String: Any], scope: String) -> Bool {
+            let tools = [row["tool_id"] ?? row["tool_name"]].compactMap { $0 }
+            let scopes = [row["allow_always_scope"], row["always_scope"]].compactMap { $0 }
+            return tools.allSatisfy { ($0 as? String) == tool } && scopes.allSatisfy { ($0 as? String) == scope } &&
+                Self.targets(in: row, scope: scope).compactMap { $0 }.allSatisfy { value in
+                    guard let text = value as? String else { return false }
+                    return (scope == "destination_domain" ? text.lowercased() : text) == target
+                }
+        }
+
+        private static func targets(in row: [String: Any], scope: String) -> [Any?] {
+            let target = row["target"] as? [String: Any] ?? [:]
+            let envelope = row["scope"] as? [String: Any] ?? [:]
+            if scope == "entity" { return [target["entity_id"], target["entity"], envelope["entity_id"], row["entity_id"]] }
+            return [target["host"], envelope["destination_domain"], row["destination_domain"]]
         }
 
         private static func bound(_ fields: [Any?], pattern: String, lowercase: Bool = false) -> String? {
@@ -148,6 +164,8 @@ enum MuseApprovals {
                   MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) else { return false }
             let row = MuseApprovals.detail(raw)
             guard row["approval_id"] as? String == approvalId, row["decision"] as? String == decision else { return false }
+            if let binding, let scope,
+               !MuseApprovals.receiptRows(raw).allSatisfy({ binding.matchesReceiptEcho($0, scope: scope) }) { return false }
             let expectedStatus = decision == "deny" ? "denied" : "approved"
             return [expectedStatus, "decided"].contains(row["status"] as? String ?? "")
         }
@@ -181,12 +199,15 @@ enum MuseApprovals {
     }
 
     private static func matchesEnvelopeScope(_ raw: [String: Any], session: String) -> Bool {
-        let rows = [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }
-        return rows.flatMap(sessionScopes).allSatisfy { ($0 as? String) == session }
+        receiptRows(raw).flatMap(sessionScopes).allSatisfy { ($0 as? String) == session }
+    }
+
+    private static func receiptRows(_ raw: [String: Any]) -> [[String: Any]] {
+        [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }
     }
 
     private static func validEnvelope(_ raw: [String: Any]) -> Bool {
-        [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }.allSatisfy { row in
+        receiptRows(raw).allSatisfy { row in
             row["ok"] as? Bool != false && (row["error"] == nil || row["error"] is NSNull)
         }
     }
