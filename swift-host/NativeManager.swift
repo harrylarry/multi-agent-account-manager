@@ -501,17 +501,20 @@ final class NativeManager: ObservableObject {
         }
     }
 
-    func refreshQuota(_ account: Account) async throws {
+    @discardableResult
+    func refreshQuota(_ account: Account) async throws -> Bool {
         if account.provider == "muse" {
             let response = try await sessions.nativeQuota(uuid: account.id)
             guard response["ok"] as? Bool == true else {
                 throw SessionError(message: response["error"] as? String ?? "额度未更新。")
             }
+            return (response["quota"] as? [String: Any])?["usageObserved"] as? Bool == true
         } else {
             let rows = try await sessions.refreshPageQuotas(provider: account.provider, fresh: true, accountID: account.id)
             guard ["updated", "unchanged"].contains(rows.first?["quota"] as? String ?? "") else {
                 throw SessionError(message: "网页额度未更新。")
             }
+            return true
         }
     }
 }
@@ -811,7 +814,9 @@ struct NativeManagerView: View {
                     let now = Date.now.timeIntervalSince1970 * 1_000
                     let stale = quota["stale"] as? Bool == true || last.map { now - $0 > 600_000 } == true ||
                         reset.map { $0 <= now } == true
-                    let syncStatus = stale ? "上次记录，待刷新" : "已同步"
+                    let syncStatus = quota["usageNotObserved"] as? Bool == true
+                        ? (last == nil ? "本次未观测到使用量" : "本次未观测到使用量，保留上次记录")
+                        : (stale ? "上次记录，待刷新" : "已同步")
                     LabeledContent("同步状态", value: syncStatus)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("同步状态")
@@ -825,8 +830,8 @@ struct NativeManagerView: View {
                 row("刷新额度", icon: "arrow.clockwise") {
                     manager.perform {
                         manager.notice = "正在查询额度…"
-                        try await manager.refreshQuota(account)
-                        manager.notice = "额度已更新。"
+                        let observed = try await manager.refreshQuota(account)
+                        manager.notice = observed ? "额度已更新。" : "本次未观测到额度使用量。"
                     }
                 }
             }

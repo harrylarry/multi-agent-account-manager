@@ -376,6 +376,7 @@ struct ManagerAccountFile {
         guard let payload = quota as? [String: Any] else {
             if var observation = accounts[index]["quotaObservation"] as? [String: Any] {
                 observation["stale"] = true
+                observation["usageNotObserved"] = nil
                 accounts[index]["quotaObservation"] = observation
             }
             return
@@ -384,22 +385,27 @@ struct ManagerAccountFile {
               let flag = payload["usageObserved"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
             throw SessionError(message: "额度响应无法核对。")
         }
+        if !flag.boolValue {
+            var observation = accounts[index]["quotaObservation"] as? [String: Any] ?? ["source": "native"]
+            observation["stale"] = true
+            observation["usageNotObserved"] = true
+            accounts[index]["quotaObservation"] = observation
+            return
+        }
         var observation: [String: Any] = ["source": "native", "stale": false,
             "checkedAtMs": Int64(Date.now.timeIntervalSince1970 * 1_000)]
         observation["window"] = payload["window"] as? String
         if let value = payload["resetsAtMs"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
            let resets = UInt64(value.stringValue), resets > 0 { observation["resetsAtMs"] = resets }
-        if flag.boolValue {
-            let text = "已用 \(percent)%"
-            observation["percentUsed"] = percent
-            accounts[index]["quotaText"] = text
-            accounts[index]["quotaPercent"] = 100 - Int(percent)
-            if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
-                if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
-                detail["planValue"] = text
-                detail["planUsedPercent"] = percent
-                accounts[index]["quotaDetail"] = detail
-            }
+        let text = "已用 \(percent)%"
+        observation["percentUsed"] = percent
+        accounts[index]["quotaText"] = text
+        accounts[index]["quotaPercent"] = 100 - Int(percent)
+        if var detail = accounts[index]["quotaDetail"] as? [String: Any] {
+            if let label = payload["tier"] as? String, !label.isEmpty { detail["planLabel"] = label }
+            detail["planValue"] = text
+            detail["planUsedPercent"] = percent
+            accounts[index]["quotaDetail"] = detail
         }
         accounts[index]["quotaObservation"] = observation
     }
