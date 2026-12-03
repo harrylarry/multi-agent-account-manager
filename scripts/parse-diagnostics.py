@@ -300,6 +300,7 @@ def failure_key(result, events):
 
 
 TRIAGE_ISSUES = {"DH-COOKIE": (41, 54), "DH-PLATFORM": (52,), "DH-DEVICE-ACCEPTANCE-INFRA": (52,),
+                 "DH-NOTIFY": (52,),
                  "DH-BACKUP": (41,), "DH-MUSE-AUTH": (42,), "DH-NOISE": (42,),
                  "DH-HARK-REST": (42,), "DH-MUSE-SUB": (42,), "DH-QUOTA": (42,),
                  "DH-PROXY-DNS": (41, 52), "DH-PROXY-SUB": (47,), "DH-FP-STREAM": (46,)}

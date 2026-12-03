@@ -1,4 +1,6 @@
 import json
+import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -50,6 +52,18 @@ class DiagnosticParserTest(unittest.TestCase):
     def parse(self, *flags):
         return subprocess.run([sys.executable, "-X", "utf8", str(PARSER), str(self.archive), *flags],
                               capture_output=True, text=True, encoding="utf-8")
+
+    def test_parser_allows_every_emitted_stage_kind_and_code(self):
+        recorder = PARSER.parents[1] / "swift-host" / "DiagnosticRecorder.swift"
+        source = recorder.read_text(encoding="utf-8")
+        parser = runpy.run_path(str(PARSER))
+        for swift_enum, allowlist in (("DiagnosticStage", "STAGES"), ("DiagnosticKind", "KINDS"),
+                                      ("DiagnosticCode", "CODES")):
+            with self.subTest(swift_enum=swift_enum):
+                declarations = source.split(f"enum {swift_enum}:", 1)[1].split("\n    var ", 1)[0].split("\n}", 1)[0]
+                cases = re.findall(r"^    case ([^\n]+)", declarations, re.MULTILINE)
+                names = {name.strip() for line in cases for name in line.split(",")}
+                self.assertEqual(names.difference(parser[allowlist]), set())
 
     def test_links_success_with_precise_rejection_and_omits_summary_text(self):
         self.write_zip()
@@ -148,6 +162,9 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("notificationSchedule/notificationScheduleRejected", result.stdout)
         self.assertIn("observed notificationSuppressedInForeground", result.stdout)
         self.assertNotIn("missing terminal evidence", result.stdout)
+        failures = json.loads(self.parse("--triage-json").stdout)["failures"]
+        notification = next(failure for failure in failures if failure["fingerprint"].startswith("DH-NOTIFY/"))
+        self.assertEqual(notification["relatedIssues"], [52])
 
     def test_refuses_extra_file_fields_and_mismatched_build(self):
         self.write_zip("../outside.txt")
