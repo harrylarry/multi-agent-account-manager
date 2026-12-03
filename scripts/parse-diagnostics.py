@@ -25,7 +25,8 @@ PROTOCOL_STAGES = {
 }
 STAGES = {
     **dict.fromkeys(NETWORK_STAGES, "DH-NETWORK"),
-    **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
+    **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput", "cookieFixtureWrite",
+                     "cookieFixtureReadback", "cookieFixtureScopeRejection", "cookieFixtureIsolation"), "DH-COOKIE"),
     **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
                      "backupRestoreCredentials", "backupRestoreCommit", "backupRestoreReadback",
                      "backupRestoreRollback", "backupRestoreStalePreview"), "DH-BACKUP"),
@@ -494,7 +495,7 @@ def describe(manifest, events):
         failure_index = next((i for i, event in enumerate(items) if event["kind"] == "failed"), len(items))
         success = next((event["stage"] for event in reversed(items[:failure_index])
                         if event["kind"] == "succeeded"), "UNOBSERVED")
-        if any(event["feature"] == "DH-COOKIE" for event in items):
+        if any(event["stage"] in ("previewTapped", "readInput", "decodeInput", "validateInput") for event in items):
             lines.append(f'  preview tap: {"observed" if entered else "unobserved"}')
         lines.append(f'  last successful stage: {success}')
         if failure_index < len(items):

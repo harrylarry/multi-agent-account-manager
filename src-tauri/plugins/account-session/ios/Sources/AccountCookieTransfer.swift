@@ -79,14 +79,23 @@ final class AccountCookiePage: NSObject, WKNavigationDelegate {
 
 @MainActor
 enum AccountCookieTransfer {
-  static func run(_ args: TransferProfileCookiesArgs) async throws -> [String: Any] {
-    let domains: [String]
-    switch args.provider {
-    case "muse": domains = ["muse.ai", "meta.com"]
-    case "hark": domains = ["hark.com"]
+  enum Rejection: LocalizedError {
+    case domainOutsideProvider
+
+    var errorDescription: String? { "系统无法保留 Cookie 属性，未写入" }
+  }
+
+  private static func domains(for provider: String) throws -> [String] {
+    switch provider {
+    case "muse": return ["muse.ai", "meta.com"]
+    case "hark": return ["hark.com"]
     default:
       throw SessionErrorForCookies(message: "不支持的登录态服务")
     }
+  }
+
+  static func run(_ args: TransferProfileCookiesArgs) async throws -> [String: Any] {
+    let domains = try domains(for: args.provider)
     guard let identifier = UUID(uuidString: args.uuid),
           !AccountSessionCoordinator.shared.isUuidActive(args.uuid) else {
       throw SessionErrorForCookies(message: "请关闭该账号会话后重试")
@@ -102,6 +111,23 @@ enum AccountCookieTransfer {
       )
       return ["count": count]
     }
+    let parked = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
+    let dataStore = parked ?? DataStoreRegistry.store(for: identifier)
+    guard dataStore.isPersistent, dataStore.identifier == identifier else {
+      throw SessionErrorForCookies(message: "无法确认账号 Cookie 存储归属")
+    }
+    return try await transfer(args, domains: domains, in: dataStore, hasOpenPage: parked != nil)
+  }
+
+  static func runInEphemeralStore(_ args: TransferProfileCookiesArgs, store: WKWebsiteDataStore) async throws -> [String: Any] {
+    guard !store.isPersistent, args.clipboardText == nil, args.clipboardCount == nil else {
+      throw SessionErrorForCookies(message: "隔离验证要求使用临时 Cookie 存储")
+    }
+    return try await transfer(args, domains: domains(for: args.provider), in: store, hasOpenPage: false)
+  }
+
+  private static func transfer(_ args: TransferProfileCookiesArgs, domains: [String], in dataStore: WKWebsiteDataStore,
+                               hasOpenPage: Bool) async throws -> [String: Any] {
     func allowed(_ domain: String) -> Bool {
       let host = domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
       return domains.contains { host == $0 || host.hasSuffix("." + $0) }
@@ -112,11 +138,6 @@ enum AccountCookieTransfer {
     }
     func sameSite(_ cookie: HTTPCookie) -> String? {
       cookie.sameSitePolicy?.rawValue ?? cookie.properties?[.sameSitePolicy] as? String
-    }
-    let parked = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
-    let dataStore = parked ?? DataStoreRegistry.store(for: identifier)
-    guard dataStore.isPersistent, dataStore.identifier == identifier else {
-      throw SessionErrorForCookies(message: "无法确认账号 Cookie 存储归属")
     }
     let store = dataStore.httpCookieStore
     func remove(_ cookie: HTTPCookie) async {
@@ -141,6 +162,7 @@ enum AccountCookieTransfer {
       var imported: [HTTPCookie] = []
       var keys = Set<String>()
       for entry in entries {
+        guard allowed(entry.domain) else { throw Rejection.domainOutsideProvider }
         var properties: [HTTPCookiePropertyKey: Any] = [
           .name: entry.name, .value: entry.value, .domain: entry.domain, .path: entry.path,
         ]
@@ -164,7 +186,7 @@ enum AccountCookieTransfer {
         let expiryPreserved = entry.expirationDate.map { expiry in
           candidate?.expiresDate.map { abs($0.timeIntervalSince1970 - expiry) <= 2 } ?? false
         } ?? true
-        guard allowed(entry.domain), let cookie = candidate, expiryPreserved,
+        guard let cookie = candidate, expiryPreserved,
               cookie.name == entry.name, cookie.value == entry.value,
               cookie.isSecure == entry.secure, cookie.isHTTPOnly == entry.httpOnly,
               entry.sameSite.map({ sameSite(cookie)?.lowercased() == $0.lowercased() }) ?? true,
@@ -174,8 +196,10 @@ enum AccountCookieTransfer {
         }
         imported.append(cookie)
       }
-      RecentAccountPages.discardProfile(args.uuid)
-      TaskWatcher.shared.forget(uuid: args.uuid)
+      if dataStore.isPersistent {
+        RecentAccountPages.discardProfile(args.uuid)
+        TaskWatcher.shared.forget(uuid: args.uuid)
+      }
       let page = try await openLocalPage(in: dataStore)
       defer { withExtendedLifetime(page) {} }
       let previous = await allCookies(in: store).filter { keys.contains(key($0)) }
@@ -184,7 +208,7 @@ enum AccountCookieTransfer {
       if actual.count == imported.count, imported.allSatisfy({ expected in
         actual.contains { matches($0, expected) }
       }) {
-        DataStoreRegistry.markCreated(args.uuid)
+        if dataStore.isPersistent { DataStoreRegistry.markCreated(args.uuid) }
         return ["count": imported.count]
       } else {
         for cookie in actual { await remove(cookie) }
@@ -197,7 +221,7 @@ enum AccountCookieTransfer {
       }
     }
 
-    let page = if parked == nil { try await openLocalPage(in: dataStore) } else { nil as WKWebView? }
+    let page = if !hasOpenPage { try await openLocalPage(in: dataStore) } else { nil as WKWebView? }
     defer { withExtendedLifetime(page) {} }
     let cookies = await allCookies(in: store).filter {
       allowed($0.domain) && ($0.expiresDate.map { $0 > Date() } ?? true)

@@ -32,7 +32,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-SECRETS-01 | M4 | 双账号槽钥匙串隔离和同签名访问验证，观察只记录分类及状态 |
 | DH-COOKIE-PREVIEW-01 | M1 | 人工触发正式预览，跨进程 ZIP 校验通过与外域拒绝 |
 | DH-COOKIE-PREVIEW-REJECTION-01 | M2 | 引擎调用正式预览并核查 `validateInput/domainOutsideProvider`，与通过路径独立出结果 |
-| DH-COOKIE-TRANSFER-01 | M4 | 隔离资料验证导入回读、失败回滚、导出确认和剪贴板到期 |
+| DH-COOKIE-TRANSFER-01 | M4 | 清单 v14 通过正式 Cookie 传输逻辑验证临时 WebKit 存储中的 Muse 双域导入、只读导出、混合外域拒绝和跨槽隔离。写后故障回滚、实际账号槽、剪贴板确认及到期保留独立验收。 |
 | DH-ACCOUNT-ISOLATION-01 | M4 | 真实测试槽和 WebKit/Keychain 归属、跨服务/重启及取消 |
 | DH-ACCOUNT-ROUTING-01 | M4 | 清单 v9 的隔离账号文件通过正式持久化入口检查跨账号和过期路由拒绝，核对未读状态及原文件内容。WebKit、Keychain 和真机隔离另验 |
 | DH-ACCOUNT-UI-01 | M4 | #57 已合入；新增及编辑支持按服务隔离的分组和设备、预设、自定义时区。精确 HEAD 的 Swift XCTest、XCUITest、诊断 ZIP 和正式编译已通过。正式签名环境的真实设置待验 |

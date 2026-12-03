@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 enum AcceptanceLocalSafety {
     static func plan() throws -> AcceptancePlan {
@@ -21,12 +22,62 @@ enum AcceptanceLocalSafety {
             AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
                 kind: .local, operation: { context in try checkAccountRouting(context) },
                 cleanup: { context in try removeFixture(context) }),
+            AcceptanceCase(id: "DH-COOKIE-TRANSFER-01", feature: "DH-COOKIE", issue: 41, version: 1,
+                kind: .local, timeout: .seconds(90), operation: { context in try await checkCookieTransfer(context) }),
         ]
         return AcceptancePlan(scenario: .localOnly, catalog: try AcceptanceCatalog(cases), selected: Set(cases.map(\.id)))
     }
 
     private static func fixtureDirectory(_ context: AcceptanceContext) -> URL {
         FileManager.default.temporaryDirectory.appending(path: "diehao-acceptance-\(context.traceID.uuidString)")
+    }
+
+    @MainActor
+    private static func checkCookieTransfer(_ context: AcceptanceContext) async throws -> AcceptanceVerdict {
+        let probe = DiagnosticProbe(accountID: nil, context: context)
+        let primary = WKWebsiteDataStore.nonPersistent()
+        let other = WKWebsiteDataStore.nonPersistent()
+        let original = ["muse.ai": "fixture-muse", "meta.com": "fixture-meta"]
+        let entries = original.sorted { $0.key < $1.key }.map { domain, value in
+            ManagerCookieCodec.Entry(name: "fixture", value: value, domain: domain,
+                                     path: "/", secure: true, httpOnly: false)
+        }
+
+        func transfer(in store: WKWebsiteDataStore, entries: [ManagerCookieCodec.Entry]? = nil,
+                      inspect: Bool = false) async throws -> [String: Any] {
+            var arguments: [String: Any] = ["uuid": context.traceID.uuidString, "provider": "muse", "inspect": inspect]
+            if let entries { arguments["cookies"] = try ManagerCookieCodec.rows(entries) }
+            let data = try JSONSerialization.data(withJSONObject: arguments)
+            let input = try JSONDecoder().decode(TransferProfileCookiesArgs.self, from: data)
+            return try await AccountCookieTransfer.runInEphemeralStore(input, store: store)
+        }
+
+        let written = try await probe.step(.cookieFixtureWrite, validates: { $0 == entries.count }) {
+            try await transfer(in: primary, entries: entries)["count"] as? Int
+        }
+        guard written == entries.count else { return .init(.fail, .assertion) }
+
+        let replacing = ManagerCookieCodec.Entry(name: "fixture", value: "fixture-replacement", domain: "muse.ai",
+                                                  path: "/", secure: true, httpOnly: false)
+        let foreign = ManagerCookieCodec.Entry(name: "fixture", value: "fixture-foreign", domain: "example.invalid",
+                                                path: "/", secure: true, httpOnly: false)
+        let rejected = try await probe.step(.cookieFixtureScopeRejection, validates: { $0 }) {
+            do { _ = try await transfer(in: primary, entries: [replacing, foreign]); return false }
+            catch AccountCookieTransfer.Rejection.domainOutsideProvider { return true }
+        }
+        let preserved = try await probe.step(.cookieFixtureReadback, validates: { $0 }) {
+            let result = try await transfer(in: primary)
+            guard let raw = result["cookieExportJson"] as? String else { return false }
+            let cookies = try ManagerCookieCodec.parse(raw, provider: "muse")
+            return cookies.count == original.count && cookies.allSatisfy {
+                let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                return $0.name == "fixture" && $0.path == "/" && $0.secure && original[domain] == $0.value
+            }
+        }
+        let isolated = try await probe.step(.cookieFixtureIsolation, validates: { $0 == 0 }) {
+            try await transfer(in: other, inspect: true)["count"] as? Int
+        }
+        return verdict(rejected && preserved && isolated == 0)
     }
 
     private static func removeFixture(_ context: AcceptanceContext) throws {

@@ -52,6 +52,7 @@ final class AcceptanceEngineTests: XCTestCase {
         let expected: Set<String> = [
             "DH-SEND-LEDGER-01", "DH-ROOM-CLEANUP-LOCAL-01", "DH-RECONCILE-MATCH-01",
             "DH-BACKUP-CODEC-01", "DH-BACKUP-RESTORE-LOCAL-01", "DH-ACCOUNT-ROUTING-01",
+            "DH-COOKIE-TRANSFER-01",
         ]
         XCTAssertEqual(plan.selected, expected)
         XCTAssertEqual(run.results.count, expected.count)

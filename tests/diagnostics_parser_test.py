@@ -89,6 +89,17 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_cookie_fixture_readback_is_not_misclassified_as_a_preview(self):
+        template = self.events[0]
+        self.events = [dict(template, stage=stage, kind="succeeded") for stage in (
+            "cookieFixtureWrite", "cookieFixtureScopeRejection", "cookieFixtureReadback", "cookieFixtureIsolation"
+        )]
+        self.write_zip()
+        result = self.parse()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("last successful stage: cookieFixtureIsolation", result.stdout)
+        self.assertNotIn("preview tap", result.stdout)
+
     def test_gateway_substage_takes_precedence_over_parent_failure(self):
         template = self.events[0]
         self.events = [dict(template, feature="DH-NOISE", stage=stage, kind=kind, **details)
