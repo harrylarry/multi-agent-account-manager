@@ -135,6 +135,37 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "accounts.json")
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let scopedMain = "hark-fixture-main"
+        let scope = ManagerSendLedger.digest(scopedMain)
+        let otherScope = ManagerSendLedger.digest("other-fixture-main")
+        let ledger = ManagerSendLedger(accountFile: file)
+
+        let old = try ledger.begin(account: account, kind: .harkVerified, text: "legacy", conversation: "new")
+        try ledger.transition(old.sendID, to: .inFlight, conversation: "legacy-project")
+        try ledger.transition(old.sendID, to: .confirmed)
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+
+        let proof = try ledger.begin(account: account, kind: .harkVerified, text: "scoped", conversation: "new",
+                                     harkMainDigest: scope)
+        try ledger.transition(proof.sendID, to: .inFlight, conversation: "isolated-project")
+        XCTAssertFalse(ledger.hasHarkIsolationProof(account: account, mainDigest: scope))
+        try ledger.transition(proof.sendID, to: .confirmed)
+
+        let restarted = ManagerSendLedger(accountFile: file)
+        XCTAssertTrue(restarted.hasHarkIsolationProof(account: account, mainDigest: scope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: account, mainDigest: otherScope))
+        XCTAssertFalse(restarted.hasHarkIsolationProof(account: other, mainDigest: scope))
+        let journal = try String(contentsOf: root.appending(path: "send-ledger.json"), encoding: .utf8)
+        XCTAssertFalse(journal.contains(scopedMain))
+    }
+
+    @MainActor
     func testLegacySendLedgerRemovesRoomEntriesAndPreservesOrdinaryUnknown() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -116,7 +116,7 @@ struct HarkAccountReader {
         }
     }
 
-    private func mainID() async throws -> String {
+    func mainID() async throws -> String {
         let raw = try await read("/conversations/main", items: [URLQueryItem(name: "timezone", value: timezone)])
         let row = raw as? [String: Any] ?? [:]
         guard let main = Self.projectID(row) ?? ((row["main"] as? [String: Any])?["id"] as? String),
@@ -264,9 +264,12 @@ struct HarkAccountReader {
         try await readJSON(path, items: items).value
     }
 
-    func allocateConversation(beforeAllocation: @MainActor () throws -> Void) async throws -> String {
+    func allocateConversation(expectedMain: String? = nil, beforeAllocation: @MainActor () throws -> Void) async throws -> String {
         let previous = try Self.projects(await read("/conversations"))
         let main = try await mainID()
+        guard expectedMain == nil || expectedMain == main else {
+            throw SessionError(message: "Hark 主会话已变化，尚未新建隔离会话")
+        }
         let title = "新对话 " + UUID().uuidString.prefix(8).lowercased()
         try await beforeAllocation()
         try Task.checkCancellation()
