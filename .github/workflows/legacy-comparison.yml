@@ -1,4 +1,4 @@
-name: Issue 52 formal quota and approval integration
+name: Issue 52 formal quota and backup regression
 
 on:
   push:
@@ -12,11 +12,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 9210e2ec6809751232428544c0e616f3a623396b
+  REVIEWED_SHA: aad1eefbbce6c6eefa9d83627d1c31d310f06d22
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
-  quota-and-approval:
+  quota-and-backup:
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
@@ -25,7 +25,7 @@ jobs:
           ref: ${{ env.REVIEWED_SHA }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Exercise changed quota and approval paths against isolated fixtures
+      - name: Verify quota retention and restored proxy identity against isolated fixtures
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
@@ -42,16 +42,13 @@ jobs:
           device=$(bash "$helper" "$project" DiehaoManager x86_64)
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testQuotaKeepsNativeObservationAndRejectsStaleRouting \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testMuseFlightQuotaPersistsWithoutNumericTypeCoercion \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testApprovalHardDenyAppliesToListAndWriteRevalidation \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation \
             -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
             DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: formal-quota-approval-xcresult
+          name: formal-quota-backup-xcresult
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
