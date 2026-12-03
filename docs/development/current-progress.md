@@ -2,7 +2,7 @@
 
 ## 交付收口
 
-正式产品集中候选 `e145422` 已固定源码及构建流程，包含前台代理订阅、跨服务搜索、通知、Hark 回复归属与断线恢复、Muse 审批和隔离指纹、Cookie 属性保留及备份预览。正式标识的 Swift 回归、旧管理页对照及未签名设备构建在该提交上执行。正式签名、日用原容器覆盖、授权业务写入和发布各自保留独立门禁。[候选源码](https://github.com/harrylarry/multi-agent-account-manager/commit/e145422) · [集中验证](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512)
+正式产品集中候选 `e145422` 包含前台代理订阅、跨服务搜索、通知、Hark 回复归属与断线恢复、Muse 审批和隔离指纹、Cookie 属性保留及备份预览。固定提交的原生 Swift、UIKit、旧管理页、协议回放和正式标识未签名设备构建均通过。已下载验证 IPA 的源码 SHA、正式 Bundle ID、显示名、arm64、iOS 26.0 和哈希。此候选使用 `0.2.1` Build `2` 用于集成取证。正式签名、日用原容器覆盖、授权业务写入和发布各自保留独立门禁。新增的额度回退和审批终态校验保存在后续验证树 `9210e2e`。[集中验证](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512) · [已验证 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512/artifacts/15711579022) · [后续验证树](https://github.com/harrylarry/multi-agent-account-manager/commit/9210e2e)
 
 正式主线为 `1b5b571`。#61 发送前持久记账、#63 备份范围与凭据读回、#58 前台到期刷新与失败保留代理池均已按授权合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，正式候选完整签名真机验收 0/30。此次合入推进代理订阅行，仍缺真实订阅样本的正式验证。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送安全](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份安全](https://github.com/harrylarry/multi-agent-account-manager/pull/63) · [代理订阅](https://github.com/harrylarry/multi-agent-account-manager/pull/58)
 
