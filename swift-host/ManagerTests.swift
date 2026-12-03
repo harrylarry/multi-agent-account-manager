@@ -587,7 +587,7 @@ final class ManagerTests: XCTestCase {
         XCTAssertTrue(syncStatus.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(syncStatus.value as? String, "已同步")
         refresh.tap()
-        XCTAssertTrue(app.staticTexts["额度查询超时。"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["本次未观测到额度使用量。"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["已用 27%"].exists)
         let stale = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "上次记录，待刷新"),
             object: syncStatus)
