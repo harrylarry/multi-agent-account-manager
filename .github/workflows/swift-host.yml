@@ -33,10 +33,33 @@ jobs:
   diagnostics-parser:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      product_required: ${{ steps.scope.outputs.product_required }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Classify product checks conservatively
+        id: scope
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          required=true
+          files="$RUNNER_TEMP/swift-ci-paths"
+          if [[ -n "$PR_BASE" ]] && git diff --name-only --no-renames -z "$PR_BASE" HEAD > "$files"; then
+            required=$(python3 - "$files" <<'PY'
+          import sys
+          from pathlib import Path
+
+          tooling = {b"scripts/parse-diagnostics.py", b"tests/diagnostics_parser_test.py", b"AGENTS.md"}
+          changed = [path for path in Path(sys.argv[1]).read_bytes().split(b"\0") if path]
+          tooling_only = changed and all(path in tooling or path.startswith(b"docs/") for path in changed)
+          print("false" if tooling_only else "true")
+          PY
+            )
+          fi
+          echo "product_required=$required" >> "$GITHUB_OUTPUT"
       - run: python3 tests/diagnostics_parser_test.py
   diagnostics-device-compile:
     if: github.event_name == 'pull_request' && github.head_ref == 'feat/issue-52-m1-diagnostics'
@@ -60,10 +83,12 @@ jobs:
           test "$(lipo -archs "$app/DiehaoManager")" = arm64
           test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$(git rev-parse HEAD)"
   original-tauri-ipa:
-    if: github.event_name == 'pull_request'
+    needs: diagnostics-parser
+    if: ${{ !cancelled() && needs.diagnostics-parser.outputs.product_required != 'false' && github.event_name == 'pull_request' }}
     uses: ./.github/workflows/ios.yml
   original-rust:
-    if: github.event_name == 'pull_request'
+    needs: diagnostics-parser
+    if: ${{ !cancelled() && needs.diagnostics-parser.outputs.product_required != 'false' && github.event_name == 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -76,7 +101,8 @@ jobs:
       - run: npm run build
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
   native-manager:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    needs: diagnostics-parser
+    if: ${{ !cancelled() && needs.diagnostics-parser.outputs.product_required != 'false' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration' || github.head_ref == 'feat/issue-52-m2-engine' || github.ref_name == 'feat/issue-52-m2-engine') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 45 || 30 }}
     strategy:
@@ -328,7 +354,8 @@ jobs:
           if-no-files-found: ignore
 
   original-manager-regression:
-    if: github.event_name == 'pull_request'
+    needs: diagnostics-parser
+    if: ${{ !cancelled() && needs.diagnostics-parser.outputs.product_required != 'false' && github.event_name == 'pull_request' }}
     runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     strategy:
