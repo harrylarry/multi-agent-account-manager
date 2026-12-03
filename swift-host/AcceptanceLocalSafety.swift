@@ -22,7 +22,7 @@ enum AcceptanceLocalSafety {
             AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
                 kind: .local, operation: { context in try checkAccountRouting(context) },
                 cleanup: { context in try removeFixture(context) }),
-            AcceptanceCase(id: "DH-COOKIE-TRANSFER-01", feature: "DH-COOKIE", issue: 41, version: 1,
+            AcceptanceCase(id: "DH-COOKIE-TRANSFER-LOCAL-01", feature: "DH-COOKIE", issue: 41, version: 1,
                 kind: .local, timeout: .seconds(90), operation: { context in try await checkCookieTransfer(context) }),
         ]
         return AcceptancePlan(scenario: .localOnly, catalog: try AcceptanceCatalog(cases), selected: Set(cases.map(\.id)))

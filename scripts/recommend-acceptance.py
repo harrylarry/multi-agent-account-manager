@@ -9,6 +9,9 @@ import sys
 
 # Separate automatic fixture work from cases requiring authorization, hardware or independent observation.
 RULES = (
+    (("swift-host/AcceptanceLocalSafety.swift", "swift-host/ManagerCookieCodec.swift",
+      "src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift"),
+     ("DH-COOKIE-TRANSFER-LOCAL-01",), ("DH-COOKIE-TRANSFER-01",)),
     (("swift-host/Acceptance*.swift", "swift-host/Diagnostic*.swift", "swift-host/project.yml",
       "scripts/parse-diagnostics.py", ".github/workflows/swift-host.yml"),
      ("DH-COOKIE-PREVIEW-01", "DH-COOKIE-PREVIEW-REJECTION-01", "DH-ENGINE-CLEANUP-01", "DH-ENGINE-QUARANTINE-01"),

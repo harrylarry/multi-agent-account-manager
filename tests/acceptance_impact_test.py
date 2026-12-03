@@ -7,6 +7,12 @@ RECOMMEND = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" /
 
 
 class AcceptanceImpactTest(unittest.TestCase):
+    def test_cookie_transfer_fixture_does_not_replace_device_regression(self):
+        result = RECOMMEND(["src-tauri/plugins/account-session/ios/Sources/AccountCookieTransfer.swift"])
+        self.assertEqual(result["localFixtures"], ["DH-COOKIE-TRANSFER-LOCAL-01"])
+        self.assertEqual(result["gatedCases"], ["DH-COOKIE-TRANSFER-01"])
+        self.assertEqual(result["unmappedPaths"], [])
+
     def test_ledger_change_includes_send_and_upgrade_without_auto_write(self):
         result = RECOMMEND(["swift-host/ManagerSendLedger.swift"])
         self.assertEqual(result["localFixtures"].count("DH-SEND-LEDGER-01"), 1)
