@@ -5,6 +5,7 @@ on:
     branches:
       - 'fix/swift-host-account-refresh'
       - 'feat/issue-52-m2-engine'
+      - 'verify/issue-52-delivery'
   pull_request:
     paths:
       - 'src/**'
@@ -40,7 +41,7 @@ jobs:
           persist-credentials: false
       - run: python3 tests/diagnostics_parser_test.py
   muse-fingerprint-replay:
-    if: github.event_name == 'pull_request' && github.head_ref == 'fix/issue-46-muse-sample-isolation'
+    if: github.head_ref == 'fix/issue-46-muse-sample-isolation' || github.ref_name == 'verify/issue-52-delivery'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -340,7 +341,7 @@ jobs:
           if-no-files-found: ignore
 
   original-manager-regression:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref_name == 'verify/issue-52-delivery'
     runs-on: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     strategy:
