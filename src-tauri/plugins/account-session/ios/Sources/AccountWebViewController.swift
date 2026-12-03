@@ -520,6 +520,24 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       // simulator load it in the visible view after presentation completes.
       webView.isHidden = false
       Task { @MainActor [weak self] in
+        // The fixture verifies real cookies in the account's assigned store.
+        // WebKit may expose that store before the visible blank document commits.
+        let cookies: [HTTPCookie]? = await withCheckedContinuation { continuation in
+          var completed = false
+          func finish(_ result: [HTTPCookie]?) {
+            guard !completed else { return }
+            completed = true
+            continuation.resume(returning: result)
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 5) { finish(nil) }
+          store.getAllCookies { finish($0) }
+        }
+        guard let owner = self, owner.ownsMainView(webView, spec: spec) else { return }
+        if let cookies {
+          AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+          refresh(cookies)
+          return
+        }
         for _ in 0..<3 {
           guard let self, self.ownsMainView(webView, spec: spec) else { return }
           do {
