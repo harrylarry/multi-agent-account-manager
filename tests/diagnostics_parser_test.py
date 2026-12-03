@@ -361,6 +361,21 @@ class DiagnosticParserTest(unittest.TestCase):
         self.events = [started, dict(started, timestamp=1100, kind="succeeded")]
         self.write_zip(run=run)
         self.assertEqual(json.loads(self.parse("--triage-json").stdout)["results"][0]["eventEvidenceGaps"], [])
+        contract = ("--require-device-bundle", "com.ldjx.test", "--require-pass", result["testID"])
+        self.assertIn("does not declare device execution", self.parse(*contract).stderr)
+        self.manifest["executionEnvironment"] = "device"
+        self.write_zip(run=run)
+        self.assertEqual(self.parse(*contract).returncode, 0)
+        wrong_bundle = self.parse("--require-device-bundle", "com.ldjx.formal", "--require-pass", result["testID"])
+        self.assertNotEqual(wrong_bundle.returncode, 0)
+        self.assertIn("Device bundle ID mismatch", wrong_bundle.stderr)
+        self.events = [started]
+        self.write_zip(run=run)
+        self.assertIn("Missing linked PASS evidence", self.parse(*contract).stderr)
+        self.events += [dict(started, timestamp=1100, kind="succeeded"),
+                        dict(started, timestamp=1101, kind="failed", code="acceptanceFailed")]
+        self.write_zip(run=run)
+        self.assertIn("Missing linked PASS evidence", self.parse(*contract).stderr)
 
         result.update(outcome="UNVERIFIED", reason="interruption")
         self.events = [started]

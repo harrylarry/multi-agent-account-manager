@@ -517,6 +517,10 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--require-sha", help="Require the exporter and every recorded event to match this commit")
     parser.add_argument("--require-catalog", type=int, help="Require the same test catalog version throughout the report")
+    parser.add_argument("--require-device-bundle", metavar="BUNDLE_ID",
+                        help="Require iPhone execution metadata and this bundle ID throughout the report")
+    parser.add_argument("--require-pass", action="append", default=[], metavar="TEST_ID",
+                        help="Require a passed case with linked start and verdict events; may be repeated")
     parser.add_argument("--expect-cookie-preview", action="store_true",
                         help="Require complete, distinct success and rejected-domain preview traces")
     parser.add_argument("--triage-json", action="store_true",
@@ -531,7 +535,8 @@ def main():
             planned, seen, reports = load_batch(args.archive)
             missing = [item for item in planned if item not in seen]
             for manifest, events in reports:
-                verify_build(manifest, events, args.require_sha, args.require_catalog)
+                verify_build(manifest, events, args.require_sha, args.require_catalog, args.require_device_bundle)
+            require_linked_passes(reports, args.require_pass)
             if args.triage_json:
                 print(json.dumps({"schemaVersion": 1, "unrecordedScenarios": missing,
                                   "reports": [triage(manifest, events) for manifest, events in reports]}, indent=2))
@@ -543,7 +548,8 @@ def main():
                 print(describe(manifest, events))
             return 0
         manifest, events = load_report(args.archive)
-        verify_build(manifest, events, args.require_sha, args.require_catalog)
+        verify_build(manifest, events, args.require_sha, args.require_catalog, args.require_device_bundle)
+        require_linked_passes([(manifest, events)], args.require_pass)
         if args.expect_cookie_preview:
             traces = {}
             for event in events:
@@ -568,15 +574,38 @@ def main():
     return 0
 
 
-def verify_build(manifest, events, sha, catalog):
+def verify_build(manifest, events, sha, catalog, device_bundle=None):
     builds = [manifest["build"], *(event["build"] for event in events)]
     if "acceptanceRun" in manifest:
         builds.append(manifest["acceptanceRun"]["build"])
-    if sha:
+    if sha is not None:
         matches(sha, r"[0-9a-f]{40}")
         require(all(info.get("gitSHA") == sha for info in builds), "Build SHA mismatch")
     if catalog is not None:
         require(all(info["testCatalogVersion"] == catalog for info in builds), "Test catalog version mismatch")
+    if device_bundle is not None:
+        require(manifest["executionEnvironment"] == "device", "Report does not declare device execution")
+        require(all(info["bundleID"] == device_bundle for info in builds), "Device bundle ID mismatch")
+
+
+def require_linked_passes(reports, test_ids):
+    remaining = set(test_ids)
+    if not remaining:
+        return
+    for test_id in remaining:
+        matches(test_id, r"DH-[A-Z0-9-]{1,80}")
+    for manifest, events in reports:
+        records = {}
+        for event in events:
+            if event["stage"] == "acceptanceCase":
+                records.setdefault(event["traceID"], []).append(event["kind"])
+        for case in manifest.get("acceptanceRun", {}).get("results", ()):
+            if case["testID"] not in remaining or case["outcome"] != "PASS" or case["cleanupFailed"] or "startedAt" not in case:
+                continue
+            trace = identifier(case["traceID"])
+            if records.get(trace) == ["started", "succeeded"]:
+                remaining.remove(case["testID"])
+    require(not remaining, "Missing linked PASS evidence for " + ", ".join(sorted(remaining)))
 
 
 if __name__ == "__main__":
