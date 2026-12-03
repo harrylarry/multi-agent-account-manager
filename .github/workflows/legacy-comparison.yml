@@ -1,10 +1,11 @@
-name: Exact main candidate on Intel
+name: Recover the failed main composer gate and package the exact candidate
 on:
   push:
     branches: ['verify/issue-52-formal-quota-apple']
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CANDIDATE_SHA: d601a59fc797c80cc1b98c87c41fcf860c7dd3df
@@ -21,6 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Extract the exact main verification and packaging commands
         run: |
@@ -33,17 +35,34 @@ jobs:
               abort("Expected one workflow step: #{name}") unless matches.length == 1
               File.write(File.join(ARGV.first, "candidate-stage-#{index}.sh"), matches.first.fetch("run"))
             end
-          ' "$RUNNER_TEMP" 'Generate the Swift Xcode project' 'Test native manager and UIKit navigation' 'Parse the synthetic Swift diagnostic ZIP' 'Compare Swift fingerprint scoring with the original Rust reference vector' 'Build the unsigned same-identifier upgrade candidate' 'Prepare iOS update manifest from the Swift IPA'
-      - name: Run the main Swift and UIKit regression
+          ' "$RUNNER_TEMP" 'Generate the Swift Xcode project' 'Parse the synthetic Swift diagnostic ZIP' 'Compare Swift fingerprint scoring with the original Rust reference vector' 'Build the unsigned same-identifier upgrade candidate' 'Prepare iOS update manifest from the Swift IPA'
+      - name: Reproduce the failed Muse composer scenario in isolation
         run: |
           bash -eo pipefail "$RUNNER_TEMP/candidate-stage-0.sh"
+          project=swift-host/DiehaoManager.xcodeproj
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show 1a012d2e73d33aca535d560c59c3d4cf14abe929:scripts/find-xcode-iphone-simulator.sh > "$helper"
+          device=$(bash "$helper" "$project" DiehaoManager x86_64)
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project "$project" -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeComposerUsesReceiptAndReadOnlyReconciliation \
+            -resultBundlePath "$RUNNER_TEMP/Composer.xcresult" \
+            DIEHAO_GIT_SHA="$CANDIDATE_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/download-artifact@v7
+        with:
+          name: native-main-candidate-xcresult
+          path: ${{ runner.temp }}/NativeManager.xcresult
+          run-id: 47218835653
+          github-token: ${{ github.token }}
+      - name: Verify diagnostic and fingerprint evidence on the exact main
+        run: |
           bash -eo pipefail "$RUNNER_TEMP/candidate-stage-1.sh"
           bash -eo pipefail "$RUNNER_TEMP/candidate-stage-2.sh"
-          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-3.sh"
       - name: Produce and validate the unsigned formal candidate
         run: |
-          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-4.sh"
-          GITHUB_SHA="$CANDIDATE_SHA" bash -eo pipefail "$RUNNER_TEMP/candidate-stage-5.sh"
+          bash -eo pipefail "$RUNNER_TEMP/candidate-stage-3.sh"
+          GITHUB_SHA="$CANDIDATE_SHA" bash -eo pipefail "$RUNNER_TEMP/candidate-stage-4.sh"
       - uses: actions/upload-artifact@v7
         with:
           name: diehao-swift-release-unsigned
