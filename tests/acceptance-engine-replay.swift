@@ -53,5 +53,60 @@ struct AcceptanceEngineReplay {
         }
         precondition(finished >= future && recovered.results[0].outcome == .unverified)
         precondition(recovered.results[0].reason == .interruption)
+        try await checkWriteFailure(in: root.appending(path: "write-failure"), independent: independent)
+    }
+
+    private static func checkWriteFailure(in root: URL, independent: AcceptanceCase) async throws {
+        let directory = root.appending(path: "runs")
+        let saved = root.appending(path: "saved-runs")
+        let ready = OperationStarted()
+        let account = AcceptanceResource.account(UUID())
+        let active = AcceptanceCase(id: "DH-ACTIVE", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, resources: [account], operation: { _ in
+                await ready.signal()
+                try await Task.sleep(for: .seconds(20))
+                return .init(.pass)
+            })
+        let preventWrite = AcceptanceCase(id: "DH-PREVENT-WRITE", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, operation: { _ in
+                await ready.wait()
+                try FileManager.default.moveItem(at: directory, to: saved)
+                try Data([0]).write(to: directory)
+                return .init(.pass)
+            })
+        let follower = AcceptanceCase(id: "DH-FOLLOWER", feature: "DH-DIAG", issue: 52, version: 1,
+            kind: .local, resources: [account], operation: { _ in .init(.pass) })
+        let catalog = try AcceptanceCatalog([active, preventWrite, follower, independent])
+        let engine = AcceptanceEngine(catalog: catalog, store: AcceptanceStore(directory: directory))
+        do {
+            _ = try await engine.run(selecting: [active.id, preventWrite.id])
+            preconditionFailure("The unavailable journal should cause the run to throw")
+        } catch {
+            precondition(FileManager.default.fileExists(atPath: saved.path))
+        }
+
+        try FileManager.default.removeItem(at: directory)
+        try FileManager.default.moveItem(at: saved, to: directory)
+        let run = try await engine.run(selecting: [follower.id, independent.id])
+        let results = Dictionary(uniqueKeysWithValues: run.results.map { ($0.testID, $0) })
+        precondition(results[follower.id]?.outcome == .blocked && results[follower.id]?.reason == .cleanup)
+        precondition(results[follower.id]?.startedAt == nil)
+        precondition(results[independent.id]?.outcome == .pass)
+    }
+}
+
+private actor OperationStarted {
+    private var started = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func signal() {
+        started = true
+        waiter?.resume()
+        waiter = nil
+    }
+
+    func wait() async {
+        if started { return }
+        await withCheckedContinuation { waiter = $0 }
     }
 }
