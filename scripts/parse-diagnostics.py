@@ -328,7 +328,8 @@ def retests(run):
     eligible = [result for result in run["results"] if result["kind"] in ("local", "remoteRead")]
     selected = {result["testID"] for result in eligible if result["outcome"] == "FAIL"}
     while True:
-        expanded = selected | {result["testID"] for result in eligible if selected.intersection(result["blockingTests"])}
+        expanded = selected | {result["testID"] for result in eligible if result["blockingTests"]
+                               and selected.issuperset(result["blockingTests"])}
         if expanded == selected:
             return sorted(selected)
         selected = expanded
