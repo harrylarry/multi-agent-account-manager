@@ -12,107 +12,72 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 07e7b8fbab3bd5d43f275d458c28f5d941ae5f1c
+  REVIEWED_SHA: 0aad77354819acbd477d53528917efd07b28d9e5
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
-  formal-iphoneos:
+  native-manager-ui:
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REVIEWED_SHA }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Compile unsigned iPhoneOS app and verify formal identity
+      - name: Run the native UI against isolated fixture accounts
         run: |
           test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate --spec swift-host/project.yml
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/Delivery" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager DIEHAO_GIT_SHA="$REVIEWED_SHA" build
-          app="$RUNNER_TEMP/Delivery/Build/Products/Release-iphoneos/DiehaoManager.app"
-          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ldjx.accountmanager
-          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$REVIEWED_SHA"
-          test "$(lipo -archs "$app/DiehaoManager")" = arm64
-
-  original-manager-regression:
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    name: Original manager offline session regression
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ env.REVIEWED_SHA }}
-      - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test && npm run build:swift-manager
-      - name: Build and exercise the original manager comparison
-        env:
-          LEGACY_TESTS: testOriginalSessionsCacheAndForegroundUnread
-        run: |
-          set -o pipefail
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
-          command -v xcodegen >/dev/null || brew install xcodegen
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("swift-host/project.yml")
-          spec = path.read_text()
-          entry = "      - App.swift\n"
-          assert spec.count(entry) == 1
-          spec = spec.replace(entry, entry + "      - path: Assets\n        type: folder\n        buildPhase: resources\n")
-          spec = spec.replace("DEBUG DIEHAO_SESSION_TESTS", "DEBUG DIEHAO_SESSION_TESTS DIEHAO_ORIGINAL_MANAGER")
-          spec = spec.replace('"ARCHS[sdk=iphonesimulator*]": arm64', '"ARCHS[sdk=iphonesimulator*]": x86_64')
-          path.with_name("project-original-test.yml").write_text(spec)
-          PY
-          xcodegen generate --spec swift-host/project-original-test.yml
+          spec=swift-host/project-intel-simulator.yml
+          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
+              swift-host/project.yml > "$spec"
+          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
+          xcodegen generate --spec "$spec"
+          project=swift-host/DiehaoManager.xcodeproj
           helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
           git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
-          device=$(bash "$helper" swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
-          read -r -a methods <<< "$LEGACY_TESTS"
-          tests=()
-          for method in "${methods[@]}"; do
-            tests+=("-only-testing:DiehaoManagerTests/ManagerTests/$method")
-          done
-          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+          device=$(bash "$helper" "$project" DiehaoManager x86_64)
+          prefix=DiehaoManagerTests/ManagerTests
+          xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            "${tests[@]}" \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
-            2>&1 | tee "$RUNNER_TEMP/OriginalManager.log"
-      - name: Annotate the original manager failures
-        if: failure()
+            -only-testing:DiehaoManagerCoreTests \
+            -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
+            -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
+            -only-testing:"$prefix/testNativeAccountRefreshProgressQuotaAndUnread" \
+            -only-testing:"$prefix/testNativeNavigationAndSettings" \
+            -only-testing:"$prefix/testNativeDiagnosticPreview" \
+            -only-testing:"$prefix/testNativeComposerUsesReceiptAndReadOnlyReconciliation" \
+            -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
+            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - name: Parse the synthetic Swift diagnostic ZIP
         run: |
-          result="$RUNNER_TEMP/OriginalManager.xcresult"
-          xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/original-summary.json" || true
-          python3 - "$RUNNER_TEMP" <<'PY'
-          import json, pathlib, re, sys
+          output="$RUNNER_TEMP/DiagnosticFixture"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/NativeManager.xcresult" --output-path "$output"
+          python3 - "$output" "$(git rev-parse HEAD)" <<'PY'
+          import pathlib, subprocess, sys, zipfile
           root = pathlib.Path(sys.argv[1])
-          summary = root / "original-summary.json"
-          failures = json.loads(summary.read_text()).get("testFailures", []) if summary.exists() and summary.stat().st_size else []
-          for failure in failures[:12]:
-              text = f'{failure.get("testIdentifier", "Test")}: {failure.get("failureText", "failed")}'
-              message = " ".join(text.splitlines())[:300].replace("%", "%25")
-              print(f"::error::{message}")
-          log = root / "OriginalManager.log"
-          if not failures and log.exists():
-              lines = (line for line in log.read_text(errors="replace").splitlines()
-                       if re.search(r"\.swift:\d+:(?:\d+:)?\s*error:|^xcodebuild: error:", line))
-              for line in list(dict.fromkeys(lines))[:12]:
-                  print("::error::" + line[:300].replace("%", "%25"))
+          files = {"manifest.json", "summary.md", "events.jsonl"}
+          reports = {}
+          for path in root.rglob("*"):
+              if path.is_file() and zipfile.is_zipfile(path):
+                  with zipfile.ZipFile(path) as candidate:
+                      entries = set(candidate.namelist())
+                  if entries == files or entries == files | {"test-results.json"}:
+                      reports.setdefault(len(entries), []).append(path)
+          if any(len(reports.get(size, [])) != 1 for size in (3, 4)):
+              sys.exit("Expected one daily ZIP and one acceptance ZIP")
+          for size, fixtures in reports.items():
+              flags = ["--expect-cookie-preview"] if size == 3 else []
+              subprocess.run([sys.executable, "scripts/parse-diagnostics.py", str(fixtures[0]),
+                              "--require-sha", sys.argv[2], *flags], check=True)
           PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: original-manager-offline-session
-          path: ${{ runner.temp }}/OriginalManager.xcresult
+          name: pr-58-native-manager-xcresult
+          path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
