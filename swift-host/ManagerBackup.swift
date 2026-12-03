@@ -246,18 +246,30 @@ extension ManagerSessions {
     }
 
     func backupPreview(encrypted: String, password: String) async throws -> [String: Any] {
+        let trace = DiagnosticTrace()
+        defer { finishIncompleteBackupTrace(trace) }
+        trace.start(.backupPreviewDecode)
         let backup = try await Task.detached(priority: .userInitiated) {
             try ManagerBackupCodec.decrypt(encrypted, password: password)
         }.value
+        try Task.checkCancellation()
+        trace.start(.backupPreviewPlan)
         let profiles = try managedProxyProfiles(for: backup)
-        return try ManagerAccountFile.load(accountFile).backupPreview(backup, encrypted: encrypted, managedProxyProfiles: profiles)
+        let preview = try ManagerAccountFile.load(accountFile).backupPreview(backup, encrypted: encrypted, managedProxyProfiles: profiles)
+        trace.finish(.succeeded)
+        return preview
     }
 
     func restoreBackup(encrypted: String, password: String, checksum: String,
                        overwrite: Bool, confirmedCredentials: Bool) async throws -> [String: Any] {
+        let trace = DiagnosticTrace()
+        defer { finishIncompleteBackupTrace(trace) }
+        trace.start(.backupRestoreDecode)
         let backup = try await Task.detached(priority: .userInitiated) {
             try ManagerBackupCodec.decrypt(encrypted, password: password)
         }.value
+        try Task.checkCancellation()
+        trace.start(.backupRestorePlan)
         let credentials = backup.credentials ?? []
         guard credentials.isEmpty || confirmedCredentials else {
             throw SessionError(message: "请从文件重新预览并确认本次凭据恢复范围")
@@ -282,6 +294,7 @@ extension ManagerSessions {
             var prepared = file
             try apply(&prepared)
             if staged.isEmpty {
+                trace.start(.backupRestoreCommit)
                 file = prepared
                 return
             }
@@ -294,6 +307,7 @@ extension ManagerSessions {
         }
 
         if !staged.isEmpty {
+            trace.start(.backupRestoreCredentials)
             for item in staged { try beginProfileWork(item.uuid) }
             do {
                 for item in staged {
@@ -306,19 +320,41 @@ extension ManagerSessions {
                         }
                     }
                 }
+                trace.start(.backupRestoreCommit)
                 try ManagerSnapshot.editFile(accountFile) { file in
                     try apply(&file)
                     for item in staged { file.finishRemoval(id: item.uuid) }
                 }
             } catch {
                 for item in staged { endProfileWork(item.uuid) }
-                try? await resumePendingCleanup()
+                finishIncompleteBackupTrace(trace)
+                trace.start(.backupRestoreRollback)
+                do {
+                    try await resumePendingCleanup()
+                    let pending = try ManagerAccountFile.load(accountFile).pendingCleanup
+                    let reserved = Set(staged.map(\.uuid))
+                    if pending.contains(where: { $0["uuid"].map(reserved.contains) == true }) {
+                        trace.finish(.failed, code: .backupRollbackUnverified)
+                    } else {
+                        trace.finish(.succeeded)
+                    }
+                } catch {
+                    trace.finish(.failed, code: .backupRollbackUnverified)
+                }
                 throw error
             }
             for item in staged { endProfileWork(item.uuid) }
         }
+        trace.start(.backupRestoreReadback)
         publishAccountChanges()
-        return try ManagerSnapshot.load(from: accountFile).payload
+        let result = try ManagerSnapshot.load(from: accountFile).payload
+        trace.finish(.succeeded)
+        return result
+    }
+
+    private func finishIncompleteBackupTrace(_ trace: DiagnosticTrace) {
+        if Task.isCancelled { trace.finish(.cancelled) }
+        else { trace.finish(.failed, code: .backupOperationFailed) }
     }
 
     private func managedProxyProfiles(for backup: ManagerBackup) throws -> [ManagerBackup.ProxyProfile] {
