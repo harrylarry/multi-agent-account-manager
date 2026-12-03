@@ -7,7 +7,9 @@ on:
       - 'src-tauri/plugins/account-session/ios/Sources/**'
       - 'scripts/parse-diagnostics.py'
       - 'scripts/recommend-acceptance.py'
+      - 'scripts/find-xcode-iphone-simulator.sh'
       - 'tests/acceptance_impact_test.py'
+      - 'tests/apple_simulator_test.py'
       - '.github/workflows/swift-host.yml'
       - '.github/workflows/acceptance-impact.yml'
 
@@ -30,6 +32,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tests/acceptance_impact_test.py
+      - run: python3 tests/apple_simulator_test.py
       - name: Record the change impact for the exact head and base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

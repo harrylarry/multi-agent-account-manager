@@ -14,6 +14,7 @@ on:
       - 'src-tauri/muse-native/**'
       - 'swift-host/**'
       - 'scripts/package-swift-manager.mjs'
+      - 'scripts/find-xcode-iphone-simulator.sh'
       - 'scripts/parse-diagnostics.py'
       - 'tests/diagnostics_parser_test.py'
       - 'vite.config.ts'
@@ -133,17 +134,7 @@ jobs:
         env:
           SWIFT_SUITE: ${{ matrix.suite }}
         run: |
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          device = next((d["udid"] for v in devices if v.endswith(".iOS-26-2")
-                         for d in devices[v] if d["name"].startswith("iPhone")), None)
-          if not device:
-              sys.exit("No available iOS 26 iPhone simulator. Install an iOS 26 runtime in Xcode.")
-          print(device)
-          ')
-          # Let SpringBoard and the WebKit services finish booting before XCTest launches the app.
-          xcrun simctl bootstatus "$device" -b
+          device=$(bash scripts/find-xcode-iphone-simulator.sh swift-host/DiehaoManager.xcodeproj DiehaoManager "$(uname -m)")
           tests=()
           if [[ "$SWIFT_SUITE" != native-ui ]]; then
             tests+=(-only-testing:DiehaoManagerCoreTests)
@@ -392,16 +383,7 @@ jobs:
           path.with_name("project-original-test.yml").write_text(spec)
           PY
           xcodegen generate --spec swift-host/project-original-test.yml
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          device = next((d["udid"] for v in devices if v.endswith(".iOS-26-2")
-                         for d in devices[v] if d["name"].startswith("iPhone")), None)
-          if not device:
-              sys.exit("No available iOS 26 iPhone simulator.")
-          print(device)
-          ')
-          xcrun simctl bootstatus "$device" -b
+          device=$(bash scripts/find-xcode-iphone-simulator.sh swift-host/DiehaoManager.xcodeproj DiehaoManager "$(uname -m)")
           tests=( -only-testing:DiehaoManagerTests \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart \
             -skip-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
