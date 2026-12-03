@@ -1,4 +1,4 @@
-name: PR 65 Hark recovery and proof on the exact head
+name: Backup and quota on the projected formal integration
 
 on:
   push:
@@ -12,22 +12,40 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  REVIEWED_SHA: 6d78cccc70d985b29dfcdd7511fed4b3a6d73fdf
+  BASE_SHA: 191dfeffd8f10d8935ce14178e6f9506dcfbc11d
+  REVIEWED_TREE: 30387c3b1e67596e4e2da51ab98274d254646c35
   SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
 
 jobs:
-  hark-recovery-and-proof:
+  backup-and-quota-integration:
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.REVIEWED_SHA }}
+          ref: ${{ env.BASE_SHA }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify Hark proof and bounded recovery against isolated fixtures
+      - name: Reconstruct the reviewed merge order through quota
         run: |
-          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git config user.name 'Codex integration CI'
+          git config user.email 'codex@users.noreply.github.com'
+          checked_heads=(
+            c984b0f63021018b6a526ccd944f0bd85c968951
+            160829fccd2bf8b694567d27d0b4547cb8e87732
+            d543bf44cbcf234d17642f7cb26b5eb0148ea5da
+            ab8b6a1155cdf27603b4ae2208f5aabd6ec9390c
+            ce6d7d18032138fb381639b4860cca0b7820ba08
+            bed4bd9b77e02dbb8b635472f5334a31edc8a4be
+          )
+          for head in "${checked_heads[@]}"; do
+            git merge --no-ff --no-edit "$head"
+          done
+          git log --first-parent --oneline -7
+          test "$(git rev-parse 'HEAD^{tree}')" = "$REVIEWED_TREE"
+      - name: Verify backup isolation and previous quota preservation
+        run: |
           sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
           command -v xcodegen >/dev/null || brew install xcodegen
           spec=swift-host/project-intel-simulator.yml
@@ -40,18 +58,17 @@ jobs:
           helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
           git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
           device=$(bash "$helper" "$project" DiehaoManager x86_64)
+          xcrun simctl bootstatus "$device" -b
           xcodebuild -project "$project" -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkIsolationProofRequiresTheSameAuthenticatedMainAcrossRestart \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkReadResponseValidation \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkProofRequiresOwnedCompleteText \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBoundedHarkRecoveryRead \
-            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testHarkRecoveryKeepsNewerReplyAndVerifiesConversation \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testBackupRestoreRejectsProxyBindingOwnedByAnotherAccountRegardlessOfUUIDCase \
+            -only-testing:DiehaoManagerTests/ManagerTests/testNativeAccountRefreshProgressQuotaAndUnread \
             -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
-            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pr65-hark-recovery-and-proof-xcresult
+          name: projected-formal-backup-and-quota-xcresult
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
