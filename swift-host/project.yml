@@ -49,6 +49,7 @@ targets:
       - MuseTransport.swift
       - MuseAccountReader.swift
       - MuseApprovals.swift
+      - ManagerApprovalAudit.swift
       - MuseWatch.swift
       - MuseQuota.swift
       - ManagerCredentials.swift

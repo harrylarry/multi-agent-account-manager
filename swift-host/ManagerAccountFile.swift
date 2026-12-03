@@ -447,7 +447,9 @@ struct ManagerAccountFile {
         accounts[index]["pendingApprovalCount"] = count
     }
 
-    mutating func recordApproval(id: String, context: Data, approval: String, confirm: Bool) throws {
+    mutating func recordApproval(id: String, context: Data, decision: MuseApprovals.Decision,
+                                 confirm: Bool, auditKey: SymmetricKey, budget: MuseApprovals.BudgetScope? = nil) throws {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
         if !confirm {
             guard try routingIdentity(provider: "muse", id: id) == context else {
                 throw SessionError(message: "账号设置有变化，审批已停止，尚未提交")
@@ -457,7 +459,7 @@ struct ManagerAccountFile {
                 throw SessionError(message: "请先登录此账号。")
             }
         }
-        let key = SHA256.hash(data: Data("\(id)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = Self.approvalAttemptKey(account: id, approval: decision.approvalId)
         var attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
         guard confirm ? attempts[key] == false : attempts[key] == nil else {
             throw SessionError(message: "本地已有该审批的提交记录，请打开会话核对")
@@ -465,8 +467,40 @@ struct ManagerAccountFile {
         guard confirm || attempts.count < 8_192 else {
             throw SessionError(message: "审批台账已达容量，请在服务页面处理")
         }
+        try ManagerApprovalAudit.record(document: &document, key: auditKey, account: account, attempt: key,
+                                        decision: decision, confirm: confirm, budget: budget)
         attempts[key] = confirm
         document["approvalAttempts"] = attempts
+    }
+
+    func pendingApprovalReviews(id: String, auditKey: SymmetricKey? = nil) throws -> [ManagerApprovalAudit.PendingReview] {
+        guard let account = UUID(uuidString: id) else { throw SessionError(message: "账号标识无效。") }
+        _ = try index(provider: "muse", id: id)
+        return try ManagerApprovalAudit.pendingReviews(document: document, account: account, key: auditKey)
+    }
+
+    func approvalListForDisplay(_ result: [String: Any], account: String, context: Data,
+                                auditKey: SymmetricKey? = nil) throws -> [String: Any] {
+        guard try routingIdentity(provider: "muse", id: account) == context else {
+            throw SessionError(message: "账号设置有变化，审批读取已停止。")
+        }
+        guard result["ok"] as? Bool == true, let items = result["items"] as? [[String: Any]] else { return result }
+        try ManagerApprovalAudit.verifyDisplay(document: document, key: auditKey)
+        let attempts = document["approvalAttempts"] as? [String: Bool] ?? [:]
+        var output = result
+        output["items"] = items.map { item in
+            guard let approval = item["id"] as? String,
+                  let confirmed = attempts[Self.approvalAttemptKey(account: account, approval: approval)] else { return item }
+            var display = item
+            display["localSubmissionState"] = confirmed ? "confirmed" : "unresolved"
+            display["choices"] = [[String: Any]]()
+            return display
+        }
+        return output
+    }
+
+    private static func approvalAttemptKey(account: String, approval: String) -> String {
+        SHA256.hash(data: Data("\(account)|\(approval)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     mutating func applyTaskObservation(provider: String, id: String, context: Data, automatic: Bool, active: Bool,

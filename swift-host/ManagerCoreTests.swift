@@ -573,16 +573,50 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(restarted.accounts[0]["taskNoticeKeys"] as? [String], file.accounts[0]["taskNoticeKeys"] as? [String])
     }
 
+    func testApprovalHardDenyAppliesToListAndWriteRevalidation() throws {
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once",
+         "permanentConfirmed":false}
+        """.utf8))
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "tool_id": "read_document",
+            "target": ["entity_id": "document_fixture"],
+            "decision_options": ["allow_once", "deny", ["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(detail, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
+                       ["allow_once", "deny", "allow_always"])
+        var conflicting = detail
+        conflicting["scope"] = ["session_scope_id": "another-session"]
+        XCTAssertFalse(decision.stillMatches(conflicting, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [conflicting]])?.first?.choices.count, 0)
+        XCTAssertFalse(decision.stillMatches(["session_scope_id": "another-session", "result": ["approval": detail]], now: 100))
+        let receipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
+        XCTAssertTrue(decision.acknowledges(["result": receipt]))
+        XCTAssertFalse(decision.acknowledges(["session_scope_id": "another-session", "result": receipt]))
+        for (field, value) in [("tool_id", "delete_account"), ("action_label", "重置密码"), ("approval_type", "payment")] {
+            var blocked = detail
+            blocked[field] = value
+            XCTAssertFalse(decision.stillMatches(blocked, now: 100))
+            XCTAssertEqual(MuseApprovals.pending(["pending": [blocked]])?.first?.choices.map(\.decision), ["deny"])
+        }
+        detail["display"] = ["action_label": "sign_out"]
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
+    }
+
     func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
         {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
-         "scope":"entity","permanentConfirmed":true}
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"document_fixture"}}
         """.utf8))
         try decision.validate()
         var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
-            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+            "request_expires_at_ms": 200, "tool_id": "read_document", "target": ["entity_id": "document_fixture"],
+            "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
         XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        for changed in [["tool_id": "different_tool"], ["entity_id": "different_target"], ["target": NSNull()]] as [[String: Any]] {
+            XCTAssertFalse(decision.stillMatches(detail.merging(changed) { _, new in new }, now: 100))
+        }
         XCTAssertFalse(decision.stillMatches(detail, now: 200))
         detail["session_scope_id"] = "other"
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
@@ -601,10 +635,119 @@ final class ManagerCoreTests: XCTestCase {
 
         var store = ManagerAccountFile(document: [:], accounts: [["providerId": "muse", "uuid": id, "authState": "authenticated"]])
         let context = try store.routingIdentity(provider: "muse", id: id)
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: false))
-        try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true)
-        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, approval: "fixture", confirm: true))
+        let auditKey = SymmetricKey(size: .bits256)
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey)
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: false, auditKey: auditKey))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        XCTAssertEqual(try store.pendingApprovalReviews(id: id, auditKey: auditKey).count, 1)
+        let pending: [String: Any] = ["ok": true, "items": [["id": "fixture", "choices": [["decision": "deny"]]],
+                                                             ["id": "another", "choices": [["decision": "deny"]]]]]
+        func displayedItems(_ file: ManagerAccountFile, account: String, routing: Data) throws -> [[String: Any]] {
+            let result = try file.approvalListForDisplay(pending, account: account, context: routing, auditKey: auditKey)
+            return try XCTUnwrap(result["items"] as? [[String: Any]])
+        }
+        var items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "unresolved")
+        XCTAssertEqual((items[0]["choices"] as? [[String: Any]])?.count, 0)
+        XCTAssertNil(items[1]["localSubmissionState"])
+
+        struct LegacyAudit: Codable {
+            struct Entry: Codable {
+                let decisionDigest: String
+                let reservedAt: Int64
+            }
+            let version: Int
+            let entries: [String: Entry]
+        }
+        let currentAudit = try XCTUnwrap(store.document["approvalAuditV1"] as? [String: Any])
+        let legacy = try JSONDecoder().decode(LegacyAudit.self, from: JSONSerialization.data(withJSONObject: currentAudit))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let legacyPayload = try encoder.encode(legacy)
+        var legacyAudit = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyPayload) as? [String: Any])
+        legacyAudit["tag"] = Data(HMAC<SHA256>.authenticationCode(for: legacyPayload, using: auditKey)).base64EncodedString()
+        var legacyStore = store
+        legacyStore.document["approvalAuditV1"] = legacyAudit
+        XCTAssertTrue(try legacyStore.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
+        XCTAssertEqual(try displayedItems(legacyStore, account: id, routing: context)[0]["localSubmissionState"] as? String, "unresolved")
+
+        let other = "b915f479-4e7e-42b3-b313-83430010883d"
+        store.accounts.append(["providerId": "muse", "uuid": other, "authState": "authenticated"])
+        let otherContext = try store.routingIdentity(provider: "muse", id: other)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: other, auditKey: auditKey).isEmpty)
+        XCTAssertNil(try displayedItems(store, account: other, routing: otherContext)[0]["localSubmissionState"])
+        XCTAssertThrowsError(try displayedItems(store, account: id, routing: otherContext))
+        var corrupted = store
+        var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
+        audit["entries"] = [:]
+        corrupted.document["approvalAuditV1"] = audit
+        XCTAssertThrowsError(try corrupted.pendingApprovalReviews(id: id, auditKey: auditKey))
+        XCTAssertThrowsError(try displayedItems(corrupted, account: id, routing: context))
+        XCTAssertThrowsError(try corrupted.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        var modifiedMirror = store
+        let attempts = try XCTUnwrap(modifiedMirror.document["approvalAttempts"] as? [String: Bool])
+        modifiedMirror.document["approvalAttempts"] = attempts.mapValues { _ in true }
+        XCTAssertThrowsError(try displayedItems(modifiedMirror, account: id, routing: context))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
+                                                      auditKey: SymmetricKey(size: .bits256)))
+        let differentTarget = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"different_target"}}
+        """.utf8))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: differentTarget, confirm: true,
+                                                      auditKey: auditKey))
+        try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
+        items = try displayedItems(store, account: id, routing: context)
+        XCTAssertEqual(items[0]["localSubmissionState"] as? String, "confirmed")
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
+        try store.save(path)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("allow_always"))
+        XCTAssertFalse(contents.contains("fixture"))
+    }
+
+    @MainActor
+    func testMuseApprovalBudgetSurvivesRestartAndSeparatesAccountsAndTasks() throws {
+        let account = UUID().uuidString.lowercased()
+        let other = UUID().uuidString.lowercased()
+        let key = SymmetricKey(size: .bits256)
+        var store = ManagerAccountFile(document: [:], accounts: [account, other].map {
+            ["providerId": "muse", "uuid": $0, "authState": "authenticated"]
+        })
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appending(path: "accounts.json")
+
+        func reserve(_ index: Int, account: String, run: String = "task_fixture", tool: String = "tool_fixture",
+                     decision action: String = "allow_once") throws {
+            let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+                {"approvalId":"approval-\(index)","sessionScopeId":"session_fixture","expiresAtMs":400,
+                "decision":"\(action)","permanentConfirmed":false}
+                """.utf8))
+            let budget = try decision.budgetScope(in: ["run_id": run, "tool_id": tool])
+            let context = try store.routingIdentity(provider: "muse", id: account)
+            try store.recordApproval(id: account, context: context, decision: decision, confirm: false,
+                                     auditKey: key, budget: budget)
+        }
+
+        for index in 0..<5 { try reserve(index, account: account) }
+        try store.save(path)
+        store = try ManagerAccountFile.load(path)
+        XCTAssertThrowsError(try reserve(5, account: account))
+        for index in 5..<20 { try reserve(index, account: account, tool: "another-tool-\(index / 5)") }
+        XCTAssertThrowsError(try reserve(20, account: account, tool: "new-tool"))
+        try reserve(20, account: account, decision: "deny")
+        try reserve(21, account: account, run: "other_task")
+        try reserve(0, account: other)
+        let contents = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertFalse(contents.contains("task_fixture"))
+        XCTAssertFalse(contents.contains("tool_fixture"))
     }
 
     @MainActor
