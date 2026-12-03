@@ -65,6 +65,14 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertIn("missing terminal evidence", self.parse().stdout)
         self.assertNotEqual(self.parse("--expect-cookie-preview").returncode, 0)
 
+    def test_proxy_subscription_failure_is_parsed_alongside_cookie_events(self):
+        self.events.append(dict(self.events[-1], traceID=str(uuid.uuid4()), feature="DH-PROXY-SUB",
+                                stage="proxySubscriptionRefresh", code="operationFailed"))
+        self.write_zip()
+        result = self.parse("--require-sha", SHA, "--expect-cookie-preview")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("proxySubscriptionRefresh/operationFailed", result.stdout)
+
     def test_backup_trace_keeps_committed_write_distinct_from_failed_readback(self):
         base = dict(self.events[0], feature="DH-BACKUP")
         self.manifest["scope"]["feature"] = "DH-BACKUP"
