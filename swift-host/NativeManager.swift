@@ -146,7 +146,7 @@ final class NativeManager: ObservableObject {
     private var accountDetailReturn: Page = .accounts
     private var searchRequestedThreads = false
     private let cache: ManagerSessionCache
-    private var sessionReads: [String: UUID] = [:]
+    private var sessionReads: [String: (id: UUID, task: Task<String?, Never>)] = [:]
     private var foregroundLoop: Task<Void, Never>?
     private var proxySubscriptionRefresh: Task<Void, Never>?
     private var nextProxySubscriptionCheck = ContinuousClock.now
@@ -186,6 +186,7 @@ final class NativeManager: ObservableObject {
         drafts = drafts.filter { keys.contains($0.key) }
         proxyFaults = proxyFaults.filter { keys.contains($0.key) }
         cache.removeUnavailable(eligible: eligible)
+        for (key, read) in sessionReads where !eligible.contains(key) { read.task.cancel() }
         sessionReads = sessionReads.filter { eligible.contains($0.key) }
         failedSearchAccounts.formIntersection(eligible)
         taskActivity = taskActivity.filter { eligible.contains($0.key) }
@@ -346,21 +347,35 @@ final class NativeManager: ObservableObject {
         var failures: [(key: String, message: String)] = []
         for account in candidates {
             guard !Task.isCancelled else { break }
-            guard eligibleKeys.contains(account.key), sessionReads[account.key] == nil else { continue }
-            let read = UUID()
-            sessionReads[account.key] = read
-            do {
-                let rows = try await sessions.list(provider: account.provider, uuid: account.id)
-                if sessionReads[account.key] == read, eligibleKeys.contains(account.key) {
-                    cache.replace(key: account.key, items: rows)
-                    loadThreads()
-                }
-            } catch {
-                if !Task.isCancelled, sessionReads[account.key] == read { failures.append((account.key, error.localizedDescription)) }
+            guard eligibleKeys.contains(account.key) else { continue }
+            let task = sessionReads[account.key]?.task ?? startThreadRead(account)
+            if let message = await task.value, !Task.isCancelled, eligibleKeys.contains(account.key) {
+                failures.append((account.key, message))
             }
-            if sessionReads[account.key] == read { sessionReads[account.key] = nil }
         }
         return failures
+    }
+
+    private func startThreadRead(_ account: Account) -> Task<String?, Never> {
+        let id = UUID()
+        let task = Task<String?, Never> { @MainActor in
+            defer {
+                if sessionReads[account.key]?.id == id { sessionReads[account.key] = nil }
+            }
+            do {
+                let rows = try await sessions.list(provider: account.provider, uuid: account.id)
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id,
+                      eligibleKeys.contains(account.key) else { return nil }
+                cache.replace(key: account.key, items: rows)
+                loadThreads()
+                return nil
+            } catch {
+                guard !Task.isCancelled, sessionReads[account.key]?.id == id else { return nil }
+                return error.localizedDescription
+            }
+        }
+        sessionReads[account.key] = (id, task)
+        return task
     }
 
     private var eligibleKeys: Set<String> { Set(accounts.filter(\.authenticated).map(\.key)) }
