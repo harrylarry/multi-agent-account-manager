@@ -110,6 +110,9 @@ enum AccountCookieTransfer {
       let host = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
       return [cookie.name, host, cookie.path].joined(separator: "\u{0}")
     }
+    func sameSite(_ cookie: HTTPCookie) -> String? {
+      cookie.sameSitePolicy?.rawValue ?? cookie.properties?[.sameSitePolicy] as? String
+    }
     let parked = RecentAccountPages.dataStore(providerId: args.provider, uuid: args.uuid)
     let dataStore = parked ?? DataStoreRegistry.store(for: identifier)
     guard dataStore.isPersistent, dataStore.identifier == identifier else {
@@ -130,6 +133,8 @@ enum AccountCookieTransfer {
       }
       return key(actual) == key(expected) && actual.value == expected.value &&
         actual.isSecure == expected.isSecure && actual.isHTTPOnly == expected.isHTTPOnly &&
+        actual.isSessionOnly == expected.isSessionOnly &&
+        sameSite(actual)?.lowercased() == sameSite(expected)?.lowercased() &&
         expiryMatches
     }
     if let entries = args.cookies {
@@ -147,7 +152,7 @@ enum AccountCookieTransfer {
         } else {
           properties[.discard] = "TRUE"
         }
-        if let sameSite = entry.sameSite { properties[HTTPCookiePropertyKey("SameSite")] = sameSite }
+        if let policy = entry.sameSite { properties[.sameSitePolicy] = policy }
         var candidate = HTTPCookie(properties: properties)
         if let expiry = entry.expirationDate, candidate?.isSessionOnly != false {
           // CFNetwork supports Expires on version 0 and Max-Age on version 1.
@@ -162,6 +167,7 @@ enum AccountCookieTransfer {
         guard allowed(entry.domain), let cookie = candidate, expiryPreserved,
               cookie.name == entry.name, cookie.value == entry.value,
               cookie.isSecure == entry.secure, cookie.isHTTPOnly == entry.httpOnly,
+              entry.sameSite.map({ sameSite(cookie)?.lowercased() == $0.lowercased() }) ?? true,
               cookie.isSessionOnly == (entry.expirationDate == nil),
               cookie.path == entry.path, keys.insert(key(cookie)).inserted else {
           throw SessionErrorForCookies(message: "系统无法保留 Cookie 属性，未写入")
@@ -175,7 +181,7 @@ enum AccountCookieTransfer {
       let previous = await allCookies(in: store).filter { keys.contains(key($0)) }
       await write(imported, in: store)
       let actual = await allCookies(in: store).filter { keys.contains(key($0)) }
-      if imported.allSatisfy({ expected in
+      if actual.count == imported.count, imported.allSatisfy({ expected in
         actual.contains { matches($0, expected) }
       }) {
         DataStoreRegistry.markCreated(args.uuid)
@@ -211,8 +217,8 @@ enum AccountCookieTransfer {
         "secure": cookie.isSecure, "httpOnly": cookie.isHTTPOnly,
       ]
       if let expires = cookie.expiresDate { item["expirationDate"] = expires.timeIntervalSince1970 }
-      if let sameSite = cookie.properties?[HTTPCookiePropertyKey("SameSite")] as? String {
-        item["sameSite"] = sameSite
+      if let policy = sameSite(cookie) {
+        item["sameSite"] = policy
       }
       return item
     }
