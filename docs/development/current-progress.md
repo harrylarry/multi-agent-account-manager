@@ -2,6 +2,8 @@
 
 ## 交付收口
 
+正式产品集中候选 `e145422` 已固定源码及构建流程，包含前台代理订阅、跨服务搜索、通知、Hark 回复归属与断线恢复、Muse 审批和隔离指纹、Cookie 属性保留及备份预览。正式标识的 Swift 回归、旧管理页对照及未签名设备构建在该提交上执行。正式签名、日用原容器覆盖、授权业务写入和发布各自保留独立门禁。[候选源码](https://github.com/harrylarry/multi-agent-account-manager/commit/e145422) · [集中验证](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512)
+
 正式主线为 `9bc6ed7`。在 `07e7b8f` 的原生、旧管理页定向补验及正式设备编译完成后，#61 发送前持久记账和 #63 备份范围与凭据读回已按授权分别合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，本轮正式候选完整签名真机验收 0/30。发送及备份的新增主线安全路径保留对应真机门禁。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送合入](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份合入](https://github.com/harrylarry/multi-agent-account-manager/pull/63)
 
 #58 已同步 `9bc6ed7`。只处理了备份与代理订阅的诊断字段和测试冲突，相关产品文件与已验证的组合一致，本地解析器通过。等待新 HEAD 独立验证后按授权合入，再复核 #59 的实际增量。#65/#67 的 Hark 回复归属和断线恢复组合以及 #66/#70 的审批组仍分别待正式集成。记录继续对应 [30 项功能矩阵](feature-matrix.md) 与 [#52](https://github.com/harrylarry/multi-agent-account-manager/issues/52)。[代理新 HEAD CI](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47081785514)
