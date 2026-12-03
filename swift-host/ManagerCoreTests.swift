@@ -856,17 +856,22 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     func testBackupPreviewRejectsConflictingRestoredProxyPoolBeforeConfirmation() throws {
-        let id = UUID().uuidString.lowercased()
+        let id = "07cb23ad-a26d-4804-aa29-a51f3c51ed2a"
         let local = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://local.test:80", requiresAuth: false)
+        let equivalent = ManagerBackup.ProxyProfile(entryId: id.uppercased(), endpoint: local.endpoint, requiresAuth: false)
         let conflicting = ManagerBackup.ProxyProfile(entryId: id, endpoint: "http://backup.test:80", requiresAuth: false)
+        let conflictingAuth = ManagerBackup.ProxyProfile(entryId: id, endpoint: local.endpoint, requiresAuth: true)
         let stored = try JSONSerialization.jsonObject(with: JSONEncoder().encode([local]))
         let existing = ManagerAccountFile(document: ["version": 2, "restoredProxyPool": stored], accounts: [])
         let empty = ManagerAccountFile(document: ["version": 2], accounts: [])
         var backup = ManagerBackup(accounts: [], includesGroups: false, includesProxyEndpoints: true,
-                                   proxyPool: [local], expiresAtMs: nil, credentials: nil)
+                                   proxyPool: [equivalent], expiresAtMs: nil, credentials: nil)
         XCTAssertNoThrow(try existing.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: []))
+        var restored = existing
+        try restored.mergeBackup(backup, overwrite: true)
+        XCTAssertEqual(restored.storedProxyPool, [local])
 
-        for (file, incoming) in [(existing, [conflicting]), (empty, [local, conflicting])] {
+        for (file, incoming) in [(existing, [conflicting]), (existing, [conflictingAuth]), (empty, [local, conflicting])] {
             backup.proxyPool = incoming
             XCTAssertThrowsError(try file.backupPreview(backup, encrypted: "fixture", managedProxyProfiles: [])) { error in
                 XCTAssertEqual((error as? SessionError)?.message, "备份含已存在但资料不同的代理池标识")
