@@ -140,8 +140,7 @@ enum MuseApprovals {
         }
 
         func stillMatches(_ raw: [String: Any], now: Int64) -> Bool {
-            guard MuseApprovals.validEnvelope(raw),
-                  MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) else { return false }
+            guard matchesEnvelope(raw) else { return false }
             let row = MuseApprovals.detail(raw)
             let item = Item(row)
             return row["status"] as? String == "pending" && item.id == approvalId &&
@@ -160,14 +159,21 @@ enum MuseApprovals {
         }
 
         func acknowledges(_ raw: [String: Any]) -> Bool {
-            guard MuseApprovals.validEnvelope(raw),
-                  MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) else { return false }
+            guard matchesEnvelope(raw) else { return false }
+            let rows = MuseApprovals.receiptRows(raw)
+            guard rows.compactMap({ $0["decision"] }).allSatisfy({ ($0 as? String) == decision }) else { return false }
             let row = MuseApprovals.detail(raw)
             guard row["approval_id"] as? String == approvalId, row["decision"] as? String == decision else { return false }
             if let binding, let scope,
-               !MuseApprovals.receiptRows(raw).allSatisfy({ binding.matchesReceiptEcho($0, scope: scope) }) { return false }
+               !rows.allSatisfy({ binding.matchesReceiptEcho($0, scope: scope) }) { return false }
             let expectedStatus = decision == "deny" ? "denied" : "approved"
             return [expectedStatus, "decided"].contains(row["status"] as? String ?? "")
+        }
+
+        private func matchesEnvelope(_ raw: [String: Any]) -> Bool {
+            MuseApprovals.validEnvelope(raw) &&
+                MuseApprovals.matchesEnvelopeScope(raw, session: sessionScopeId) &&
+                MuseApprovals.receiptRows(raw).compactMap { $0["approval_id"] }.allSatisfy { ($0 as? String) == approvalId }
         }
     }
 

@@ -26,9 +26,21 @@ struct MuseApprovalScopeReplay {
         let foreign = row.merging(["scope": ["session_scope_id": "foreign"]]) { _, new in new }
         precondition(MuseApprovals.pending(["pending": [foreign]])?.first?.choices.isEmpty == true)
         precondition(!decision.stillMatches(["session_scope_id": "foreign", "result": ["approval": row]], now: 100))
+        precondition(!decision.stillMatches(["approval_id": "other", "result": ["approval": row]], now: 100))
         let receipt = ["approval_id": "fixture", "decision": "allow_always", "status": "approved"]
         precondition(decision.acknowledges(["result": receipt]))
         precondition(!decision.acknowledges(["scope": ["session_scope_id": "foreign"], "result": receipt]))
+        precondition(!decision.acknowledges(["approval_id": "other", "result": receipt]))
+        precondition(!decision.acknowledges(["result": ["decision": "deny", "approval": receipt]]))
+        precondition(!decision.acknowledges(["result": ["decision": NSNull(), "approval": receipt]]))
+        precondition(decision.acknowledges(["approval_id": "fixture", "decision": "allow_always", "result": receipt]))
+        let once = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once","permanentConfirmed":false}
+        """.utf8))
+        try once.validate()
+        let onceReceipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
+        precondition(once.acknowledges(["result": onceReceipt]))
+        precondition(!once.acknowledges(["decision": "deny", "result": onceReceipt]))
         let echoed: [String: Any] = ["tool_id": "browse", "target": ["host": "DOCS.Example"],
                                     "allow_always_scope": "destination_domain", "approval": receipt]
         precondition(decision.acknowledges(["result": echoed]))
