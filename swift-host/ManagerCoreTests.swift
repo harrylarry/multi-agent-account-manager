@@ -394,16 +394,50 @@ final class ManagerCoreTests: XCTestCase {
             automatic: false, active: false, observed: observation).isEmpty)
     }
 
+    func testApprovalHardDenyAppliesToListAndWriteRevalidation() throws {
+        let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_once",
+         "permanentConfirmed":false}
+        """.utf8))
+        var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
+            "request_expires_at_ms": 200, "tool_id": "read_document",
+            "target": ["entity_id": "document_fixture"],
+            "decision_options": ["allow_once", "deny", ["kind": "allow_always", "label": ["scope": "entity"]]]]
+        XCTAssertTrue(decision.stillMatches(detail, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [detail]])?.first?.choices.map(\.decision),
+                       ["allow_once", "deny", "allow_always"])
+        var conflicting = detail
+        conflicting["scope"] = ["session_scope_id": "another-session"]
+        XCTAssertFalse(decision.stillMatches(conflicting, now: 100))
+        XCTAssertEqual(MuseApprovals.pending(["pending": [conflicting]])?.first?.choices.count, 0)
+        XCTAssertFalse(decision.stillMatches(["session_scope_id": "another-session", "result": ["approval": detail]], now: 100))
+        let receipt = ["approval_id": "fixture", "decision": "allow_once", "status": "approved"]
+        XCTAssertTrue(decision.acknowledges(["result": receipt]))
+        XCTAssertFalse(decision.acknowledges(["session_scope_id": "another-session", "result": receipt]))
+        for (field, value) in [("tool_id", "delete_account"), ("action_label", "重置密码"), ("approval_type", "payment")] {
+            var blocked = detail
+            blocked[field] = value
+            XCTAssertFalse(decision.stillMatches(blocked, now: 100))
+            XCTAssertEqual(MuseApprovals.pending(["pending": [blocked]])?.first?.choices.map(\.decision), ["deny"])
+        }
+        detail["display"] = ["action_label": "sign_out"]
+        XCTAssertFalse(decision.stillMatches(detail, now: 100))
+    }
+
     func testApprovalRevalidatesOwnerAndNeverRepeatsRecordedDecision() throws {
         let id = "8915f479-4e7e-42b3-b313-83430010883d"
         let decision = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
         {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
-         "scope":"entity","permanentConfirmed":true}
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"document_fixture"}}
         """.utf8))
         try decision.validate()
         var detail: [String: Any] = ["approval_id": "fixture", "status": "pending", "session_scope_id": "scope",
-            "request_expires_at_ms": 200, "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
+            "request_expires_at_ms": 200, "tool_id": "read_document", "target": ["entity_id": "document_fixture"],
+            "decision_options": [["kind": "allow_always", "label": ["scope": "entity"]]]]
         XCTAssertTrue(decision.stillMatches(["result": ["approval": detail]], now: 100))
+        for changed in [["tool_id": "different_tool"], ["entity_id": "different_target"], ["target": NSNull()]] as [[String: Any]] {
+            XCTAssertFalse(decision.stillMatches(detail.merging(changed) { _, new in new }, now: 100))
+        }
         XCTAssertFalse(decision.stillMatches(detail, now: 200))
         detail["session_scope_id"] = "other"
         XCTAssertFalse(decision.stillMatches(detail, now: 100))
@@ -457,6 +491,12 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try displayedItems(modifiedMirror, account: id, routing: context))
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
                                                       auditKey: SymmetricKey(size: .bits256)))
+        let differentTarget = try JSONDecoder().decode(MuseApprovals.Decision.self, from: Data("""
+        {"approvalId":"fixture","sessionScopeId":"scope","expiresAtMs":200,"decision":"allow_always",
+         "scope":"entity","permanentConfirmed":true,"binding":{"tool":"read_document","target":"different_target"}}
+        """.utf8))
+        XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: differentTarget, confirm: true,
+                                                      auditKey: auditKey))
         try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
         items = try displayedItems(store, account: id, routing: context)
         XCTAssertEqual(items[0]["localSubmissionState"] as? String, "confirmed")

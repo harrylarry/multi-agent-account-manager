@@ -215,7 +215,7 @@ let spikeWatchAccount: string | null = null;
 interface SpikeApprovalItem {
   id: string; kind: string; displayName: string;
   requestedAtMs: number; expiresAtMs: number; status: string;
-  sessionScopeId: string; choices: { decision: string; scope: string | null }[];
+  sessionScopeId: string; choices: { decision: string; scope: string | null; binding?: { tool: string; target: string } }[];
   localSubmissionState?: "unresolved" | "confirmed";
 }
 interface SpikeApprovalsResult {
@@ -3890,7 +3890,9 @@ async function submitApproval(
   });
   const confirmed = accepted && (!permanent || await askConfirm({
     title: "确认持久授权",
-    desc: `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
+    desc: choice.binding
+      ? `后续「${choice.binding.tool}」针对「${choice.binding.target}」的相关请求可能继续被允许。`
+      : `后续同一${choice.scope === "destination_domain" ? "目标域名" : "对象"}的相关请求可能继续被允许。`,
     confirmLabel: "确认持久授权", danger: true,
   }));
   await setModal(view);
@@ -3903,7 +3905,7 @@ async function submitApproval(
       uuid: view.account.uuid,
       request: {
         approvalId: item.id, sessionScopeId: item.sessionScopeId, expiresAtMs: item.expiresAtMs,
-        decision: choice.decision, scope: choice.scope, permanentConfirmed: permanent,
+        decision: choice.decision, scope: choice.scope, binding: choice.binding, permanentConfirmed: permanent,
       },
     });
     view.decisionMessage = "审批结果已确认。";

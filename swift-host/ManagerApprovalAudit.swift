@@ -36,8 +36,12 @@ struct ManagerApprovalAudit: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var audit = try load(document: document, key: key, encoder: encoder) ?? .init(version: 1, entries: [:], tag: Data())
-        let intent: [Any] = ["approval-intent-v1", decision.approvalId, decision.sessionScopeId, decision.expiresAtMs,
+        var intent: [Any] = ["approval-intent-v1", decision.approvalId, decision.sessionScopeId, decision.expiresAtMs,
                              decision.decision, decision.scope as Any? ?? NSNull()]
+        if let binding = decision.binding {
+            intent[0] = "approval-intent-v2"
+            intent.append(contentsOf: [binding.tool, binding.target])
+        }
         let digest = Data(HMAC<SHA256>.authenticationCode(for: try JSONSerialization.data(withJSONObject: intent),
                                                         using: key)).base64EncodedString()
         let now = Int64(Date.now.timeIntervalSince1970 * 1_000)
