@@ -138,9 +138,9 @@ final class NativeManager: ObservableObject {
     private var foregroundLoop: Task<Void, Never>?
     private var notificationActions: Task<Void, Never>?
     private var taskIndex = 0
-    private var taskRetry: [String: Date] = [:]
+    private var taskRetry: [String: ContinuousClock.Instant] = [:]
     private var taskFailures: [String: Int] = [:]
-    private var taskSamples: [String: (activity: String, source: String, date: Double)] = [:]
+    private var taskSamples: [String: (activity: String, source: String, observed: ContinuousClock.Instant)] = [:]
     @Published private(set) var accountRefreshRunning = false
     private var pendingCleanup = Set<String>()
     private var avatarImages: [String: UIImage] = [:]
@@ -343,13 +343,14 @@ final class NativeManager: ObservableObject {
         Task { await migrateSessionsCache() }
         guard foregroundLoop == nil else { return }
         foregroundLoop = Task { [weak self] in
-            var lastQuota = Date.now
+            var nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
             while !Task.isCancelled, self != nil {
                 await self?.pollForegroundTask()
-                if Date.now.timeIntervalSince(lastQuota) >= 60 {
+                guard !Task.isCancelled else { return }
+                if ContinuousClock.now >= nextQuota {
                     let minutes = RecentAccountPages.networkPreferences(isolate: nil, quotaMinutes: nil)["quotaMinutes"] as? Int ?? 0
                     if minutes > 0 { self?.sessions.triggerQuotaSync(force: false) }
-                    lastQuota = .now
+                    nextQuota = ContinuousClock.now.advanced(by: .seconds(60))
                 }
                 do { try await Task.sleep(for: .seconds(15)) }
                 catch { return }
@@ -375,7 +376,8 @@ final class NativeManager: ObservableObject {
         guard !accountRefreshRunning, UIApplication.shared.applicationState == .active,
               !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         if case .tasks = page { return }
-        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? .distantPast) <= .now }
+        let now = ContinuousClock.now
+        let candidates = accounts.filter { $0.authenticated && $0.taskNotifications && (taskRetry[$0.key] ?? now) <= now }
         guard !candidates.isEmpty else { return }
         let account = candidates[taskIndex % candidates.count]
         taskIndex = (taskIndex + 1) % max(1, accounts.count)
@@ -387,29 +389,30 @@ final class NativeManager: ObservableObject {
             try Task.checkCancellation()
             guard eligibleKeys.contains(account.key) else { return }
             let status = observation["activity"] as? String ?? "unknown"
-            guard status != "unknown", let time = (observation["observedAtMs"] as? NSNumber)?.doubleValue,
+            guard status != "unknown", observation["observedAtMs"] is NSNumber,
                   let source = observation["source"] as? String else { throw SessionError(message: "暂无可用任务事件") }
+            let observed = ContinuousClock.now
             if prior == status {
                 taskSamples[account.key] = nil
             } else if let sample = taskSamples[account.key], sample.activity == status, sample.source == source {
-                if time - sample.date >= 5_000 {
+                if sample.observed.duration(to: observed) >= .seconds(5) {
                     taskActivity[account.key] = status
                     taskSamples[account.key] = nil
                 }
             } else {
                 taskActivity[account.key] = "unknown"
-                taskSamples[account.key] = (status, source, time)
+                taskSamples[account.key] = (status, source, observed)
             }
             taskFailures[account.key] = nil
-            let seconds: Double = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
-            taskRetry[account.key] = .now.addingTimeInterval(seconds)
+            let seconds = taskSamples[account.key] != nil || status == "working" ? 10 : status == "approval" ? 25 : 60
+            taskRetry[account.key] = observed.advanced(by: .seconds(seconds))
         } catch {
             guard !Task.isCancelled, eligibleKeys.contains(account.key) else { return }
             taskActivity[account.key] = "unknown"
             taskSamples[account.key] = nil
             let failures = min(5, (taskFailures[account.key] ?? 0) + 1)
             taskFailures[account.key] = failures
-            taskRetry[account.key] = .now.addingTimeInterval(Double(min(180, 15 * (1 << failures))))
+            taskRetry[account.key] = ContinuousClock.now.advanced(by: .seconds(min(180, 15 * (1 << failures))))
         }
     }
 
