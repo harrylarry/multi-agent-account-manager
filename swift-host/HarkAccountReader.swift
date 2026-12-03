@@ -132,9 +132,9 @@ struct HarkAccountReader {
                 ("dial", "initial")].map { URLQueryItem(name: $0.0, value: $0.1) }
     }
 
-    private func poll(_ thread: String) async throws -> (frames: [String], status: Int) {
+    private func poll(_ thread: String, recoverySession: URLSession? = nil) async throws -> (frames: [String], status: Int) {
         let items = syncItems(thread) + [URLQueryItem(name: "first", value: "1")]
-        let (json, status) = try await readJSON("/sync/poll", items: items)
+        let (json, status) = try await readJSON("/sync/poll", items: items, recoverySession: recoverySession)
         guard let frames = (json as? [String: Any])?["frames"] as? [String] else {
             throw SessionError(message: "Hark poll 未返回 frames")
         }
@@ -163,7 +163,16 @@ struct HarkAccountReader {
         }
         do {
             guard streamEnd != "Hark SSE 登录已失效" else { throw SessionError(message: streamEnd) }
-            let result = try await poll(thread)
+            let result: (frames: [String], status: Int)
+            if streamEnd == "network_interruption" {
+                let configuration = session.configuration
+                configuration.waitsForConnectivity = false
+                let recovery = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+                defer { recovery.invalidateAndCancel() }
+                result = try await HarkRecoveryRead.poll { try await poll(thread, recoverySession: recovery) }
+            } else {
+                result = try await poll(thread)
+            }
             output["pollStatus"] = result.status
             if diagnostic { output["pollFrames"] = result.frames.count }
             for frame in result.frames { tracker.apply(Data(frame.utf8), polling: true) }
@@ -210,31 +219,18 @@ struct HarkAccountReader {
             await collector.response(status)
             if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
             guard (200..<300).contains(status) else { return "Hark SSE HTTP \(status)" }
-            var line = Data()
-            var frame = Data()
-            var skip = false
+            var frames = HarkSSEFrames()
             var observed = 0
             for try await byte in bytes {
                 observed += 1
                 guard observed <= 4 * 1024 * 1024 else { return "Hark SSE 响应超出诊断容量" }
-                if byte != 10 {
-                    if line.count < 1_048_576 { line.append(byte) } else { skip = true }
-                    continue
-                }
-                if line.last == 13 { line.removeLast() }
-                if line.isEmpty {
-                    if !skip && !frame.isEmpty { await collector.consume(frame) }
-                    frame.removeAll(keepingCapacity: true)
-                    skip = false
-                } else if !skip && line.starts(with: Data("data:".utf8)) {
-                    var value = line.dropFirst(5)
-                    if value.first == 32 { value = value.dropFirst() }
-                    if !frame.isEmpty { frame.append(10) }
-                    if frame.count + value.count <= 1_048_576 { frame.append(contentsOf: value) } else { skip = true }
-                }
-                line.removeAll(keepingCapacity: true)
+                if let frame = try frames.consume(byte), !frame.isEmpty { await collector.consume(frame) }
             }
             return "closed"
+        } catch is HarkSSEFrames.LimitExceeded {
+            return "Hark SSE 响应超出诊断容量"
+        } catch where HarkRecoveryRead.isTransient(error) {
+            return "network_interruption"
         } catch {
             return "Hark SSE 连接已停止"
         }
@@ -351,7 +347,8 @@ struct HarkAccountReader {
         }
     }
 
-    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil) async throws -> (value: Any, status: Int) {
+    private func readJSON(_ path: String, items: [URLQueryItem], body document: [String: Any]? = nil,
+                          recoverySession: URLSession? = nil) async throws -> (value: Any, status: Int) {
         do {
             var request = try request(path, items: items, accept: "application/json")
             if let document {
@@ -359,7 +356,7 @@ struct HarkAccountReader {
                 request.httpBody = try JSONSerialization.data(withJSONObject: document)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            let (body, response) = try await session.bytes(for: request)
+            let (body, response) = try await (recoverySession ?? session).bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw SessionError(message: "Hark 回执无效") }
             guard (200..<300).contains(http.statusCode) else { throw SessionError(message: "Hark HTTP \(http.statusCode)") }
             var data = Data()
@@ -374,6 +371,8 @@ struct HarkAccountReader {
         } catch let error as SessionError {
             throw error
         } catch {
+            try Task.checkCancellation()
+            if recoverySession != nil, HarkRecoveryRead.isTransient(error) { throw error }
             throw SessionError(message: "Hark 隔离会话：\((error as? URLError)?.code == .timedOut ? "timeout" : "request")")
         }
     }

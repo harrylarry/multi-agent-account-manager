@@ -1,5 +1,72 @@
 import Foundation
 
+struct HarkSSEFrames {
+    enum LimitExceeded: Error { case frame }
+
+    let limit: Int
+    private var line = Data()
+    private var frame = Data()
+    private var receivedData = false
+    private var firstLine = true
+    private var previousCR = false
+
+    init(limit: Int = 1_048_576) {
+        self.limit = limit
+    }
+
+    mutating func consume(_ byte: UInt8) throws -> Data? {
+        defer { previousCR = byte == 13 }
+        if byte == 10, previousCR { return nil }
+        guard byte == 10 || byte == 13 else {
+            guard line.count < limit else { throw LimitExceeded.frame }
+            line.append(byte)
+            return nil
+        }
+        defer { line.removeAll(keepingCapacity: true) }
+        if firstLine {
+            firstLine = false
+            if line.starts(with: [0xef, 0xbb, 0xbf]) { line.removeFirst(3) }
+        }
+        if line.isEmpty {
+            guard receivedData else { return nil }
+            defer {
+                frame.removeAll(keepingCapacity: true)
+                receivedData = false
+            }
+            return frame
+        }
+        let field = line.prefix { $0 != 58 }
+        guard field.elementsEqual("data".utf8) else { return nil }
+        var value = line.dropFirst(min(field.count + 1, line.count))
+        if value.first == 32 { value = value.dropFirst() }
+        guard frame.count + value.count + (receivedData ? 1 : 0) <= limit else { throw LimitExceeded.frame }
+        if receivedData { frame.append(10) }
+        frame.append(contentsOf: value)
+        receivedData = true
+        return nil
+    }
+}
+
+enum HarkRecoveryRead {
+    static func isTransient(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+                .cannotFindHost, .dnsLookupFailed, .timedOut].contains(code)
+    }
+
+    static func poll<T>(pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(750)) },
+                        operation: () async throws -> T) async throws -> T {
+        try await pause()
+        try Task.checkCancellation()
+        do { return try await operation() }
+        catch where isTransient(error) {
+            try await pause()
+            try Task.checkCancellation()
+            return try await operation()
+        }
+    }
+}
+
 struct HarkReplyTracker {
     struct Artifact: Codable {
         let name: String
