@@ -219,31 +219,16 @@ struct HarkAccountReader {
             await collector.response(status)
             if status == 401 || status == 403 { return "Hark SSE 登录已失效" }
             guard (200..<300).contains(status) else { return "Hark SSE HTTP \(status)" }
-            var line = Data()
-            var frame = Data()
-            var skip = false
+            var frames = HarkSSEFrames()
             var observed = 0
             for try await byte in bytes {
                 observed += 1
                 guard observed <= 4 * 1024 * 1024 else { return "Hark SSE 响应超出诊断容量" }
-                if byte != 10 {
-                    if line.count < 1_048_576 { line.append(byte) } else { skip = true }
-                    continue
-                }
-                if line.last == 13 { line.removeLast() }
-                if line.isEmpty {
-                    if !skip && !frame.isEmpty { await collector.consume(frame) }
-                    frame.removeAll(keepingCapacity: true)
-                    skip = false
-                } else if !skip && line.starts(with: Data("data:".utf8)) {
-                    var value = line.dropFirst(5)
-                    if value.first == 32 { value = value.dropFirst() }
-                    if !frame.isEmpty { frame.append(10) }
-                    if frame.count + value.count <= 1_048_576 { frame.append(contentsOf: value) } else { skip = true }
-                }
-                line.removeAll(keepingCapacity: true)
+                if let frame = try frames.consume(byte), !frame.isEmpty { await collector.consume(frame) }
             }
             return "closed"
+        } catch is HarkSSEFrames.LimitExceeded {
+            return "Hark SSE 响应超出诊断容量"
         } catch where HarkRecoveryRead.isTransient(error) {
             return "network_interruption"
         } catch {
