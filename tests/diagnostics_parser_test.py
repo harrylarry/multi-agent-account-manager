@@ -195,6 +195,18 @@ class DiagnosticParserTest(unittest.TestCase):
         result.update(outcome="PASS")
         result.pop("reason")
         self.write_zip(run=run)
+        inconsistent = self.parse("--triage-json")
+        self.assertNotEqual(inconsistent.returncode, 0)
+        self.assertIn("Dependency blocker conflicts", inconsistent.stderr)
+        self.assertEqual(inconsistent.stdout, "")
+        run["results"] = [result, dict(dependent, reason="cleanup"), remote_write]
+        remote_write.update(reason="authorization", blockingTests=[])
+        self.write_zip(run=run)
+        inconsistent = self.parse("--triage-json")
+        self.assertNotEqual(inconsistent.returncode, 0)
+        self.assertIn("Cleanup blocker conflicts", inconsistent.stderr)
+        run["results"][1]["blockingTests"] = []
+        self.write_zip(run=run)
         machine = self.parse("--triage-json")
         self.assertEqual(machine.returncode, 0, machine.stderr)
         output = json.loads(machine.stdout)
