@@ -713,6 +713,30 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
     }
 
+    func testProxySubscriptionCanRefreshAfterWallClockMovesBack() async throws {
+        let fixture = Data("""
+        {"sources":[{"id":"fixture","url":"https://feed.example.test/sub","refreshed_at":86400}],
+         "entries":[{"id":"keep","uri":"https://entry.example.test:443","source":"fixture"}]}
+        """.utf8)
+        var pool = try JSONDecoder().decode(ManagerProxyPool.self, from: fixture)
+        let correctedTime: UInt64 = 3600
+        let result = try await pool.refreshDue(now: correctedTime) { url in
+            XCTAssertEqual(url.host, "feed.example.test")
+            return ["https://entry.example.test:443"]
+        }
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.failed, 0)
+        XCTAssertEqual(pool.sources.first?.refreshedAt, correctedTime)
+        XCTAssertEqual(pool.entries.first?.id, "keep")
+
+        let immediate = try await pool.refreshDue(now: correctedTime) { _ in
+            XCTFail("Successful recovery must restart the regular refresh interval")
+            return []
+        }
+        XCTAssertEqual(immediate.updated, 0)
+        XCTAssertEqual(immediate.failed, 0)
+    }
+
     func testProxyPoolInputAndRedactedRouting() throws {
         let input = "http://example.test; https://example.test:8443；socks5h://user:fixture@example.test:1080"
         let proxies = try ManagerProxyPool.parseLines(input)

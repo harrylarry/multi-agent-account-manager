@@ -205,7 +205,7 @@ struct ManagerProxyPool: Codable {
     }
 
     private func dueSources(now: UInt64) -> [Source] {
-        sources.filter { now >= $0.refreshedAt && now - $0.refreshedAt >= 6 * 60 * 60 }
+        sources.filter { now < $0.refreshedAt || now - $0.refreshedAt >= 6 * 60 * 60 }
     }
 
     mutating func refreshDue(now: UInt64, fetch: (URL) async throws -> [String] = ManagerProxyPool.fetch)
