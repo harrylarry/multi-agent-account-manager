@@ -563,8 +563,11 @@ struct ManagerAccountFile {
         ]
         row["language"] = try Self.cleanLanguage(Self.text(options["language"]))
         row["timezone"] = try Self.cleanTimezone(Self.text(options["timezone"]))
+        let group = try Self.cleanGroup(Self.text(options["group"]))
+        row["group"] = group
         row["proxy"] = route
         accounts.append(row)
+        if group != nil { document["accountGroups"] = groups }
         finishRemoval(id: id)
     }
 
