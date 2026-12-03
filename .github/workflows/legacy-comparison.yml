@@ -1,4 +1,4 @@
-name: Issue 52 and PR 51 original manager comparison
+name: Issue 52 integrated native and original manager regression
 
 on:
   push:
@@ -7,7 +7,55 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: integrated-manager-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REVIEWED_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+
 jobs:
+  native-manager-ui:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REVIEWED_SHA }}
+          persist-credentials: false
+      - name: Run the native UI against isolated fixture accounts
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project-intel-simulator.yml
+          sed -e 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              -e 's/^        PRODUCT_BUNDLE_IDENTIFIER: com\.ldjx\.accountmanager\.migration-preview$/        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager/' \
+              swift-host/project.yml > "$spec"
+          grep -Fx '        PRODUCT_BUNDLE_IDENTIFIER: com.ldjx.accountmanager' "$spec"
+          xcodegen generate --spec "$spec"
+          project=swift-host/DiehaoManager.xcodeproj
+          device=$(bash scripts/find-xcode-iphone-simulator.sh "$project" DiehaoManager x86_64)
+          prefix=DiehaoManagerTests/ManagerTests
+          xcodebuild -project "$project" -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:"$prefix/testAcceptanceCenterRunsCookieCasesAndKeepsHistory" \
+            -only-testing:"$prefix/testNativeMigratesTauriLocalStorageAndKeepsItAfterOfflineRestart" \
+            -only-testing:"$prefix/testNativeManagerEditsOriginalAccountFile" \
+            -only-testing:"$prefix/testNativeAccountRefreshProgressQuotaAndUnread" \
+            -only-testing:"$prefix/testNativeNavigationAndSettings" \
+            -only-testing:"$prefix/testNativeDiagnosticPreview" \
+            -only-testing:"$prefix/testNativeComposerUsesReceiptAndReadOnlyReconciliation" \
+            -only-testing:"$prefix/testNativeProxyAndDualDomainCookieRecovery" \
+            -resultBundlePath "$RUNNER_TEMP/NativeManager.xcresult" \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: integrated-native-manager-ui
+          path: ${{ runner.temp }}/NativeManager.xcresult
+          if-no-files-found: ignore
+
   original-manager-regression:
     runs-on: macos-15-intel
     timeout-minutes: 45
@@ -31,12 +79,13 @@ jobs:
               testOriginalProxyAndDualDomainCookieRecovery
               testNativeManagerEditsOriginalAccountFile
               testOriginalManagerAndNativeNavigation
-    name: "PR #53 original manager · ${{ matrix.label }}"
+    name: "Original manager · ${{ matrix.label }}"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          ref: 90a35c5c508dc34ff237f5c055402de86063bf31
+          ref: ${{ env.REVIEWED_SHA }}
+      - run: test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -62,16 +111,7 @@ jobs:
           path.with_name("project-original-test.yml").write_text(spec)
           PY
           xcodegen generate --spec swift-host/project-original-test.yml
-          device=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          device = next((d["udid"] for v in devices if v.endswith(".iOS-26-2")
-                         for d in devices[v] if d["name"].startswith("iPhone")), None)
-          if not device:
-              sys.exit("No available iOS 26 iPhone simulator.")
-          print(device)
-          ')
-          xcrun simctl bootstatus "$device" -b
+          device=$(bash scripts/find-xcode-iphone-simulator.sh swift-host/DiehaoManager.xcodeproj DiehaoManager x86_64)
           read -r -a methods <<< "$LEGACY_TESTS"
           tests=()
           for method in "${methods[@]}"; do
@@ -80,7 +120,8 @@ jobs:
           xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
             "${tests[@]}" \
-            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
+            -resultBundlePath "$RUNNER_TEMP/OriginalManager.xcresult" \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test \
             2>&1 | tee "$RUNNER_TEMP/OriginalManager.log"
       - name: Annotate the original manager failures
         if: failure()
