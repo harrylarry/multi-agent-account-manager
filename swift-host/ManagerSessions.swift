@@ -79,6 +79,7 @@ final class ManagerSessions {
         let cookies = raw.isEmpty ? [] : try parsedCookies(provider: provider, raw: raw)
         _ = try ManagerAccountFile.cleanTimezone(args["timezone"] as? String ?? "")
         _ = try ManagerAccountFile.cleanLanguage(args["language"] as? String ?? "")
+        _ = try ManagerAccountFile.cleanGroup(args["group"] as? String ?? "")
         let entryID = try (args["proxyEntryId"] as? String).flatMap { entry -> String? in
             if entry.isEmpty { return nil }
             guard let uuid = UUID(uuidString: entry) else { throw SessionError(message: "代理标识无效。") }

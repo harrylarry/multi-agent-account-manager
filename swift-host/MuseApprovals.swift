@@ -70,6 +70,7 @@ enum MuseApprovals {
         }
 
         func stillMatches(_ raw: [String: Any], now: Int64) -> Bool {
+            guard MuseApprovals.validEnvelope(raw) else { return false }
             let row = MuseApprovals.detail(raw)
             let item = Item(row)
             return row["status"] as? String == "pending" && item.id == approvalId &&
@@ -88,13 +89,19 @@ enum MuseApprovals {
         }
 
         func acknowledges(_ raw: [String: Any]) -> Bool {
+            guard MuseApprovals.validEnvelope(raw) else { return false }
             let row = MuseApprovals.detail(raw)
-            return row["approval_id"] as? String == approvalId && row["decision"] as? String == decision &&
-                ["approved", "denied", "decided"].contains(row["status"] as? String ?? "")
+            guard row["approval_id"] as? String == approvalId, row["decision"] as? String == decision else { return false }
+            if let receivedScope = row["session_scope_id"], receivedScope as? String != sessionScopeId { return false }
+            if let scopeDetails = row["scope"] as? [String: Any], let receivedScope = scopeDetails["session_scope_id"],
+               receivedScope as? String != sessionScopeId { return false }
+            let expectedStatus = decision == "deny" ? "denied" : "approved"
+            return [expectedStatus, "decided"].contains(row["status"] as? String ?? "")
         }
     }
 
     static func pending(_ raw: [String: Any]) -> [Item]? {
+        guard validEnvelope(raw) else { return nil }
         let root = raw["result"] as? [String: Any] ?? raw
         guard let items = (root["pending_approvals"] ?? root["pending"]) as? [[String: Any]] else { return nil }
         var seen = Set<String>()
@@ -108,7 +115,17 @@ enum MuseApprovals {
     }
 
     private static func detail(_ raw: [String: Any]) -> [String: Any] {
-        let root = (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+        let root = detailEnvelope(raw)
         return root["approval"] as? [String: Any] ?? root
+    }
+
+    private static func detailEnvelope(_ raw: [String: Any]) -> [String: Any] {
+        (raw["approval"] ?? raw["result"]) as? [String: Any] ?? raw
+    }
+
+    private static func validEnvelope(_ raw: [String: Any]) -> Bool {
+        [raw, raw["result"] as? [String: Any], detailEnvelope(raw), detail(raw)].compactMap { $0 }.allSatisfy { row in
+            row["ok"] as? Bool != false && (row["error"] == nil || row["error"] is NSNull)
+        }
     }
 }
