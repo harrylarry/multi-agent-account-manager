@@ -724,6 +724,10 @@ final class ManagerSessions {
         return try ManagerAccountFile.load(accountFile).approvalListForDisplay(result, account: uuid, context: context)
     }
 
+    func pendingApprovalReviews(uuid: String) throws -> [ManagerApprovalAudit.PendingReview] {
+        try ManagerAccountFile.load(accountFile).pendingApprovalReviews(id: uuid)
+    }
+
     func decideApproval(uuid: String, decision: [String: Any]) async throws {
         guard let id = UUID(uuidString: uuid) else { throw SessionError(message: "账号标识无效。") }
         guard approvalDecisions.insert(id).inserted else { throw SessionError(message: "审批正在提交，请稍后核对。") }

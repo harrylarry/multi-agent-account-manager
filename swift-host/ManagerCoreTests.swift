@@ -430,6 +430,7 @@ final class ManagerCoreTests: XCTestCase {
         let path = directory.appending(path: "accounts.json")
         try store.save(path)
         store = try ManagerAccountFile.load(path)
+        XCTAssertEqual(try store.pendingApprovalReviews(id: id, auditKey: auditKey).count, 1)
         let pending: [String: Any] = ["ok": true, "items": [["id": "fixture", "choices": [["decision": "deny"]]],
                                                              ["id": "another", "choices": [["decision": "deny"]]]]]
         func displayedItems(_ file: ManagerAccountFile, account: String, routing: Data) throws -> [[String: Any]] {
@@ -440,15 +441,38 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertEqual(items[0]["localSubmissionState"] as? String, "unresolved")
         XCTAssertEqual((items[0]["choices"] as? [[String: Any]])?.count, 0)
         XCTAssertNil(items[1]["localSubmissionState"])
+
+        struct LegacyAudit: Codable {
+            struct Entry: Codable {
+                let decisionDigest: String
+                let reservedAt: Int64
+            }
+            let version: Int
+            let entries: [String: Entry]
+        }
+        let currentAudit = try XCTUnwrap(store.document["approvalAuditV1"] as? [String: Any])
+        let legacy = try JSONDecoder().decode(LegacyAudit.self, from: JSONSerialization.data(withJSONObject: currentAudit))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let legacyPayload = try encoder.encode(legacy)
+        var legacyAudit = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyPayload) as? [String: Any])
+        legacyAudit["tag"] = Data(HMAC<SHA256>.authenticationCode(for: legacyPayload, using: auditKey)).base64EncodedString()
+        var legacyStore = store
+        legacyStore.document["approvalAuditV1"] = legacyAudit
+        XCTAssertTrue(try legacyStore.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
+        XCTAssertEqual(try displayedItems(legacyStore, account: id, routing: context)[0]["localSubmissionState"] as? String, "unresolved")
+
         let other = "b915f479-4e7e-42b3-b313-83430010883d"
         store.accounts.append(["providerId": "muse", "uuid": other, "authState": "authenticated"])
         let otherContext = try store.routingIdentity(provider: "muse", id: other)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: other, auditKey: auditKey).isEmpty)
         XCTAssertNil(try displayedItems(store, account: other, routing: otherContext)[0]["localSubmissionState"])
         XCTAssertThrowsError(try displayedItems(store, account: id, routing: otherContext))
         var corrupted = store
         var audit = try XCTUnwrap(corrupted.document["approvalAuditV1"] as? [String: Any])
         audit["entries"] = [:]
         corrupted.document["approvalAuditV1"] = audit
+        XCTAssertThrowsError(try corrupted.pendingApprovalReviews(id: id, auditKey: auditKey))
         XCTAssertThrowsError(try displayedItems(corrupted, account: id, routing: context))
         XCTAssertThrowsError(try corrupted.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
         var modifiedMirror = store
@@ -458,6 +482,7 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true,
                                                       auditKey: SymmetricKey(size: .bits256)))
         try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey)
+        XCTAssertTrue(try store.pendingApprovalReviews(id: id, auditKey: auditKey).isEmpty)
         items = try displayedItems(store, account: id, routing: context)
         XCTAssertEqual(items[0]["localSubmissionState"] as? String, "confirmed")
         XCTAssertThrowsError(try store.recordApproval(id: id, context: context, decision: decision, confirm: true, auditKey: auditKey))
