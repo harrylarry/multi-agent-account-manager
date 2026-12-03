@@ -653,7 +653,10 @@ final class ManagerCoreTests: XCTestCase {
         let result = try await pool.refreshDue(now: 6 * 60 * 60) { url in
             let host = try XCTUnwrap(url.host)
             visited.append(host)
-            if host == "bad.example.test" { throw URLError(.timedOut) }
+            let partial = host == "bad.example.test"
+            let reply = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: partial ? 206 : 200,
+                httpVersion: nil, headerFields: partial ? ["Content-Range": "bytes 0-39/90"] : nil))
+            try ManagerProxyPool.validateSubscriptionResponse(reply)
             return ["https://good.example.test:443", "socks5://new.example.test:1080"]
         }
         XCTAssertEqual(visited, ["bad.example.test", "ok.example.test"])
