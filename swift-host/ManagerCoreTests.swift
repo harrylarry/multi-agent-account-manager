@@ -826,6 +826,13 @@ final class ManagerCoreTests: XCTestCase {
         } catch is CancellationError { XCTAssertTrue(attempts == 0) }
     }
 
+    func testHarkTimezoneUsesDeviceOnlyWhenNoAccountTimezoneIsConfigured() throws {
+        let device = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        XCTAssertEqual(HarkAccountReader.accountTimezone(nil, device: device), "Asia/Shanghai")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("America/New_York", device: device), "America/New_York")
+        XCTAssertEqual(HarkAccountReader.accountTimezone("UTC", device: device), "UTC")
+    }
+
     func testHarkReadResponseValidation() throws {
         XCTAssertEqual(HarkAccountReader.authenticatedMainID(["main": ["id": "fixture-main"]]), "fixture-main")
         XCTAssertEqual(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": "fixture-main"]), "fixture-main")

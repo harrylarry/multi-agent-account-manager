@@ -453,7 +453,8 @@ final class ManagerSessions {
             guard timeout > 0 else { throw SessionError(message: "会话读取超时。") }
             let result: [String: Any]
             if provider == "hark" {
-                let reader = try HarkAccountReader(timezone: account.timezone ?? timed["timezone"] as? String ?? "UTC",
+                let timezone = HarkAccountReader.accountTimezone(account.timezone ?? timed["timezone"] as? String)
+                let reader = try HarkAccountReader(timezone: timezone,
                     cookies: cookies, proxy: account.proxy, uuid: uuid, timeout: timeout)
                 result = try await reader.response(kind: kind, thread: timed["threadId"] as? String,
                     tier: timed["tier"] as? String, cancellation: cancellation)
@@ -539,7 +540,7 @@ final class ManagerSessions {
         }
         let spec = try file.openSession(provider: provider, id: uuid)
         let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
-        return await performSend(provider: provider, id: account.uuid, timezone: account.timezone ?? "UTC",
+        return await performSend(provider: provider, id: account.uuid, timezone: HarkAccountReader.accountTimezone(account.timezone),
             proxy: account.proxy, cookies: cookies, text: body, verify: kind == "verifyConversation",
             routing: routing, cancellation: cancellation, elapsed: ProcessInfo.processInfo.systemUptime - startedAt)
     }
@@ -1042,13 +1043,15 @@ final class ManagerSessions {
             let routing = try initial.authenticatedRouting(provider: provider, id: uuid)
             let spec = try initial.openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+            let timezone = HarkAccountReader.accountTimezone(account.timezone)
             let detector = try await FingerprintReference.load()
             let challenges = try FingerprintReference.challenges()
             let cookies = await readFingerprintCookies(provider: provider, uuid: uuid)
             guard !cookies.isEmpty else { throw SessionError(message: "该账号没有可用登录态") }
             let harkMain: String?
             if provider == "hark" {
-                let main = try await readHarkProofMain(uuid: uuid, account: account, cookies: cookies, cancellation: cancellation)
+                let main = try await readHarkProofMain(uuid: uuid, timezone: timezone, account: account,
+                                                       cookies: cookies, cancellation: cancellation)
                 guard sendLedger.hasHarkIsolationProof(account: uuid, mainDigest: ManagerSendLedger.digest(main)) else {
                     throw SessionError(message: "当前 Hark 会话缺少同账号的隔离发送与完整回复证明")
                 }
@@ -1063,7 +1066,7 @@ final class ManagerSessions {
                 try Task.checkCancellation()
                 guard !cancellation.isCancelled, UIApplication.shared.applicationState == .active,
                       session == nil else { throw CancellationError() }
-                let result = await performSend(provider: provider, id: uuid, timezone: account.timezone ?? "UTC",
+                let result = await performSend(provider: provider, id: uuid, timezone: timezone,
                     proxy: account.proxy, cookies: cookies, text: challenge.prompt, verify: false, routing: routing,
                     cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint,
                     harkMain: harkMain)
@@ -1082,7 +1085,7 @@ final class ManagerSessions {
                                         traceID: token, account: diagnosticAccount)
                     }
                 } else if provider == "hark", let sendID = result["sendId"] as? String {
-                    let reader = try HarkAccountReader(timezone: account.timezone ?? "UTC", cookies: cookies,
+                    let reader = try HarkAccountReader(timezone: timezone, cookies: cookies,
                         proxy: account.proxy, uuid: uuid, timeout: 90)
                     defer { reader.close() }
                     sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
@@ -1137,25 +1140,27 @@ final class ManagerSessions {
         let routing = try file.authenticatedRouting(provider: "hark", id: uuid)
         let spec = try file.openSession(provider: "hark", id: uuid)
         let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
+        let timezone = HarkAccountReader.accountTimezone(account.timezone)
         let cookies = await readFingerprintCookies(provider: "hark", uuid: uuid)
         guard !cookies.isEmpty, UIApplication.shared.applicationState == .active else { return false }
         let text = "这是叠号的隔离测试。请只回复 OK。"
         let check = sendLedger.pending(account: uuid, kind: .harkVerified, text: text) != nil
         return try await withTaskCancellationHandler {
-            let main = try await readHarkProofMain(uuid: uuid, account: account, cookies: cookies, cancellation: cancellation)
+            let main = try await readHarkProofMain(uuid: uuid, timezone: timezone, account: account,
+                                                   cookies: cookies, cancellation: cancellation)
             try Self.requireCurrentSendRoute(in: accountFile, provider: "hark", id: uuid,
                                              expected: routing, cancellation: cancellation)
             if sendLedger.hasHarkIsolationProof(account: uuid, mainDigest: ManagerSendLedger.digest(main)) { return true }
-            let result = await performSend(provider: "hark", id: uuid, timezone: account.timezone ?? "UTC",
+            let result = await performSend(provider: "hark", id: uuid, timezone: timezone,
                 proxy: account.proxy, cookies: cookies, text: text, verify: check, routing: routing,
                 cancellation: cancellation, elapsed: 0, kind: .harkVerified, harkMain: main)
             return result["status"] as? String == "CONFIRMED"
         } onCancel: { cancellation.cancel() }
     }
 
-    private func readHarkProofMain(uuid: String, account: Account, cookies: [[String]],
+    private func readHarkProofMain(uuid: String, timezone: String, account: Account, cookies: [[String]],
                                    cancellation: QueryCancellation) async throws -> String {
-        let reader = try HarkAccountReader(timezone: account.timezone ?? "UTC", cookies: cookies,
+        let reader = try HarkAccountReader(timezone: timezone, cookies: cookies,
                                            proxy: account.proxy, uuid: uuid, timeout: 15)
         defer { reader.close() }
         return try await reader.sendStage(seconds: 15, cancellation: cancellation) { try await reader.mainID() }
