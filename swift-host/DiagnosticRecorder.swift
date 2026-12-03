@@ -63,6 +63,19 @@ enum DiagnosticStage: String, Codable, CaseIterable {
         default: return .platform
         }
     }
+
+    var isProtocolEvent: Bool {
+        switch self {
+        case .noiseHandshake, .noiseClientHello, .noiseServerHello, .noiseClientFinish, .gatewayPing,
+             .harkSSE, .harkPoll, .harkLiveEvent, .harkDedup, .harkReconnect, .harkListening,
+             .harkCompletionSeen, .harkTransportInterrupted, .museSubscription, .museLiveEvent,
+             .museListening, .museHistoryCompletion, .museHistorySameCompletion,
+             .sendAcknowledgement, .sendCompleteReply:
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 enum DiagnosticKind: String, Codable {

@@ -53,7 +53,8 @@ struct DiagnosticReport {
             events = selected
         }
         self.events = events
-        var gaps = ["networkMetrics", "protocolEvents", "businessState", "installationSignature"]
+        var gaps = ["networkMetrics", "businessState", "installationSignature"]
+        if !events.contains(where: { $0.stage.isProtocolEvent }) { gaps.append("protocolEvents") }
         if run == nil { gaps.insert("automatedRun", at: 0) }
         if let run, run.results.contains(where: { result in
             let trace = events.filter { $0.traceID == result.traceID && $0.stage == .acceptanceCase }
@@ -66,7 +67,7 @@ struct DiagnosticReport {
         #else
         let environment = "device"
         #endif
-        manifest = Manifest(schemaVersion: run == nil ? 1 : 2, reportID: UUID(), exportedAt: .now, build: build,
+        manifest = Manifest(schemaVersion: run == nil ? 3 : 4, reportID: UUID(), exportedAt: .now, build: build,
                             deviceModel: deviceModel, systemVersion: systemVersion, executionEnvironment: environment, scope: reportScope,
                             eventCount: events.count, persistenceIssue: snapshot.persistenceIssue,
                             missingEvidence: gaps)
@@ -101,14 +102,21 @@ struct DiagnosticReport {
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .secondsSince1970
         var lines = Data()
+        var protocolLines = Data()
         for event in events {
-            lines.append(try encoder.encode(event))
+            let line = try encoder.encode(event)
+            lines.append(line)
             lines.append(0x0a)
+            if event.stage.isProtocolEvent {
+                protocolLines.append(line)
+                protocolLines.append(0x0a)
+            }
         }
         var entries = [
             ("manifest.json", try encoder.encode(manifest)),
             ("summary.md", Data(summary.utf8)),
-            ("events.jsonl", lines)
+            ("events.jsonl", lines),
+            ("protocol-events.jsonl", protocolLines)
         ]
         if let run { entries.append(("test-results.json", try encoder.encode(run))) }
         return DiagnosticZIP.make(entries, date: manifest.exportedAt)

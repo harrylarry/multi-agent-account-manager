@@ -5,6 +5,27 @@ import UIKit
 
 final class ManagerCoreTests: XCTestCase {
     @MainActor
+    func testSwiftDiagnosticArchiveIncludesTheRedactedProtocolProjection() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let recorder = DiagnosticRecorder(directory: root)
+        let trace = UUID()
+        recorder.record(.noiseServerHello, .succeeded, traceID: trace)
+        recorder.record(.readAccountSnapshot, .succeeded, traceID: trace)
+        let snapshot = await recorder.snapshot()
+        let scope = DiagnosticReport.Scope(from: .distantPast, through: .now, feature: nil, latestFailure: false)
+        let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.0")
+        XCTAssertEqual(report.manifest.schemaVersion, 3)
+        XCTAssertFalse(report.manifest.missingEvidence.contains("protocolEvents"))
+        let url = try report.export()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let archive = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        XCTAssertTrue(archive.contains("protocol-events.jsonl"))
+        XCTAssertEqual(archive.components(separatedBy: #""stage":"noiseServerHello""#).count - 1, 2)
+        XCTAssertEqual(archive.components(separatedBy: #""stage":"readAccountSnapshot""#).count - 1, 1)
+    }
+
+    @MainActor
     func testDiagnosticsExportUsesRealPreviewAndExcludesSensitiveInputs() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

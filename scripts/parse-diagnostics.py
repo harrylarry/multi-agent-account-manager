@@ -12,6 +12,14 @@ import zipfile
 from pathlib import Path
 
 FILES = {"manifest.json", "summary.md", "events.jsonl"}
+PROTOCOL_FILE = "protocol-events.jsonl"
+PROTOCOL_STAGES = {
+    "noiseHandshake", "noiseClientHello", "noiseServerHello", "noiseClientFinish", "gatewayPing",
+    "harkSSE", "harkPoll", "harkLiveEvent", "harkDedup", "harkReconnect", "harkListening",
+    "harkCompletionSeen", "harkTransportInterrupted", "museSubscription", "museLiveEvent",
+    "museListening", "museHistoryCompletion", "museHistorySameCompletion",
+    "sendAcknowledgement", "sendCompleteReply",
+}
 STAGES = {
     **dict.fromkeys(("previewTapped", "readInput", "decodeInput", "validateInput"), "DH-COOKIE"),
     **dict.fromkeys(("backupPreviewDecode", "backupPreviewPlan", "backupRestoreDecode", "backupRestorePlan",
@@ -110,18 +118,21 @@ def load_report(path):
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
         names = {item.filename for item in members}
-        require(len(members) == len(names) and names in (FILES, FILES | {"test-results.json"}),
+        require(len(members) == len(names) and FILES <= names <= FILES | {"test-results.json", PROTOCOL_FILE},
                 "Unexpected archive entries")
         require(sum(item.file_size for item in members) <= LIMIT, "Archive exceeds the uncompressed size limit")
         manifest = decode(archive.read("manifest.json"))
         results = decode(archive.read("test-results.json")) if "test-results.json" in names else None
         # Check the ZIP CRC for all files, and never display free-form archive text.
         archive.read("summary.md").decode("utf-8")
-        events = [decode(line) for line in archive.read("events.jsonl").splitlines()]
+        event_lines = archive.read("events.jsonl").splitlines()
+        events = [decode(line) for line in event_lines]
+        protocol_lines = archive.read(PROTOCOL_FILE).splitlines() if PROTOCOL_FILE in names else None
     fields(manifest, ("schemaVersion", "reportID", "exportedAt", "build", "deviceModel", "systemVersion",
                       "executionEnvironment", "scope", "eventCount", "missingEvidence"), ("persistenceIssue",))
     version = integer(manifest["schemaVersion"])
-    require(version in (1, 2) and (version == 2) == ("test-results.json" in names),
+    require(version in (1, 2, 3, 4) and (version in (2, 4)) == ("test-results.json" in names)
+            and (version in (3, 4)) == (protocol_lines is not None),
             "Unsupported schema version or archive entries")
     identifier(manifest["reportID"])
     number(manifest["exportedAt"])
@@ -131,6 +142,12 @@ def load_report(path):
     require(manifest["executionEnvironment"] in ("device", "simulator"), "Invalid execution environment")
     require(isinstance(manifest["missingEvidence"], list)
             and all(gap in GAPS for gap in manifest["missingEvidence"]), "Unknown evidence gap")
+    if protocol_lines is not None:
+        projection = [line for line, event in zip(event_lines, events)
+                      if isinstance(event, dict) and event.get("stage") in PROTOCOL_STAGES]
+        require(protocol_lines == projection, "Protocol events do not match the redacted event journal")
+        require(("protocolEvents" in manifest["missingEvidence"]) == (not protocol_lines), "Protocol evidence gap mismatch")
+        manifest["protocolEventCount"] = len(protocol_lines)
     require(manifest.get("persistenceIssue") in (None, "unavailable", "unreadable"), "Unknown journal warning")
     scope = manifest["scope"]
     fields(scope, ("from", "through", "latestFailure"), ("feature",))
@@ -157,7 +174,7 @@ def load_report(path):
             integer(event["observedCount"], 1)
             require(event["stage"] in ("crashDelivery", "hangDelivery") and event["kind"] == "observed",
                     "Unexpected system diagnostic count")
-    if version == 2:
+    if version in (2, 4):
         validate_run(results, events)
         manifest["acceptanceRun"] = results
     else:
@@ -368,6 +385,7 @@ def triage(manifest, events):
             "runCatalog": run_build.get("testCatalogVersion"),
             "scenario": context.get("scenario"), "recordedAuthorizedTests": context.get("authorizedTests"),
             "retestCandidates": retests(run) if run else [],
+            "protocolEventCount": manifest.get("protocolEventCount"),
             "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
             "failures": [grouped[key] for key in sorted(grouped)], "results": results}
 
@@ -382,6 +400,8 @@ def describe(manifest, events):
     ]
     if warning := manifest.get("persistenceIssue"):
         lines.append(f"Journal: {warning}")
+    if "protocolEventCount" in manifest:
+        lines.append(f'Protocol events: {manifest["protocolEventCount"]}')
     if run := manifest.get("acceptanceRun"):
         lines.append(f'Run build: {run["build"].get("gitSHA", "UNVERIFIED")} · catalog {run["build"]["testCatalogVersion"]}')
         if context := run.get("batch"):

@@ -38,7 +38,7 @@ class DiagnosticParserTest(unittest.TestCase):
                     event["code"] = "domainOutsideProvider"
                 self.events.append(event)
 
-    def write_zip(self, extra=None, run=None):
+    def write_zip(self, extra=None, run=None, protocol=None):
         self.manifest["eventCount"] = len(self.events)
         with zipfile.ZipFile(self.archive, "w") as report:
             report.writestr("manifest.json", json.dumps(self.manifest))
@@ -46,6 +46,8 @@ class DiagnosticParserTest(unittest.TestCase):
             report.writestr("events.jsonl", "\n".join(map(json.dumps, self.events)))
             if run is not None:
                 report.writestr("test-results.json", json.dumps(run))
+            if protocol is not None:
+                report.writestr("protocol-events.jsonl", "\n".join(map(json.dumps, protocol)))
             if extra:
                 report.writestr(extra, "")
 
@@ -186,6 +188,26 @@ class DiagnosticParserTest(unittest.TestCase):
         self.assertEqual(failure["rootCause"], "UNVERIFIED")
         self.assertEqual(failure["relatedIssues"], [43])
 
+    def test_protocol_file_is_an_exact_projection_of_the_redacted_journal(self):
+        self.manifest["schemaVersion"] = 3
+        protocol_event = dict(self.events[0], feature="DH-NOISE", stage="noiseServerHello", kind="succeeded")
+        self.events.append(protocol_event)
+        self.write_zip(protocol=[protocol_event])
+        result = self.parse("--triage-json", "--require-sha", SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["protocolEventCount"], 1)
+        for bad_projection in ([], self.events, [dict(protocol_event, payload="private fixture")]):
+            self.write_zip(protocol=bad_projection)
+            invalid = self.parse()
+            self.assertEqual(invalid.stdout, "")
+            self.assertIn("Protocol events do not match", invalid.stderr)
+        self.events.pop()
+        self.write_zip(protocol=[])
+        self.assertIn("Protocol evidence gap mismatch", self.parse().stderr)
+        self.manifest["missingEvidence"].append("protocolEvents")
+        self.write_zip(protocol=[])
+        self.assertIn("Protocol events: 0", self.parse().stdout)
+
     def test_notification_schedule_distinguishes_rejection_and_foreground_suppression(self):
         event = dict(self.events[-2], traceID=str(uuid.uuid4()), feature="DH-NOTIFY", stage="notificationSchedule")
         suppressed = dict(event, traceID=str(uuid.uuid4()))
@@ -301,6 +323,12 @@ class DiagnosticParserTest(unittest.TestCase):
         self.events = [started]
         self.write_zip(run=run)
         self.assertEqual(json.loads(self.parse("--triage-json").stdout)["results"][0]["eventEvidenceGaps"], [])
+        self.manifest["schemaVersion"] = 4
+        self.manifest["missingEvidence"].append("protocolEvents")
+        self.write_zip(run=run, protocol=[])
+        json_report = json.loads(self.parse("--triage-json").stdout)
+        self.assertEqual(json_report["protocolEventCount"], 0)
+        self.assertEqual(json_report["runBuild"], SHA)
 
 
     def test_batch_reports_missing_scenarios_and_rejects_run_id_mismatch(self):

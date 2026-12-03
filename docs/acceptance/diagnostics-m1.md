@@ -29,14 +29,18 @@ python scripts/parse-diagnostics.py /private/path/diehao-diagnostic-report.zip \
 - 自动归档历史验收使用 `--triage-json` 中的 `runBuild` 和 `runCatalog` 标识实际运行。导出应用的构建和清单记录在 `exportBuild` 和 `exportCatalog`，日常报告的运行字段为空。需要同构建证据时，`--require-sha` 和 `--require-catalog` 一并检查导出应用、运行和事件。
 - 每个验收结果的 `eventEvidenceGaps` 列出在报告中缺少的开始或终态事件。台账判定保留原值。进程中断恢复是从台账推导状态，因此无需终态事件。
 
-## ZIP 格式 v1
+## ZIP 格式
+
+日常报告的格式版本为 3，验收报告为 4。解析器也支持原格式 1 和 2。
 
 | 文件 | 字段和解释 |
 | --- | --- |
 | `manifest.json` | 架构版本、随机报告 ID、导出时间、构建（版本、Build Number、Bundle ID、Git SHA、测试清单版本）、设备型号、iOS、模拟器/设备、时间和功能范围、条数、日记警告、缺失证据。 |
 | `events.jsonl` | 每行一条。Unix 秒、进程 ID、trace ID、事件生产者构建、功能 ID、阶段和类型。可选字段为账号别名、耗时毫秒、错误类别及系统聚合数量。runID、testID 留给自动验收。 |
+| `protocol-events.jsonl` | 格式 3 和 4 另列 Noise、SSE、poll、订阅及回执等允许列表事件。每行必须与总事件里的对应行一致。没有符合记录时文件为空，清单记录 `protocolEvents` 证据缺口。 |
+| `test-results.json` | 验收运行的构建、用例判定、前置阻断和批次授权范围。 |
 | `summary.md` | 构建、条数、失败阶段及缺失证据。App 内可单独复制。解析器依据结构化字段产生结论。 |
 
 日记保留最近七天且最多 512 条。最近失败模式先按范围找到失败，再取其仍留存的关联 trace。时间裁切、写盘失败和进程回收都可能造成证据缺口，未结束 trace 标为 UNVERIFIED。MetricKit 仅记录系统实际交付的崩溃和挂起聚合数量，归属为接收进程。账号别名由当前进程随机分配。
 
-网络指标、协议事件、自动验收、状态快照与签名实证在本阶段通过 `missingEvidence` 明示。采集随 M2–M4 逐项接入。
+网络指标、状态快照与签名实证继续通过 `missingEvidence` 明示。协议阶段记录遵循现有允许列表。代理 DNS 与故障阻断仍依赖独立观测。
