@@ -162,6 +162,25 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .muse, text: "fixture", conversation: "new"))
         XCTAssertTrue(initiallyWritable.unavailable)
         XCTAssertThrowsError(try initiallyWritable.begin(account: "account", kind: .hark, text: "another", conversation: "new"))
+
+        // A successful reservation must not permit a send if its IN_FLIGHT write fails.
+        try FileManager.default.removeItem(at: journal)
+        let reserved = ManagerSendLedger(accountFile: file)
+        let entry = try reserved.begin(account: "account", kind: .hark, text: "reserved fixture", conversation: "new")
+        let savedReservation = root.appending(path: "prepared-fixture.json")
+        try FileManager.default.moveItem(at: journal, to: savedReservation)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try reserved.transition(entry.sendID, to: .inFlight, conversation: "target"))
+        XCTAssertTrue(reserved.unavailable)
+        try FileManager.default.removeItem(at: journal)
+        try FileManager.default.moveItem(at: savedReservation, to: journal)
+
+        let restarted = ManagerSendLedger(accountFile: file)
+        XCTAssertFalse(restarted.unavailable)
+        let pending = try XCTUnwrap(restarted.pending(account: "account", kind: .hark, text: "reserved fixture"))
+        XCTAssertEqual(pending.sendID, entry.sendID)
+        XCTAssertEqual(pending.status, .unknown)
+        XCTAssertThrowsError(try restarted.begin(account: "account", kind: .hark, text: "reserved fixture", conversation: "new"))
     }
 
     func testRetiredRoomFilesCleanupDoesNotTouchOrdinaryData() throws {
@@ -199,6 +218,33 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertFalse(MuseAccountReader.matchesFirstMessage(history, conversation: thread, digest: ManagerSendLedger.digest("other")))
         XCTAssertEqual(HarkAccountReader.responseID("9473b732-2493-40c2-b2de-6e45a1813116"), "9473b732-2493-40c2-b2de-6e45a1813117")
     }
+    @MainActor
+    func testSendRouteGateRejectsChangedRoutingAndCancellation() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "accounts.json")
+        let id = try ManagerSnapshot.editFile(url) { file in
+            let id = try file.reserveAccount(provider: "muse")
+            try file.addProfile(provider: "muse", id: id, options: ["alias": "Fixture"], route: nil)
+            file.accounts[0]["authState"] = "authenticated"
+            return id
+        }
+        let expected = try ManagerAccountFile.load(url).authenticatedRouting(provider: "muse", id: id)
+        let cancellation = QueryCancellation()
+        func verify() throws {
+            try ManagerSessions.requireCurrentSendRoute(in: url, provider: "muse", id: id,
+                                                        expected: expected, cancellation: cancellation)
+        }
+        XCTAssertNoThrow(try verify())
+        try ManagerSnapshot.editFile(url) { $0.accounts[0]["timezone"] = "Asia/Shanghai" }
+        XCTAssertThrowsError(try verify()) { error in
+            XCTAssertEqual((error as? ManagerSendLedger.Failure)?.rawValue, "account_routing_changed")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "send-ledger.json").path))
+        cancellation.cancel()
+        XCTAssertThrowsError(try verify()) { XCTAssertTrue($0 is CancellationError) }
+    }
+
     func testCookieValidationMatchesOriginalDomainsAndFormats() throws {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let source = """

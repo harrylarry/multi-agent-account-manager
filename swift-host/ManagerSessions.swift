@@ -567,15 +567,13 @@ final class ManagerSessions {
         guard !sendLedger.unavailable else { return receipt(.unknown) }
         let pending = sendLedger.pending(account: id, kind: kind, text: text)
         if verify != (pending != nil) { return receipt(.unknown) }
-        func verifyRoute() throws {
-            try Task.checkCancellation()
-            guard !cancellation.isCancelled else { throw CancellationError() }
-            guard let current = try? ManagerAccountFile.load(accountFile).authenticatedRouting(provider: provider, id: id), current == routing else {
-                throw ManagerSendLedger.Failure.routingChanged
-            }
+        @MainActor func verifyRoute() throws {
+            try Self.requireCurrentSendRoute(in: accountFile, provider: provider, id: id,
+                                             expected: routing, cancellation: cancellation)
         }
         if let pending {
             do {
+                try verifyRoute()
                 let found: Bool
                 if provider == "muse" {
                     let timeout = 26 - elapsed
@@ -605,13 +603,14 @@ final class ManagerSessions {
         var writing = false
         do {
             try verifyRoute()
+            let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
+            entry = prepared
             let confirmed: String?
             var museMessage: String?
             if provider == "muse" {
-                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: "new")
-                entry = prepared
                 let reader = try MuseAccountReader(cookies: cookies, proxy: proxy, uuid: id, timeout: 90)
-                let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread) { conversation in
+                let sent = try await reader.sendConversation(text, cancellation: cancellation, existing: previousThread,
+                                                              beforeAllocation: verifyRoute) { conversation in
                     try verifyRoute()
                     try self.sendLedger.transition(prepared.sendID, to: .inFlight, conversation: conversation)
                     writing = true
@@ -621,11 +620,11 @@ final class ManagerSessions {
             } else {
                 let reader = try HarkAccountReader(timezone: timezone, cookies: cookies, proxy: proxy, uuid: id, timeout: 35)
                 defer { reader.close() }
-                let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) { try await reader.allocateConversation() }
+                let target = try await reader.sendStage(seconds: 35, cancellation: cancellation) {
+                    try await reader.allocateConversation(beforeAllocation: verifyRoute)
+                }
                 try verifyRoute()
-                let prepared = try sendLedger.begin(account: id, kind: kind, text: text, conversation: target)
-                entry = prepared
-                try sendLedger.transition(prepared.sendID, to: .inFlight)
+                try sendLedger.transition(prepared.sendID, to: .inFlight, conversation: target)
                 writing = true
                 let receipt = try? await reader.sendStage(seconds: 18, cancellation: cancellation) {
                     try await reader.sendMessage(text, conversation: target, sendID: prepared.sendID)
@@ -668,6 +667,14 @@ final class ManagerSessions {
             }
             return receipt(sendLedger.unavailable ? .unknown : status)
         }
+    }
+
+    static func requireCurrentSendRoute(in file: URL, provider: String, id: String,
+                                        expected: Data, cancellation: QueryCancellation) throws {
+        try Task.checkCancellation()
+        guard !cancellation.isCancelled else { throw CancellationError() }
+        let current = try? ManagerAccountFile.load(file).authenticatedRouting(provider: provider, id: id)
+        guard current == expected else { throw ManagerSendLedger.Failure.routingChanged }
     }
 
     private var usesServiceFixture: Bool {
