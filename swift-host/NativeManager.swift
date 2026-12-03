@@ -1169,16 +1169,26 @@ private struct NativeFingerprintHistory: View {
             if records.isEmpty { Text("本机暂无检测记录。").foregroundStyle(.secondary) }
             ForEach(records.indices, id: \.self) { index in
                 let row = records[index]
-                DisclosureGroup(row["model"] as? String ?? "不可判定") {
+                let sampleCount = row["validSamples"] as? Int
+                let calibrated = row["verdict"] as? String == "scored" && sampleCount == 3
+                DisclosureGroup {
                     if let date = (row["recordedAtMs"] as? NSNumber)?.doubleValue {
                         LabeledContent("检测时间", value: Date(timeIntervalSince1970: date / 1_000).formatted())
                     }
-                    if let samples = row["validSamples"] as? Int { LabeledContent("有效样本", value: "\(samples)/3") }
-                    if let ppm = row["probabilityPpm"] as? Int {
+                    if let sampleCount { LabeledContent("有效样本", value: "\(sampleCount)/3") }
+                    if calibrated, let ppm = row["probabilityPpm"] as? Int {
                         LabeledContent("校准置信度", value: (Double(ppm) / 1_000_000).formatted(.percent.precision(.fractionLength(1))))
                     }
                     if let reference = row["referenceBuiltAt"] as? String { LabeledContent("参考库时间", value: reference) }
                     if let sha = row["referenceSha256"] as? String { LabeledContent("参考库 SHA-256", value: String(sha.prefix(12))) }
+                } label: {
+                    if calibrated, let model = row["model"] as? String {
+                        Text(model)
+                    } else if let sampleCount, sampleCount < 3 {
+                        Text("有效样本不足")
+                    } else {
+                        Text("不可判定")
+                    }
                 }
             }
         }
@@ -1198,7 +1208,7 @@ private struct NativeFingerprintHistory: View {
             do {
                 let result = try await manager.sessions.runFingerprint(provider: account.provider, uuid: account.id) { value in samples = value }
                 manager.apply(result)
-                manager.notice = "检测已完成 · \(samples)/3 条有效样本"
+                manager.notice = samples == 3 ? "检测已完成 · 3/3 条有效样本" : "有效样本不足 · \(samples)/3"
             } catch is CancellationError {
                 manager.notice = "已停止模型检测"
             } catch { manager.notice = error.localizedDescription }
