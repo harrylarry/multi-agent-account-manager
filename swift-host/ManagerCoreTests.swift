@@ -998,6 +998,11 @@ final class ManagerCoreTests: XCTestCase {
     }
 
     func testHarkReadResponseValidation() throws {
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["main": ["id": "fixture-main"]]), "fixture-main")
+        XCTAssertEqual(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": "fixture-main"]), "fixture-main")
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "main": ["id": "other"]]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "conversationId": 7]))
+        XCTAssertNil(HarkAccountReader.authenticatedMainID(["id": "fixture-main", "ok": false]))
         XCTAssertEqual(HarkAccountReader.projectID(["conversation": ["id": "hello-world_2"]]), "hello-world_2")
         XCTAssertNil(HarkAccountReader.projectID(["id": "../other"]))
         XCTAssertEqual(HarkAccountReader.unreadCount(["result": ["unread_count": NSNumber(value: 3)]]), NSNumber(value: 3))

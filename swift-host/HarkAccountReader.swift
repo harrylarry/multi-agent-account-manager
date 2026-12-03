@@ -118,12 +118,21 @@ struct HarkAccountReader {
 
     func mainID() async throws -> String {
         let raw = try await read("/conversations/main", items: [URLQueryItem(name: "timezone", value: timezone)])
-        let row = raw as? [String: Any] ?? [:]
-        guard let main = Self.projectID(row) ?? ((row["main"] as? [String: Any])?["id"] as? String),
-              Self.validID(main) else {
+        guard let row = raw as? [String: Any], let main = Self.authenticatedMainID(row) else {
             throw SessionError(message: "Hark 主会话不可核验")
         }
         return main
+    }
+
+    static func authenticatedMainID(_ row: [String: Any]) -> String? {
+        guard row["ok"] as? Bool != false, row["success"] as? Bool != false,
+              row["error"] == nil || row["error"] is NSNull else { return nil }
+        let claims = [row["conversationId"], row["conversation_id"], row["id"],
+                      (row["conversation"] as? [String: Any])?["id"], (row["main"] as? [String: Any])?["id"]]
+            .compactMap { $0 }.filter { !($0 is NSNull) }
+        guard let id = claims.first as? String, validID(id),
+              claims.allSatisfy({ ($0 as? String) == id }) else { return nil }
+        return id
     }
 
     private func syncItems(_ thread: String) -> [URLQueryItem] {
