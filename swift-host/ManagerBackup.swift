@@ -121,6 +121,15 @@ extension ManagerAccountFile {
         document["accountGroups"] = groups
     }
 
+    mutating func applyPreviewedBackup(_ backup: ManagerBackup, encrypted: String, checksum: String,
+                                       overwrite: Bool, managedProxyProfiles: [ManagerBackup.ProxyProfile]) throws {
+        let preview = try backupPreview(backup, encrypted: encrypted, managedProxyProfiles: managedProxyProfiles)
+        guard preview["checksum"] as? String == checksum else {
+            throw SessionError(message: "账号数据已变化，请重新预览")
+        }
+        try mergeBackup(backup, overwrite: overwrite)
+    }
+
     private func restoredProxy(_ profile: ManagerBackup.Profile, existing: [String: Any]?) -> [String: Any]? {
         guard profile.proxyEndpoint != nil || profile.proxyEnabled == true else { return existing }
         if var existing, let endpoint = profile.proxyEndpoint, let uri = existing["uri"] as? String,
@@ -278,10 +287,8 @@ extension ManagerSessions {
         let keys = Dictionary(uniqueKeysWithValues: backup.accounts.map { ($0.uuid, $0.providerId) })
         let apply: (inout ManagerAccountFile) throws -> Void = { file in
             let profiles = try self.managedProxyProfiles(for: backup)
-            guard try file.backupPreview(backup, encrypted: encrypted, managedProxyProfiles: profiles)["checksum"] as? String == checksum else {
-                throw SessionError(message: "账号数据已变化，请重新预览")
-            }
-            try file.mergeBackup(backup, overwrite: overwrite)
+            try file.applyPreviewedBackup(backup, encrypted: encrypted, checksum: checksum, overwrite: overwrite,
+                                          managedProxyProfiles: profiles)
         }
         guard isManagerIdleForBackup else {
             throw SessionError(message: "请关闭会话并等待账号同步结束后再恢复")

@@ -132,6 +132,18 @@ final class AcceptanceEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalBackupAcceptanceCommitsAndReadsBackThroughTheProductionTransaction() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let plan = try AcceptanceLocalSafety.plan()
+        let engine = AcceptanceEngine(catalog: plan.catalog, store: AcceptanceStore(directory: root),
+                                      recorder: DiagnosticRecorder(directory: root.appending(path: "events")))
+        let run = try await engine.run(selecting: ["DH-BACKUP-RESTORE-LOCAL-01"])
+        XCTAssertEqual(run.results.map(\.testID), ["DH-BACKUP-CODEC-01", "DH-BACKUP-RESTORE-LOCAL-01"])
+        XCTAssertEqual(run.results.map(\.outcome), [.pass, .pass])
+        XCTAssertTrue(run.results.allSatisfy { $0.kind == .local && !$0.cleanupFailed })
+    }
+
     func testNativeMuseQuotaDistinguishesZeroFromUnobserved() {
         let zero = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"usage":{"percentUsed":0}}}}"#)
         let tierOnly = MuseQuota.flight(#"1:{"success":true,"result":{"subscription":{"tier":{"name":"Fixture"}}}}"#)

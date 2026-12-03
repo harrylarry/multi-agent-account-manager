@@ -11,6 +11,10 @@ enum AcceptanceLocalSafety {
                 kind: .local, operation: { _ in checkReconciliation() }),
             AcceptanceCase(id: "DH-BACKUP-CODEC-01", feature: "DH-BACKUP", issue: 41, version: 1,
                 kind: .local, operation: { _ in try checkBackup() }),
+            AcceptanceCase(id: "DH-BACKUP-RESTORE-LOCAL-01", feature: "DH-BACKUP", issue: 41, version: 1,
+                kind: .local, dependencies: ["DH-BACKUP-CODEC-01"],
+                operation: { context in try checkBackupRestore(context) },
+                cleanup: { context in try removeFixture(context) }),
             AcceptanceCase(id: "DH-ACCOUNT-ROUTING-01", feature: "DH-ACCOUNT-ISOLATION", issue: 41, version: 1,
                 kind: .local, operation: { context in try checkAccountRouting(context) },
                 cleanup: { context in try removeFixture(context) }),
@@ -112,6 +116,45 @@ enum AcceptanceLocalSafety {
         let unchanged = try Data(contentsOf: file) == prior
         return verdict(crossAccount && stale && unchanged && museRow["hasUnreadReply"] as? Bool == true &&
                        harkRow["hasUnreadReply"] as? Bool == false)
+    }
+
+    private static func checkBackupRestore(_ context: AcceptanceContext) throws -> AcceptanceVerdict {
+        let file = fixtureDirectory(context).appending(path: "accounts.json")
+        let id = try ManagerSnapshot.editFile(file) { store in
+            let id = try store.reserveAccount(provider: "muse")
+            try store.addProfile(provider: "muse", id: id, options: ["alias": "Original fixture"], route: nil)
+            return id
+        }
+        let profile = ManagerBackup.Profile(providerId: "muse", uuid: id, alias: "Restored fixture",
+            group: nil, timezone: "Asia/Shanghai", language: nil, lastMuseThread: nil,
+            createdAtMs: 1, proxyEndpoint: nil, proxyRequiresAuth: false, proxyEnabled: nil, proxyPoolEntryId: nil)
+        let backup = ManagerBackup(accounts: [profile], includesGroups: false, includesProxyEndpoints: false,
+                                   proxyPool: nil, expiresAtMs: nil, credentials: nil)
+        let password = UUID().uuidString
+        let encrypted = try ManagerBackupCodec.encrypt(backup, password: password)
+        let decoded = try ManagerBackupCodec.decrypt(encrypted, password: password)
+        func previewChecksum() throws -> String? {
+            try ManagerAccountFile.load(file).backupPreview(decoded, encrypted: encrypted,
+                                                             managedProxyProfiles: [])["checksum"] as? String
+        }
+        guard let stale = try previewChecksum() else { return .init(.fail, .assertion) }
+        try ManagerSnapshot.editFile(file) { store in
+            try store.edit(provider: "muse", id: id, alias: "Edited fixture", group: nil, timezone: nil, language: nil)
+        }
+        let edited = try Data(contentsOf: file)
+        func restore(_ checksum: String) throws {
+            try ManagerSnapshot.editFile(file) { store in
+                try store.applyPreviewedBackup(decoded, encrypted: encrypted, checksum: checksum, overwrite: true,
+                                                managedProxyProfiles: [])
+            }
+        }
+        guard rejects({ try restore(stale) }), try Data(contentsOf: file) == edited,
+              let refreshed = try previewChecksum(), refreshed != stale else { return .init(.fail, .assertion) }
+        try restore(refreshed)
+        let store = try ManagerAccountFile.load(file)
+        let saved = store.accounts[try store.index(provider: "muse", id: id)]
+        return verdict(store.accounts.count == 1 && saved["alias"] as? String == profile.alias &&
+                       saved["timezone"] as? String == profile.timezone && saved["proxy"] == nil)
     }
 
     private static func rejects<T>(_ operation: () throws -> T) -> Bool {
