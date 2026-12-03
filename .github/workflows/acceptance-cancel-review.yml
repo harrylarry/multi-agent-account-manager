@@ -1,0 +1,49 @@
+name: PR 68 acceptance cancellation and recovery on the exact head
+
+on:
+  push:
+    branches: ['verify/issue-52-m2-current-base']
+
+permissions:
+  contents: read
+
+env:
+  REVIEWED_SHA: d26c389443f747a8c7c40edc398a0a7afc11ad1a
+  SIMULATOR_HELPER_SHA: 1a012d2e73d33aca535d560c59c3d4cf14abe929
+
+jobs:
+  cancellation-and-recovery:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.REVIEWED_SHA }}
+      - name: Validate cancellation, journal failures and resource quarantine
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project-intel-simulator.yml
+          sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              swift-host/project.yml > "$spec"
+          grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          xcodegen generate --spec "$spec"
+          project=swift-host/DiehaoManager.xcodeproj
+          helper="$RUNNER_TEMP/find-xcode-iphone-simulator.sh"
+          git show "$SIMULATOR_HELPER_SHA:scripts/find-xcode-iphone-simulator.sh" > "$helper"
+          device=$(bash "$helper" "$project" DiehaoManager x86_64)
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project "$project" -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests/AcceptanceEngineTests \
+            -resultBundlePath "$RUNNER_TEMP/Cancellation.xcresult" \
+            DIEHAO_GIT_SHA="$REVIEWED_SHA" ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-68-cancellation-xcresult
+          path: ${{ runner.temp }}/Cancellation.xcresult
+          if-no-files-found: ignore
