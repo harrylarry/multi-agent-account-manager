@@ -36,8 +36,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          python3 scripts/recommend-acceptance.py --base "$base" --head "$HEAD_SHA" > "$RUNNER_TEMP/acceptance-impact.json"
+          python3 scripts/recommend-acceptance.py --pr-base "$BASE_SHA" --head "$HEAD_SHA" > "$RUNNER_TEMP/acceptance-impact.json"
       - uses: actions/upload-artifact@v7
         with:
           name: acceptance-impact

@@ -26,6 +26,15 @@ class AcceptanceImpactTest(unittest.TestCase):
         self.assertIn("DH-UPGRADE-01", result["gatedCases"])
         self.assertNotIn("DH-SEND-01", result["localFixtures"])
 
+    def test_pr_report_distinguishes_target_from_diff_base(self):
+        command = [sys.executable, str(SCRIPT), "--pr-base", "HEAD", "--head", "HEAD^"]
+        report = json.loads(subprocess.check_output(command, cwd=ROOT, text=True))
+        head, target = [subprocess.check_output(["git", "rev-parse", ref], cwd=ROOT, text=True).strip()
+                        for ref in ("HEAD^", "HEAD")]
+        self.assertNotEqual(head, target)
+        self.assertEqual(report, {"schemaVersion": 1, "baseSHA": head, "headSHA": head,
+                                  "targetBaseSHA": target, "localFixtures": [], "gatedCases": [], "unmappedPaths": []})
+
     def test_proxy_evidence_remains_gated_and_unknown_paths_are_visible(self):
         result = RECOMMEND(["swift-host/ManagerProxyPool.swift", "swift-host/unmapped.swift"])
         self.assertEqual(result["localFixtures"], [])

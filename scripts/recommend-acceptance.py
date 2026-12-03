@@ -79,13 +79,21 @@ def changed_paths(base, head):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", required=True)
+    bases = parser.add_mutually_exclusive_group(required=True)
+    bases.add_argument("--base", help="Compare directly against this commit")
+    bases.add_argument("--pr-base", help="Record this target commit and compare against its merge base with the head")
     parser.add_argument("--head", default="HEAD")
     args = parser.parse_args()
     try:
-        base, head = (resolve_commit(ref) for ref in (args.base, args.head))
+        head = resolve_commit(args.head)
+        requested_base = resolve_commit(args.pr_base or args.base)
+        base = (subprocess.check_output(["git", "merge-base", requested_base, head], text=True).strip()
+                if args.pr_base else requested_base)
         cases = recommend(changed_paths(base, head))
-        print(json.dumps({"schemaVersion": 1, "baseSHA": base, "headSHA": head, **cases}, indent=2))
+        report = {"schemaVersion": 1, "baseSHA": base, "headSHA": head, **cases}
+        if args.pr_base:
+            report["targetBaseSHA"] = requested_base
+        print(json.dumps(report, indent=2))
     except subprocess.CalledProcessError:
         return 1
     return 0
