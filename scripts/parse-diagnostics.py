@@ -278,6 +278,48 @@ def failure_key(result, events):
     return "/".join(parts)
 
 
+TRIAGE_ISSUES = {"DH-COOKIE": (41, 54), "DH-PLATFORM": (52,), "DH-DEVICE-ACCEPTANCE-INFRA": (52,),
+                 "DH-BACKUP": (41,), "DH-MUSE-AUTH": (42,), "DH-NOISE": (42,),
+                 "DH-HARK-REST": (42,), "DH-MUSE-SUB": (42,), "DH-QUOTA": (42,),
+                 "DH-PROXY-DNS": (41, 52), "DH-PROXY-SUB": (47,), "DH-FP-STREAM": (46,)}
+
+
+def failure_fingerprint(event):
+    return f'{event["feature"]}/{event["stage"]}/{event["code"]}'
+
+
+def triage(manifest, events):
+    first_failures = {}
+    for event in events:
+        if event["kind"] == "failed":
+            first_failures.setdefault(event["traceID"], event)
+    grouped = {}
+    for event in first_failures.values():
+        fingerprint = failure_fingerprint(event)
+        group = grouped.setdefault(fingerprint, {
+            "fingerprint": fingerprint, "relatedIssues": TRIAGE_ISSUES.get(event["feature"], ()),
+            "rootCause": "UNVERIFIED", "traceCount": 0, "evidenceBuilds": set(), "tests": set(),
+        })
+        group["traceCount"] += 1
+        group["evidenceBuilds"].add(event["build"].get("gitSHA") or "UNVERIFIED")
+        if event.get("testID"):
+            group["tests"].add(event["testID"])
+    for group in grouped.values():
+        group["evidenceBuilds"] = sorted(group["evidenceBuilds"])
+        group["tests"] = sorted(group["tests"])
+    results = []
+    for case in manifest.get("acceptanceRun", {}).get("results", ()):
+        linked = first_failures.get(identifier(case["traceID"]))
+        results.append({"testID": case["testID"], "outcome": case["outcome"], "reason": case.get("reason"),
+                        "reportedIssue": case["issue"], "blockingTests": case["blockingTests"],
+                        "cleanupFailed": case["cleanupFailed"],
+                        "fingerprint": failure_fingerprint(linked) if linked else None})
+    return {"schemaVersion": 1, "exportBuild": manifest["build"].get("gitSHA") or "UNVERIFIED",
+            "scenario": manifest.get("acceptanceRun", {}).get("batch", {}).get("scenario"),
+            "environment": manifest["executionEnvironment"], "missingEvidence": sorted(manifest["missingEvidence"]),
+            "failures": [grouped[key] for key in sorted(grouped)], "results": results}
+
+
 def describe(manifest, events):
     build = manifest["build"]
     lines = [
@@ -346,6 +388,8 @@ def main():
     parser.add_argument("--require-catalog", type=int, help="Require the same test catalog version throughout the report")
     parser.add_argument("--expect-cookie-preview", action="store_true",
                         help="Require complete, distinct success and rejected-domain preview traces")
+    parser.add_argument("--triage-json", action="store_true",
+                        help="Emit redacted failure fingerprints, related issues and reported test dependencies")
     args = parser.parse_args()
     try:
         require(args.archive.stat().st_size <= 16 * LIMIT, "Report exceeds the size limit")
@@ -355,6 +399,12 @@ def main():
             require(not args.expect_cookie_preview, "Cookie fixture flag expects a single report")
             planned, seen, reports = load_batch(args.archive)
             missing = [item for item in planned if item not in seen]
+            if args.triage_json:
+                for manifest, events in reports:
+                    verify_build(manifest, events, args.require_sha, args.require_catalog)
+                print(json.dumps({"schemaVersion": 1, "unrecordedScenarios": missing,
+                                  "reports": [triage(manifest, events) for manifest, events in reports]}, indent=2))
+                return 0
             print(f'Batch: {len(reports)}/{len(planned)} exported scenarios')
             print(f'Unrecorded scenarios: {", ".join(missing) or "none"}')
             for manifest, events in reports:
@@ -376,7 +426,7 @@ def main():
             require(steps + [("validateInput", "succeeded", None)] in traces.values()
                     and steps + [("validateInput", "failed", "domainOutsideProvider")] in traces.values(),
                     "Missing complete successful and rejected Cookie preview traces")
-        print(describe(manifest, events))
+        print(json.dumps(triage(manifest, events), indent=2) if args.triage_json else describe(manifest, events))
     except ValueError as error:
         # Only our own static error strings may be echoed. JSON errors may include input.
         detail = str(error) if type(error) is ValueError else "Invalid report data"

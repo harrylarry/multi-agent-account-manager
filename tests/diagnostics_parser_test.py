@@ -198,6 +198,16 @@ class DiagnosticParserTest(unittest.TestCase):
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Unrecorded scenarios: providerSync, engineInterruption", result.stdout)
+                machine = self.parse("--require-sha", SHA, "--triage-json")
+                self.assertEqual(machine.returncode, 0, machine.stderr)
+                triage = json.loads(machine.stdout)
+                self.assertEqual(triage["unrecordedScenarios"], planned[1:])
+                self.assertEqual(triage["reports"][0]["scenario"], "localOnly")
+                self.assertEqual(triage["reports"][0]["results"][0]["reportedIssue"], 54)
+                self.assertNotIn(run_id, machine.stdout)
+                wrong_build = self.parse("--require-sha", "fe" * 20, "--triage-json")
+                self.assertNotEqual(wrong_build.returncode, 0)
+                self.assertEqual(wrong_build.stdout, "")
 
 
 if __name__ == "__main__":
