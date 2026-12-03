@@ -56,6 +56,49 @@ final class ManagerCoreTests: XCTestCase {
         let report = DiagnosticReport(snapshot: snapshot, scope: scope, deviceModel: "Fixture", systemVersion: "26.3")
         XCTAssertEqual(report.events.map(\.traceID), [trace, trace])
     }
+    func testMuseFingerprintAcceptsOnlyOneCompleteOwnedReplyWithUnpagedHistory() throws {
+        let thread = UUID().uuidString.lowercased()
+        let message = MuseAccountReader.SentMessage(conversation: thread, id: "request")
+        let user: [String: Any] = ["seq": 1, "event_name": "message.user", "message_id": "request"]
+        let complete: [String: Any] = ["seq": 2, "event_name": "message.assistant", "message_id": "reply",
+            "visibility": "public", "reply_to_message_id": "request", "status": "completed", "payload": ["text": "fixture"]]
+        func history(_ events: [[String: Any]], hasMore: Bool = false) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["result": ["session_id": thread,
+                "has_more": hasMore, "chat_events": [user] + events]])
+        }
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([complete, complete]), message: message), "fixture")
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete], hasMore: true), message: message))
+        var second = complete
+        second["seq"] = 3
+        second["message_id"] = "different-reply"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        second["status"] = "running"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        second["status"] = "completed"
+        second["reply_to_message_id"] = "wrong-request"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([second]), message: message))
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, second]), message: message))
+        var nextUser = user
+        nextUser["seq"] = 3
+        nextUser["message_id"] = "later-request"
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([complete, nextUser]), message: message))
+        var multipart = complete
+        let textParts = [["type": "text", "text": "fix"], ["type": "text", "text": "ture"]]
+        multipart["payload"] = ["content": textParts]
+        XCTAssertEqual(MuseAccountReader.fingerprintText(try history([multipart]), message: message), "fixture")
+        multipart["payload"] = ["text": "fixture", "content": textParts + [["type": "attachment"]]]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "different", "content": textParts]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "reply_to_message_id": "wrong-request"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "status": "running"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+        multipart["payload"] = ["text": "fixture", "session_id": "other-session"]
+        XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
+    }
+
     func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
         XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
         let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }
@@ -720,6 +763,68 @@ final class ManagerCoreTests: XCTestCase {
         let local = try XCTUnwrap(ManagerLanBackupWire.Address("192.168.1.8"))
         let subnet = try XCTUnwrap(ManagerLanBackupWire.Address("255.255.255.0"))
         XCTAssertTrue(ManagerLanBackupWire.WiFi(address: local, mask: subnet).contains(pairing.address))
+    }
+
+    func testDueProxyRefreshPreservesFailedSourceAndKeepsSuccessfulIdentity() async throws {
+        let fixture = Data("""
+        {"sources":[
+          {"id":"bad","url":"https://bad.example.test/sub","refreshed_at":0},
+          {"id":"ok","url":"https://ok.example.test/sub","refreshed_at":0},
+          {"id":"early","url":"https://early.example.test/sub","refreshed_at":1}],
+         "entries":[
+          {"id":"keep-bad","uri":"https://old.example.test:443","source":"bad"},
+          {"id":"keep-ok","uri":"https://good.example.test:443","source":"ok"}]}
+        """.utf8)
+        var pool = try JSONDecoder().decode(ManagerProxyPool.self, from: fixture)
+        var visited: [String] = []
+        let result = try await pool.refreshDue(now: 6 * 60 * 60) { url in
+            let host = try XCTUnwrap(url.host)
+            visited.append(host)
+            let partial = host == "bad.example.test"
+            let reply = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: partial ? 206 : 200,
+                httpVersion: nil, headerFields: partial ? ["Content-Range": "bytes 0-39/90"] : nil))
+            try ManagerProxyPool.validateSubscriptionResponse(reply)
+            return ["https://good.example.test:443", "socks5://new.example.test:1080"]
+        }
+        XCTAssertEqual(visited, ["bad.example.test", "ok.example.test"])
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.failed, 1)
+        let expectedRefreshTimes: [UInt64] = [0, 6 * 60 * 60, 1]
+        XCTAssertEqual(pool.sources.map(\.refreshedAt), expectedRefreshTimes)
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-ok" }?.uri, "https://good.example.test:443")
+        XCTAssertTrue(pool.entries.contains { $0.uri == "socks5://new.example.test:1080" && $0.source == "ok" })
+
+        do {
+            _ = try await pool.refreshDue(now: 6 * 60 * 60) { _ in throw CancellationError() }
+            XCTFail("A cancelled subscription refresh must stop immediately")
+        } catch is CancellationError {}
+        XCTAssertEqual(pool.sources.map(\.refreshedAt), expectedRefreshTimes)
+        XCTAssertEqual(pool.entries.first { $0.id == "keep-bad" }?.uri, "https://old.example.test:443")
+    }
+
+    func testProxySubscriptionCanRefreshAfterWallClockMovesBack() async throws {
+        let fixture = Data("""
+        {"sources":[{"id":"fixture","url":"https://feed.example.test/sub","refreshed_at":86400}],
+         "entries":[{"id":"keep","uri":"https://entry.example.test:443","source":"fixture"}]}
+        """.utf8)
+        var pool = try JSONDecoder().decode(ManagerProxyPool.self, from: fixture)
+        let correctedTime: UInt64 = 3600
+        let result = try await pool.refreshDue(now: correctedTime) { url in
+            XCTAssertEqual(url.host, "feed.example.test")
+            return ["https://entry.example.test:443"]
+        }
+        XCTAssertEqual(result.updated, 1)
+        XCTAssertEqual(result.failed, 0)
+        XCTAssertEqual(pool.sources.first?.refreshedAt, correctedTime)
+        XCTAssertEqual(pool.entries.first?.id, "keep")
+
+        let immediate = try await pool.refreshDue(now: correctedTime) { _ in
+            XCTFail("Successful recovery must restart the regular refresh interval")
+            return []
+        }
+        XCTAssertEqual(immediate.updated, 0)
+        XCTAssertEqual(immediate.failed, 0)
     }
 
     func testProxyPoolInputAndRedactedRouting() throws {

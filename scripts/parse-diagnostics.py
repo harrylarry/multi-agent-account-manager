@@ -18,11 +18,13 @@ STAGES = {
                      "backupRestoreRollback"), "DH-BACKUP"),
     **dict.fromkeys(("launch", "active", "background", "memoryWarning", "readAccountSnapshot",
                      "crashDelivery", "hangDelivery"), "DH-PLATFORM"),
+    "proxySubscriptionRefresh": "DH-PROXY-SUB",
     "acceptanceCase": "DH-DEVICE-ACCEPTANCE-INFRA",
+    **dict.fromkeys(("fingerprintLiveTerminal", "fingerprintHistoryTerminal", "fingerprintSampleUnavailable"), "DH-FP-STREAM"),
 }
 KINDS = {"observed", "started", "succeeded", "failed", "cancelled"}
 CODES = {"inputRejected", "domainOutsideProvider", "snapshotUnavailable", "acceptanceFailed", "backupOperationFailed",
-         "backupRollbackUnverified"}
+         "backupRollbackUnverified", "operationFailed"}
 GAPS = {"automatedRun", "networkMetrics", "protocolEvents", "businessState",
         "installationSignature", "buildGitSHA", "matchingEvents", "incompleteRunEvents"}
 OUTCOMES = {"PASS", "FAIL", "BLOCKED", "SKIPPED", "CANCELLED", "NEEDS_MANUAL", "UNVERIFIED"}
