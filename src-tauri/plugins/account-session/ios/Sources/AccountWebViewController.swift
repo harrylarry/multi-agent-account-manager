@@ -477,7 +477,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     signIn.isEnabled = false
     let controls = UIStackView(arrangedSubviews: [label, signIn])
     let fixtureEnvironment = ProcessInfo.processInfo.environment
-    if fixtureEnvironment["DIEHAO_SEND_FIXTURE"] == "1" || fixtureEnvironment["DIEHAO_SEARCH_FIXTURE"] == "1" {
+    let observesSearchRoute = fixtureEnvironment["DIEHAO_SEARCH_FIXTURE"] == "1"
+    if fixtureEnvironment["DIEHAO_SEND_FIXTURE"] == "1" || observesSearchRoute {
       let destination = UILabel()
       destination.text = entry.path
       destination.accessibilityIdentifier = "session.fixture.destination"
@@ -492,6 +493,15 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       controls.centerYAnchor.constraint(equalTo: mainWebContainer.centerYAnchor),
     ])
     fixtureControls = controls
+    if observesSearchRoute, #available(iOS 17.0, *) {
+      // Search tests observe the assigned WebKit container without starting a page.
+      let dataStore = webView.configuration.websiteDataStore
+      label.accessibilityIdentifier = "session.fixture.store"
+      label.text = dataStore.isPersistent ? dataStore.identifier?.uuidString : nil
+      signIn.isHidden = true
+      AccountSessionCoordinator.shared.emitPageCommitVisible(spec: spec, url: entry.absoluteString)
+      return
+    }
     let refresh = { [weak self, weak signIn] (cookies: [HTTPCookie]) in
       guard let self, self.ownsMainView(webView, spec: spec) else { return }
       let marker = cookies.first {

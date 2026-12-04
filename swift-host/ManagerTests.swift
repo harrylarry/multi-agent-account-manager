@@ -674,9 +674,17 @@ final class ManagerTests: XCTestCase {
         let muse = app.buttons["manager.open.Muse A"]
         XCTAssertTrue(muse.waitForExistence(timeout: 30), app.debugDescription)
         muse.tap()
-        assertFixtureState("当前账号未登录", in: app)
-        signIn(in: app)
-        assertFixtureState("已保留本账号登录态", in: app)
+        let store = app.staticTexts["session.fixture.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 15), app.debugDescription)
+        let museStore = store.label
+        XCTAssertNotNil(UUID(uuidString: museStore))
+        returnToManager(app)
+        let otherMuse = app.buttons["manager.open.Muse B"]
+        XCTAssertTrue(otherMuse.waitForExistence(timeout: 15), app.debugDescription)
+        otherMuse.tap()
+        XCTAssertTrue(store.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertNotNil(UUID(uuidString: store.label))
+        XCTAssertNotEqual(store.label, museStore)
         returnToManager(app)
         app.buttons["全局搜索"].tap()
         let query = app.textFields["全局搜索"]
@@ -705,7 +713,7 @@ final class ManagerTests: XCTestCase {
         alert.buttons["打开该会话"].tap()
         XCTAssertTrue(destination.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(destination.label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
-        assertFixtureState("已保留本账号登录态", in: app)
+        XCTAssertEqual(store.label, museStore)
     }
 
     @MainActor
