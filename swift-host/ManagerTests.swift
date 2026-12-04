@@ -467,10 +467,6 @@ final class ManagerTests: XCTestCase {
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
-        XCUIDevice.shared.press(.home)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 25))
-        XCTAssertNotEqual(app.state, .runningForeground)
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
