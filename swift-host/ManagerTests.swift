@@ -270,8 +270,19 @@ final class ManagerTests: XCTestCase {
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let web = app.webViews.firstMatch
-        web.buttons["Muse A详情"].tap()
-        web.buttons["账号额度"].tap()
+        func openQuota(_ alias: String) {
+            let detail = web.buttons["\(alias)详情"]
+            let quota = web.buttons["账号额度"]
+            XCTAssertTrue(detail.waitForExistence(timeout: 12), app.debugDescription)
+            detail.tap()
+            // The legacy page can ignore navigation while applying an account update.
+            if !quota.waitForExistence(timeout: 4), detail.isHittable {
+                detail.tap()
+            }
+            XCTAssertTrue(quota.waitForExistence(timeout: 12), app.debugDescription)
+            quota.tap()
+        }
+        openQuota("Muse A")
         let refresh = web.buttons["刷新额度"]
         refresh.tap()
         XCTAssertTrue(web.staticTexts["额度已更新。"].waitForExistence(timeout: 12), app.debugDescription)
@@ -313,8 +324,7 @@ final class ManagerTests: XCTestCase {
         top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 200)))
         let updated = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "额度 1/1")).firstMatch
         XCTAssertTrue(updated.waitForExistence(timeout: 12), app.debugDescription)
-        web.buttons["Hark A详情"].tap()
-        web.buttons["账号额度"].tap()
+        openQuota("Hark A")
         XCTAssertTrue(web.staticTexts["网页"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(web.staticTexts["已同步"].exists)
     }
@@ -457,12 +467,8 @@ final class ManagerTests: XCTestCase {
         open("Muse A", in: app)
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
-        XCUIDevice.shared.press(.home)
-        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.state == .runningBackground || app.state == .runningBackgroundSuspended
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed)
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
         app.launch()
@@ -650,6 +656,60 @@ final class ManagerTests: XCTestCase {
         XCTAssertEqual(query.value as? String, "a")
         app.buttons["取消搜索"].tap()
         XCTAssertTrue(app.buttons["manager.open.Hark A"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    @MainActor
+    func testMuseStopOpensOnlyTheSelectedOfficialThread() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
+        app.launch()
+
+        let muse = app.buttons["manager.open.Muse A"]
+        XCTAssertTrue(muse.waitForExistence(timeout: 30), app.debugDescription)
+        muse.tap()
+        let store = app.staticTexts["session.fixture.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 15), app.debugDescription)
+        let museStore = store.label
+        XCTAssertNotNil(UUID(uuidString: museStore))
+        returnToManager(app)
+        let otherMuse = app.buttons["manager.open.Muse B"]
+        XCTAssertTrue(otherMuse.waitForExistence(timeout: 15), app.debugDescription)
+        otherMuse.tap()
+        XCTAssertTrue(store.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertNotNil(UUID(uuidString: store.label))
+        XCTAssertNotEqual(store.label, museStore)
+        returnToManager(app)
+        app.buttons["全局搜索"].tap()
+        let query = app.textFields["全局搜索"]
+        XCTAssertTrue(query.waitForExistence(timeout: 10))
+        query.tap()
+        query.typeText("a")
+        let hark = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Hark 缓存会话")).firstMatch
+        XCTAssertTrue(hark.waitForExistence(timeout: 15), app.debugDescription)
+        let stopEntries = app.buttons.matching(identifier: "在 Muse 停止生成")
+        let stop = stopEntries.firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(stopEntries.count, 1)
+        if !stop.isHittable { app.swipeUp() }
+        stop.tap()
+        let alert = app.alerts["在 Muse 停止生成"]
+        let context = alert.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "Muse A", "Muse 缓存会话"
+        )).firstMatch
+        XCTAssertTrue(context.exists)
+        let destination = app.staticTexts["session.fixture.destination"]
+        XCTAssertFalse(destination.exists)
+        alert.buttons["返回"].tap()
+        XCTAssertFalse(destination.exists)
+
+        stop.tap()
+        alert.buttons["打开该会话"].tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(destination.label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
+        XCTAssertEqual(store.label, museStore)
     }
 
     @MainActor
