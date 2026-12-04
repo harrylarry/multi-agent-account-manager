@@ -2,14 +2,16 @@
 
 ## 交付收口
 
-- **仍有实现缺口**。远端取消仍缺正式入口和可核验的服务端回执，需先确认官方路径、账号与会话归属。Muse 按任务续批和是否自动提交拒绝等待既有产品裁决，危险请求继续拦截。
-- **已有实现，待合入或补证**。Muse 审批集中在 #66，已有硬拒绝、回执核验、签名审计、按账号恢复待核对队列，以及根据服务端确认标识持久执行每任务 20 次、每工具 5 次的预算。预算、旧管理页通知审批和冷启动修复后的额度及失败审批场景通过定向验证，真实审批仍待验。Hark #65 已通过固定源码的回复归属、重启后证明绑定与断线恢复夹具。真实恢复、实时完成和授权发送各自待验。[审批补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47164916642/job/144462241513) · [Hark 证据](https://github.com/harrylarry/multi-agent-account-manager/pull/65#issuecomment-7386581478)
+- **仍有实现缺口**。Muse 历史参考实现对指定会话发出停止生成请求，现有证据缺少可以验证当前服务终态的回执。只允许在选定非主力账号的专用会话进行一次无风险文本生成、一次手动停止和只读终态核对。Hark 当前公开资料未确认等价入口或接口。[Muse 官方浏览器任务说明](https://www.meta.com/help/superintelligence/2124746764949121/) · [Hark 官方产品说明](https://hark.com/using-hark)
+- **已合入，待现实样本**。Muse #66 的手动审批保留危险请求拦截、回执核验、持久审计、按账号恢复待核对队列和使用服务端确认标识的预算。本版本延期按任务自动续批及自动提交硬拒绝。Hark #65 已通过回复归属、时区、重启证明、断线恢复及旧管理页未读回归。真实审批、Hark 恢复、实时完成和授权发送各自待验。[审批补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47164916642/job/144462241513) · [Hark 证据](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47179805826/job/144515592578)
 - **仍需外部证据**。正式签名与原容器覆盖、真实发送及完整回复、实时指纹、真实订阅刷新、通知投递、备份实机恢复、代理 DNS 与故障阻断分别验收。代理 DNS 和 fail-closed 保持 `UNVERIFIED`。
 - **下一次集中真机入口**。沿用已经交付的双代隔离迁移 IPA，先替换工件中旧版 Python 签名校验脚本。使用修正版在本机核对两代测试签名及与日用 App 的访问组隔离。预检通过后，用合成资料做备份读回、覆盖、冷启动和回退演练。日用 App 保留原安装。正式包的同容器测试需可恢复的正式身份测试容器及独立签名匹配；真实写入仅在明确授权的非主力账号、场景和次数内执行。回传一份批次报告和脱敏签名结果即可。[双代交接与回退](https://github.com/harrylarry/multi-agent-account-manager/blob/a94b837/docs/acceptance/isolated-migration-batch.md) · [签名脚本修正版](https://github.com/harrylarry/multi-agent-account-manager/blob/74f3a7b/scripts/compare-apple-app-identity.py) · [工件差异证据](https://github.com/harrylarry/multi-agent-account-manager/issues/41#issuecomment-7385341523)
 
 正式产品集中候选 `e145422` 包含前台代理订阅、跨服务搜索、通知、Hark 回复归属与断线恢复、Muse 审批和隔离指纹、Cookie 属性保留及备份预览。固定提交的原生 Swift、UIKit、旧管理页、协议回放和正式标识未签名设备构建均通过。已下载验证 IPA 的源码 SHA、正式 Bundle ID、显示名、arm64、iOS 26.0 和哈希。此候选使用 `0.2.1` Build `2` 用于集成取证。正式签名、日用原容器覆盖、授权业务写入和发布各自保留独立门禁。新增的额度回退和审批终态校验保存在后续验证树 `9210e2e`。[集中验证](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512) · [已验证 IPA](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47088630512/artifacts/15711579022) · [后续验证树](https://github.com/harrylarry/multi-agent-account-manager/commit/9210e2e)
 
-正式主线为 `191dfef`。#61 发送前持久记账、#63 备份范围与凭据读回、#58 前台到期刷新与失败保留代理池均已按授权合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，正式候选完整签名真机验收 0/30。此次合入推进代理订阅行，仍缺真实订阅样本的正式验证。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送安全](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份安全](https://github.com/harrylarry/multi-agent-account-manager/pull/63) · [代理订阅](https://github.com/harrylarry/multi-agent-account-manager/pull/58)
+主线候选来自 `d601a59`，已包含本批 11 个 PR。63 项核心和 8 项 UI 通过固定源码分批验证，已核对正式 Bundle ID 的未签名 IPA 与 SHA-256。签名和设备验收依实际回执更新。[主线候选](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47227057103/artifacts/15786332646) · [合入证据](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7386374982)
+
+本批合入前的主线为 `191dfef`。#61 发送前持久记账、#63 备份范围与凭据读回、#58 前台到期刷新与失败保留代理池均已按授权合入。实际合入树已逐项核对。正式 Release 仍为 `ios-v0.2.1`。完整实现 10/30，完整合入 10/30，正式候选完整签名真机验收 0/30。此次合入推进代理订阅行，仍缺真实订阅样本的正式验证。[组合补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47078076468) · [发送安全](https://github.com/harrylarry/multi-agent-account-manager/pull/61) · [备份安全](https://github.com/harrylarry/multi-agent-account-manager/pull/63) · [代理订阅](https://github.com/harrylarry/multi-agent-account-manager/pull/58)
 
 #59 已合入 `191dfef`，已核验正式主线树和双亲。Muse 指纹每题使用新会话，按真实终态收集并区分实时与历史，实际授权样本仍待取得。同一 HEAD 的旧管理页十项分批全部通过。Hark 回复归属与断线恢复在 #65 统一评审；审批在 #66 统一评审，审批预算定向补验已通过。[#59](https://github.com/harrylarry/multi-agent-account-manager/pull/59) · [旧管理页最后一项](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47146841980) · [#65](https://github.com/harrylarry/multi-agent-account-manager/pull/65) · [#66 预算补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47146841539)
 
@@ -140,4 +142,4 @@ v10 的未签名 arm64 预览 IPA 通过构建和嵌入 SHA 校验，Swift 指�
 | P1 | [#49 Hark 隔离证明候选](https://github.com/harrylarry/multi-agent-account-manager/issues/49) | 可追溯验证候选，真实完整回复后按 #43 核对。 |
 | 后续 | 原生只读会话预览已在 feat/ios-native-conversation-preview | 沿原分支诊断 CI，已有代码和测试可复用，等范围裁决。 |
 
-四项[产品裁决](product-spec.md#已调整与已取消)继续待确认，独立的验收基础设施照常推进。若缺测试账号、原签名或设备，分别记录阻断并保留对应验收标准。正式功能合入及正式发布需要用户明确授权。
+[剩余产品裁决](product-spec.md#已调整与已取消)在影响交付时集中确认。测试账号、原签名或设备缺失时分别记录证据缺口并保留对应验收标准。正式功能合入及正式发布需要用户明确授权。
