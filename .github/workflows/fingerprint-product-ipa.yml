@@ -1,0 +1,88 @@
+name: Verify model fingerprint and package the complete app
+
+on:
+  push:
+    branches: ['verify/issue-46-fingerprint-ipa']
+
+permissions:
+  contents: read
+
+jobs:
+  fingerprint-product:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      BUNDLE_ID: com.ldjx.accountmanager.product-test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the exact product commit
+        run: |
+          source=$(git rev-parse HEAD^)
+          git diff --exit-code "$source" HEAD -- . ':(exclude).github/workflows/fingerprint-product-ipa.yml'
+          git checkout --detach "$source"
+          echo "PRODUCT_SHA=$source" >> "$GITHUB_ENV"
+      - name: Replay complete and rejected samples and check calibrated scoring
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcrun swiftc swift-host/MuseWatch.swift tests/muse-fingerprint-replay.swift -o "$RUNNER_TEMP/fingerprint-replay"
+          "$RUNNER_TEMP/fingerprint-replay"
+          xcrun swiftc swift-host/FingerprintParityCheck.swift swift-host/FingerprintSequence.swift \
+            swift-host/FingerprintDetector.swift swift-host/MuseWatch.swift -o "$RUNNER_TEMP/fingerprint-parity"
+          "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json swift-host/FingerprintResources/shared_detector.bin
+      - name: Build and verify the complete unsigned iPhone IPA
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec swift-host/project.yml
+          display_name=$(python3 -c 'print("\u53e0\u53f7\u6d4b\u8bd5")')
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/SwiftProduct" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$PRODUCT_SHA" SWIFT_ACTIVE_COMPILATION_CONDITIONS=DIEHAO_DIAGNOSTICS \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" INFOPLIST_KEY_CFBundleDisplayName="$display_name" build
+          app="$RUNNER_TEMP/SwiftProduct/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$BUNDLE_ID"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "$display_name"
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$PRODUCT_SHA"
+          test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = 26.0
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          for name in bank.json templates.json LICENSE.txt shared_detector.bin; do
+            cmp "$app/FingerprintResources/$name" "swift-host/FingerprintResources/$name"
+          done
+          printf '%s  %s\n' 56186cb57b994d1a7d3a5f6413c8934498b5c98fe701d9f46a4ff4e92668f16c \
+            "$app/FingerprintResources/shared_detector.bin" | shasum -a 256 --check
+          mkdir -p "$RUNNER_TEMP/SwiftProductIPA/Payload"
+          cp -R "$app" "$RUNNER_TEMP/SwiftProductIPA/Payload/"
+          cd "$RUNNER_TEMP/SwiftProductIPA"
+          ditto -c -k --keepParent Payload ../diehao-swift-fingerprint-test-unsigned.ipa
+          cd "$RUNNER_TEMP"
+          shasum -a 256 diehao-swift-fingerprint-test-unsigned.ipa | tee diehao-swift-fingerprint-test-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diehao-swift-fingerprint-test
+          path: ${{ runner.temp }}/diehao-swift-fingerprint-test-unsigned.ipa*
+          if-no-files-found: error
+      - name: Run targeted fingerprint tests in the iPhone simulator
+        run: |
+          intel_spec=swift-host/project-intel-simulator.yml
+          sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+            swift-host/project.yml > "$intel_spec"
+          xcodegen generate --spec "$intel_spec"
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for v in devices if ".iOS-26-" in v
+                     for d in devices[v] if d["name"].startswith("iPhone")))
+          ')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$RUNNER_TEMP/FingerprintSimulator" \
+            -parallel-testing-enabled NO \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testFingerprintResourcesLoadFromAppBundle \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testMuseFingerprintAcceptsOnlyOneCompleteOwnedReplyWithUnpagedHistory \
+            -only-testing:DiehaoManagerCoreTests/ManagerCoreTests/testFingerprintParsingAndFeatureDimensionsMatchDetector \
+            test
