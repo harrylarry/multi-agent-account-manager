@@ -34,6 +34,23 @@ struct MuseFingerprintReplay {
             precondition(rejected == nil, "Ambiguous or incomplete Muse text is ineligible for fingerprint scoring")
         }
 
+        let start = changing(["event": "delta.message_start", "payload": [:]])
+        let firstChunk: [String: Any] = ["type": "event", "event": "delta.text_append", "message_id": "reply",
+            "payload": ["stream_seq": 1, "text": "full "]]
+        let secondChunk = firstChunk.merging(["payload": ["stream_seq": 2, "delta": "reply"]]) { _, new in new }
+        let done: [String: Any] = ["type": "event", "event": "delta.message_done", "message_id": "reply"]
+        let preview: [String: Any] = ["type": "event", "event": "message.assistant", "message_id": "reply",
+            "payload": ["display_text_ready": false]]
+        let streamed = try text([start, firstChunk, firstChunk, preview, secondChunk, done])
+        precondition(streamed == "full reply")
+        let skippedChunk = secondChunk.merging(["payload": ["stream_seq": 3, "text": "reply"]]) { _, new in new }
+        let otherSession = secondChunk.merging(["session_id": "other"]) { _, new in new }
+        for invalid in [[firstChunk, secondChunk, done], [start, firstChunk, secondChunk],
+                        [start, firstChunk, skippedChunk, done], [start, firstChunk, otherSession, done]] {
+            let rejected = try text(invalid)
+            precondition(rejected == nil, "The stream must be bounded, complete and owned by the acknowledged request")
+        }
+
         let user: [String: Any] = ["event_name": "message.user", "seq": 1, "message_id": "ack"]
         let historical = changing(["event_name": "message.assistant", "seq": 2, "visibility": "public"])
         func history(_ reply: [String: Any], hasMore: Any = false) throws -> String? {
@@ -45,6 +62,12 @@ struct MuseFingerprintReplay {
         }
         let confirmedHistory = try history(historical)
         precondition(confirmedHistory == "full reply")
+        let transcript = historical.merging(["payload": ["transcript": ["messages": [
+            ["role": "user", "id": "ack", "content": "probe"],
+            ["role": "assistant", "id": "reply", "content": "full reply"],
+        ]]]]) { _, new in new }
+        let recoveredTranscript = try history(transcript)
+        precondition(recoveredTranscript == "full reply")
         let pagedHistory = try history(historical, hasMore: true)
         let malformedPaging = try history(historical, hasMore: "false")
         precondition(pagedHistory == nil && malformedPaging == nil)

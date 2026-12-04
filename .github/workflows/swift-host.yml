@@ -223,14 +223,12 @@ jobs:
       - name: Compare Swift fingerprint scoring with the original Rust reference vector
         if: ${{ !cancelled() }}
         run: |
-          curl --fail --silent --show-error --retry 3 --max-time 45 \
-            https://raw.githubusercontent.com/Ikaleio/lm-detector/e305b9bee938135804541c45b03e3a5cfeac44b9/data/shared_detector.bin \
-            --output "$RUNNER_TEMP/shared_detector.bin"
+          detector=swift-host/FingerprintResources/shared_detector.bin
           printf '%s  %s\n' 56186cb57b994d1a7d3a5f6413c8934498b5c98fe701d9f46a4ff4e92668f16c \
-            "$RUNNER_TEMP/shared_detector.bin" | shasum -a 256 --check
+            "$detector" | shasum -a 256 --check
           xcrun swiftc swift-host/FingerprintParityCheck.swift swift-host/FingerprintSequence.swift \
-            swift-host/FingerprintDetector.swift -o "$RUNNER_TEMP/fingerprint-parity"
-          "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$RUNNER_TEMP/shared_detector.bin"
+            swift-host/FingerprintDetector.swift swift-host/MuseWatch.swift -o "$RUNNER_TEMP/fingerprint-parity"
+          "$RUNNER_TEMP/fingerprint-parity" swift-host/FingerprintResources/bank.json "$detector"
       - name: Build unsigned Swift preview IPA
         if: github.event_name == 'pull_request' && matrix.suite == 'all' && env.M2_ACCEPTANCE_ENGINE != 'true'
         run: |

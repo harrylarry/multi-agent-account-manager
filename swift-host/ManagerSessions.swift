@@ -1058,7 +1058,8 @@ final class ManagerSessions {
         return try await query(request, provider: provider, uuid: uuid)
     }
 
-    func runFingerprint(provider: String, uuid: String, progress: @escaping (Int) -> Void) async throws -> [String: Any] {
+    func runFingerprint(provider: String, uuid: String, progress: @escaping (Int) -> Void) async throws
+        -> (snapshot: [String: Any], verdict: FingerprintDetector.Verdict) {
         guard let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
               UIApplication.shared.applicationState == .active else {
             throw SessionError(message: "请在前台账号管理页执行模型检测")
@@ -1082,7 +1083,7 @@ final class ManagerSessions {
             let spec = try initial.openSession(provider: provider, id: uuid)
             let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: spec))
             let timezone = HarkAccountReader.accountTimezone(account.timezone)
-            let detector = try await FingerprintReference.load()
+            let detector = try await Task.detached(priority: .userInitiated) { try FingerprintReference.load() }.value
             let challenges = try FingerprintReference.challenges()
             let cookies = await readFingerprintCookies(provider: provider, uuid: uuid)
             guard !cookies.isEmpty else { throw SessionError(message: "该账号没有可用登录态") }
@@ -1109,6 +1110,8 @@ final class ManagerSessions {
                     cancellation: cancellation, elapsed: 0, kind: provider == "muse" ? .fingerprint : .harkFingerprint,
                     harkMain: harkMain)
                 guard result["status"] as? String == "CONFIRMED", let thread = result["sessionId"] as? String else { break }
+                try Self.requireCurrentSendRoute(in: accountFile, provider: provider, id: uuid,
+                                                 expected: routing, cancellation: cancellation)
                 let sample: String?
                 if provider == "muse", let message = result["messageId"] as? String {
                     if let live = result["liveFingerprintText"] as? String,
@@ -1128,7 +1131,8 @@ final class ManagerSessions {
                     defer { reader.close() }
                     sample = try? await reader.fingerprintReply(conversation: thread, sendID: sendID, cancellation: cancellation)
                 } else { sample = nil }
-                guard let sample, FingerprintSequence.accepted(sample, expected: challenge.expected) != nil else { break }
+                guard let sample else { break }
+                guard FingerprintSequence.accepted(sample, expected: challenge.expected) != nil else { continue }
                 replies.append((text: sample, expected: challenge.expected))
                 progress(replies.count)
             }
@@ -1155,14 +1159,14 @@ final class ManagerSessions {
                 file.accounts[index]["fingerprintHistory"] = Array(history.prefix(30))
                 return file.snapshot()
             }
-            return payload
+            return (payload, score)
         } onCancel: { cancellation.cancel() }
     }
 
     func verifyHarkIsolation(uuid: String) async throws -> Bool {
-        guard ManagerPlatform.isSpike, let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
+        guard ManagerPlatform.canVerifyHarkFingerprintIsolation, let id = UUID(uuidString: uuid), session == nil, fingerprintRun == nil,
               UIApplication.shared.applicationState == .active else {
-            throw SessionError(message: "Hark 隔离验证只在前台 Spike 账号管理页开放")
+            throw SessionError(message: "Hark 隔离验证只在测试版的前台账号管理页开放")
         }
         guard sending.insert(id).inserted else { throw SessionError(message: "该账号已有一条发送在进行中") }
         let cancellation = QueryCancellation()

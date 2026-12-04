@@ -626,7 +626,7 @@ struct MuseAccountReader {
             var status: Int?
             var total = 0
             var acknowledgement: String?
-            var terminalLines: [Data] = []
+            var replyLines: [Data] = []
             var completeCapture = captureFingerprint
             var settle: Task<Void, Never>?
             defer { settle?.cancel() }
@@ -651,7 +651,7 @@ struct MuseAccountReader {
             func result(streamEnded: Bool = false) -> SentMessage? {
                 guard let id = acknowledgement else { return nil }
                 let text = streamEnded && completeCapture
-                    ? MuseFingerprintReplyEvidence.text(from: terminalLines, conversation: conversation, requestID: id) : nil
+                    ? MuseFingerprintReplyEvidence.text(from: replyLines, conversation: conversation, requestID: id) : nil
                 return SentMessage(conversation: conversation, id: id, liveFingerprintText: text)
             }
             func stopAfterLine(_ data: Data) -> Bool {
@@ -664,18 +664,18 @@ struct MuseAccountReader {
                     guard completeCapture else { return true }
                     if settle == nil {
                         settle = Task { [socket] in
-                            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                            do { try await Task.sleep(for: .seconds(45)) } catch { return }
                             guard !Task.isCancelled else { return }
                             socket.cancel(with: .goingAway, reason: nil)
                         }
                     }
-                } else if completeCapture && MuseFingerprintReplyEvidence.isTerminal(data) {
-                    guard terminalLines.count < 16 else {
+                } else if completeCapture && MuseFingerprintReplyEvidence.isReplyEvent(data) {
+                    guard replyLines.count < 2_048 else {
                         completeCapture = false
-                        terminalLines.removeAll()
+                        replyLines.removeAll()
                         return acknowledgement != nil
                     }
-                    terminalLines.append(data)
+                    replyLines.append(data)
                 }
                 return false
             }

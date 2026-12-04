@@ -1240,7 +1240,7 @@ private struct NativeAccountDiagnostics: View {
             Button(account.provider == "hark" ? "Hark 原生检测" : "Muse 网关检测") {
                 if account.provider == "hark" { confirmHark = true } else { probe() }
             }.buttonStyle(.bordered)
-            if account.provider == "hark", ManagerPlatform.isSpike {
+            if account.provider == "hark", ManagerPlatform.canVerifyHarkFingerprintIsolation {
                 Button("验证 Hark 隔离发送") { confirmIsolation = true }.buttonStyle(.bordered)
             }
             if let status = protocolResult["status"] as? Int {
@@ -1298,6 +1298,9 @@ private struct NativeFingerprintHistory: View {
             Text("检测会在隔离会话发送三条消息并消耗该账号额度，结果与参考库比对。").foregroundStyle(.secondary)
             if account.provider == "hark" {
                 Text("首次检测须已有同一账号的隔离发送和完整回复验证记录。").foregroundStyle(.secondary)
+                if ManagerPlatform.canVerifyHarkFingerprintIsolation {
+                    Text("请先在此账号的诊断页完成「验证 Hark 隔离发送」。").foregroundStyle(.secondary)
+                }
             }
             if run != nil {
                 Text("检测中 · 已取得 \(samples)/3 条样本")
@@ -1346,8 +1349,14 @@ private struct NativeFingerprintHistory: View {
             defer { run = nil }
             do {
                 let result = try await manager.sessions.runFingerprint(provider: account.provider, uuid: account.id) { value in samples = value }
-                manager.apply(result)
-                manager.notice = samples == 3 ? "检测已完成 · 3/3 条有效样本" : "有效样本不足 · \(samples)/3"
+                manager.apply(result.snapshot)
+                if result.verdict.samples < 3 {
+                    manager.notice = "有效样本不足 · \(result.verdict.samples)/3"
+                } else if let model = result.verdict.model, result.verdict.status == "scored" {
+                    manager.notice = "检测结果 · \(model)"
+                } else {
+                    manager.notice = "已取得 3/3 条有效样本 · 不可判定"
+                }
             } catch is CancellationError {
                 manager.notice = "已停止模型检测"
             } catch { manager.notice = error.localizedDescription }

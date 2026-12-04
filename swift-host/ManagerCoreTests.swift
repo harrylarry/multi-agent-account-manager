@@ -129,6 +129,15 @@ final class ManagerCoreTests: XCTestCase {
         XCTAssertNil(MuseAccountReader.fingerprintText(try history([multipart]), message: message))
     }
 
+    func testFingerprintResourcesLoadFromAppBundle() throws {
+        let detector = try FingerprintReference.load()
+        XCTAssertFalse(detector.bank.models.isEmpty)
+        let challenges = try FingerprintReference.challenges()
+        XCTAssertEqual(challenges.count, 3)
+        XCTAssertEqual(Set(challenges.map(\.expected)).count, 3)
+        XCTAssertTrue(challenges.allSatisfy { $0.prompt.contains(String($0.expected)) })
+    }
+
     func testFingerprintParsingAndFeatureDimensionsMatchDetector() {
         XCTAssertEqual(FingerprintSequence.numbers("12 before 001, 00, 305, 356, 17"), [1, 305, 17])
         let sequence = (0..<304).map { $0 % 2 == 0 ? 12 : 290 }

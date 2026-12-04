@@ -2,6 +2,12 @@ import UIKit
 
 enum ManagerPlatform {
     static var isSpike: Bool { Bundle.main.bundleIdentifier == "com.ldjx.accountmanager.spike" }
+    static var canVerifyHarkFingerprintIsolation: Bool {
+        #if DIEHAO_DIAGNOSTICS
+        if Bundle.main.bundleIdentifier == "com.ldjx.accountmanager.product-test" { return true }
+        #endif
+        return isSpike
+    }
     private static let releases = "https://github.com/harrylarry/multi-agent-account-manager/releases"
     private static let manifest = releases + "/latest/download/latest.json"
     private static let api = "https://api.github.com/repos/harrylarry/multi-agent-account-manager/releases/latest"
