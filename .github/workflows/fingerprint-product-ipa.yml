@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: fingerprint-product-ipa
+  cancel-in-progress: true
+
 jobs:
   fingerprint-product:
     runs-on: macos-15-intel
@@ -20,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Select the exact product commit
         run: |
-          source=$(git rev-parse HEAD^)
+          source=$(git rev-parse HEAD^2)
           git diff --exit-code "$source" HEAD -- . ':(exclude).github/workflows/fingerprint-product-ipa.yml'
           git checkout --detach "$source"
           echo "PRODUCT_SHA=$source" >> "$GITHUB_ENV"
