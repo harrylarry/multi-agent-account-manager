@@ -46,7 +46,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-HARK-REST-01 / DH-HARK-LIST-01 / DH-HARK-UNREAD-01 | M3-C | `8de6746` 独立预览真机通过会话列表、未读、REST 主会话、SSE HTTP 回执和 poll 快照。`d708f07` 的 Swift 合成回归验证重复完成去重、冲突归属和消息快照证据。线上实时事件、重复、失效与重连仍待取证 |
 | DH-HARK-LIVE-01 | M3-C | `5d8e85a` 真机通过首轮 SSE、poll 与重开订阅快照。`d4fab2d` 加入真实完成后设备断网、原 SSE 中断、恢复快照和跨传输同一完成核对，待真机 |
 | DH-HARK-OUTAGE-01 | M3-C | v10 真机确认设备断线、原 SSE 中断和设备网络恢复，恢复后 poll 失败。#65 的 `37b9322` 通过有界补查、会话归属、新回复保留及旧管理页未读刷新回归。真实 poll 与重连仍待验。[定向回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47179805826/job/144515592578) |
-| DH-APPROVAL-01 | M4 | #56 错误、错会话及矛盾回执校验已合入。#66 汇总硬拒绝和作用域、认证审计、本机待核对队列及按任务和工具持久扣减的审批预算。预算、旧管理页通知审批及额度与失败审批通过定向验证，任务授权裁决和真实审批仍待完成。[定向补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47164916642/job/144462241513) |
+| DH-APPROVAL-01 | M4 | #56、#66 已合入。保留手动决定、危险请求拦截、回执约束、审计和预算。本版本延期按任务自动续批和自动提交硬拒绝。真实审批仍待授权样本。[定向补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47164916642/job/144462241513) |
 | DH-HARK-APPROVAL-01 | M4 | 人工在官方 WebView 操作获授权样本，取证会话与回执 |
 | DH-NOTIFY-01 | M4 | 人工配合系统权限、锁屏及前后台，核对恢复与去重 |
 | DH-FP-STREAM-01 | M3 | 授权限频探针、每题隔离及完成回复，区分实时流与补采，保留 #46 |
@@ -85,7 +85,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-OVERVIEW／有效 | src/main.ts、task_monitor.rs | T3 Dashboard.swift / 6ce5b0e、113d87d | NativeManager 总览、搜索、会话和 Compose | testNativeNavigationAndSettings、testNativeAccountRefreshProgressQuotaAndUnread | 刷新短回执无构建 SHA。#42 分项验进度、跨服务搜索返回、导航、空态、浅深色 |
 | DH-SESSIONS／有效 | muse_sessions.rs、hark_sessions.rs、src/main.ts | T3 Dashboard、T5 MuseActivity.swift | ManagerSessionCache、ManagerSessions、NativeManager | 旧缓存迁移与补扫已有 XCTest。#73 冷缓存跨服务搜索与旧搜索刷新隔离通过定向 XCTest 和 XCUITest。[搜索回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47162691458/job/144454259455) | #41/#42 验旧缓存优先级及离线、跨服务归属；Hark 精确会话跳转需样本 |
 | DH-HARK-REST／有效 | hark_native.rs、hark_sessions.rs、hark_tauri.rs | T2–T10 通用外壳，无等价 Hark 主协议链 | HarkAccountReader.response/recover、HarkReplyTracker | testHarkReadResponseValidation、testHarkRecoveryKeepsNewerReplyAndVerifiesConversation | #42 核对 REST/SSE/poll 一次更新、401/403、掉线、顺序及卡片与网页比对 |
-| DH-APPROVAL／有效，部分迁移 | account_services.rs、muse-native/approvals.rs | T6 MuseApprovals.swift / 0a45435、5e3523e | MuseApprovals.swift、MuseAccountReader.decide、ManagerAccountFile.recordApproval、NativeApprovalView | #66 包含硬拒绝、签名审计、按账号恢复未决条目、任务和工具预算，预算及旧管理页定向回归已通过 | #43 验真实审批及服务端任务和工具字段。任务级授权待裁决。旧审计无独立账号归属标签，继续核验并拦截同审批重复提交，可在服务端原条目仍存在时显示本机状态 |
+| DH-APPROVAL／有效 | account_services.rs、muse-native/approvals.rs | T6 MuseApprovals.swift / 0a45435、5e3523e | MuseApprovals.swift、MuseAccountReader.decide、ManagerAccountFile.recordApproval、NativeApprovalView。#66 已合入 | 预算、持久审计、按账号恢复未决及旧管理页定向回归通过 | #43 验真实手动审批及服务端任务和工具字段。按任务自动续批和自动提交硬拒绝留待后续版本 |
 | DH-HARK-APPROVAL／网页有效 | Hark WebView、task_monitor.rs | 无已验原生审批链 | NativeManager 任务/账号入口、共享 AccountWebViewController | 界面可达为 E1；合成任务覆盖见 NativeManager 回归 | #43 用真实样本走网页，不具备证实的 Hark 原生决定 API |
 | DH-NOTIFY／有效，后台受限 | task_monitor.rs、muse_watch.rs、TaskWatcher/ApprovalNotifications | T5/T6 MuseActivity、MuseApprovals | NativeManager、ManagerSessions、共享 TaskWatcher 与 ApprovalNotifications | #60 固定源码通过按账号去重、原生导航及旧管理页通知审批。[通知回归](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47161173270/job/144448743215) | 旧 d32511e 后台 475 秒空窗，实时观察失败。#42/#43 验权限、一次性决定、锁屏、低电量及回前台去重 |
 | DH-FP-STREAM／有效，Muse 核心已合入 | muse_native.rs + muse-native/gateway.rs 实时订阅和历史补采 | T9 MuseFingerprint.swift / 213e6ba | `191dfef` 的 Muse 每题建独立会话，核验实时终态并在需要时只读补采历史。Hark 保留独立证明门禁 | #59 包含实时及历史回放、Swift 回归、正式 arm64 编译及 Rust 对照 | #43/#46 仍需真实 Muse 完整样本及各自来源证明。#49 仍需合法 Hark 隔离证明和真实完整回复 |
@@ -95,7 +95,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-UPGRADE／已调整且有效 | 原账号文件、Keychain、WebKit 数据槽、台账 | 独立 Bundle ID，无原容器 | App.accountFile、ManagerSnapshot、ManagerAccountFile、ManagerSessionCache、共享 DataStoreRegistry | 合成旧缓存和同 UUID 隔离存储；正式 IPA 校验见审计报告 | #41 用原身份覆盖，冷启动/重启/离线逐项核对；未提供 0.2.1 真机回执 |
 | DH-ROOM／已取消，清理有效 | de509c8、c70c8ba；retired_data.rs、send_ledger.rs | 无产品入口 | Swift UI 已移除；发布基线仍解码保留旧 ROOM_MESSAGE 且无旧清理入口 | Tauri cleanup_is_idempotent_and_preserves_account_data；Swift 发布基线缺相应回归 | 纳入 DH-SEND-LEDGER 的整改；仅清理房间专属本机资料，普通账号/缓存/备份/未决发送保持完整 |
 | DH-ARTIFACTS／分步评估 | muse_sessions.rs、hark_native.rs、src/main.ts | 无已验完整索引 | NativeManager 中 Muse 会话产物与 NativeHarkReplies；独有预览分支另见报告 | testMuseHistoryAndArtifactsRequireConversationOwnership、testHarkRecoveryKeepsNewerReplyAndVerifiesConversation | #42 对照有归属的会话入口；完整索引/常驻入口及空间/看板需独立证据 |
-| DH-TASK-CANCEL／需求保留 | v4 Phase 2，协议有 chat.cancel 能力标记/研究 | 原型有本机取消，远端产品入口待核 | 有本机取消及超时，未找到对应正式远端取消入口 | 本机取消不能充当服务端取消证据 | 先核实当前官方页是否可执行与回执能力，再根据 v4 安排远端取消切片 |
+| DH-TASK-CANCEL／需求保留 | v4 Phase 2，历史参考客户端有按会话发送的 Muse 停止请求 | 原型有本机取消 | 正式版仍缺可核验的远端停止流程和终态 | 有本机取消及超时证据 | Muse 专用会话需获取一次已授权的当前生成和手动停止证据；Hark 公开产品说明未确认等价能力 |
 | DH-VM-CVM／外部阻断 | muse_native.rs 探针，#14 | T0，正式方式前置结论 | MuseAccountReader 认证能力诊断及现有网页入口 | 静态区分身份与 VM 错误，未见可依赖的服务端 TTL/续租证据 | d32511e 只确认 VM 已分配；#42 有 CVM 实样才验，禁止接触 recovery key |
 | DH-PLATFORM／有效 | updater.rs、UIKit、官网 WebView | T1–T3 独立 UI | ManagerPlatform、NativeManager、共享 UIKit/WebKit | 原生与原管理页均有 CI，正式清单与 IPA 摘要独立复核 | #42 核对应用内更新、登录弹窗、视频、键盘、缓存回收及系统无障碍 |
 | DH-FUTURE／未决 | v4 Phase 5 | 无正式阶段 | 现有只读预览分支 c4643c2；Share Extension、Shortcuts 等未排期 | 预览分支 11 月 30 日多次 CI 失败／取消 | 在现有分支定位 CI 后再评估可用性，具体上线范围待裁决 |
