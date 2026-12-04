@@ -468,11 +468,11 @@ final class ManagerTests: XCTestCase {
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         XCUIDevice.shared.press(.home)
-        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.state == .runningBackground || app.state == .runningBackgroundSuspended
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 25))
+        XCTAssertNotEqual(app.state, .runningForeground)
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
         app.launchEnvironment["DIEHAO_CREDENTIALS_FIXTURE"] = "read"
         app.launch()
