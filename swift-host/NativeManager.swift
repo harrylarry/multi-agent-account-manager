@@ -645,6 +645,7 @@ struct NativeManagerView: View {
     @State private var conflictChoice: (String, String)?
     @State private var groupToDelete: String?
     @State private var latestRelease: ManagerPlatform.Update?
+    @State private var museStopThread: NativeManager.Thread?
     @State private var artifactThread: String?
     @State private var artifactNames: [String] = []
     @State private var artifactUnscoped = 0
@@ -733,6 +734,18 @@ struct NativeManagerView: View {
                     try manager.reload()
                 }
             }
+        }
+        .alert("在 Muse 停止生成", isPresented: Binding(
+            get: { museStopThread != nil }, set: { if !$0 { museStopThread = nil } }
+        ), presenting: museStopThread) { thread in
+            Button("打开该会话") {
+                manager.perform {
+                    try await manager.sessions.openThread(provider: "muse", uuid: thread.account.id, id: thread.threadID)
+                }
+            }
+            Button("返回", role: .cancel) {}
+        } message: { thread in
+            Text("账号：\(thread.account.alias)\n会话：\(thread.title)\n生成中可点 Muse 输入区的「停止」。请在该会话核对最终显示的回复。")
         }
     }
 
@@ -1085,6 +1098,11 @@ struct NativeManagerView: View {
                     }
                 }
                 if thread.account.authenticated {
+                    if thread.account.provider == "muse", UUID(uuidString: thread.threadID) != nil {
+                        Button("在 Muse 停止生成") { museStopThread = thread }
+                            .buttonStyle(.bordered)
+                            .disabled(manager.busy)
+                    }
                     Button(artifactThread == thread.id ? "收起产物" : "产物") {
                         if artifactThread == thread.id {
                             artifactThread = nil

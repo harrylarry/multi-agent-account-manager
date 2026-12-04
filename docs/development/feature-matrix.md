@@ -95,7 +95,7 @@ E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试�
 | DH-UPGRADE／已调整且有效 | 原账号文件、Keychain、WebKit 数据槽、台账 | 独立 Bundle ID，无原容器 | App.accountFile、ManagerSnapshot、ManagerAccountFile、ManagerSessionCache、共享 DataStoreRegistry | 合成旧缓存和同 UUID 隔离存储；正式 IPA 校验见审计报告 | #41 用原身份覆盖，冷启动/重启/离线逐项核对；未提供 0.2.1 真机回执 |
 | DH-ROOM／已取消，清理有效 | de509c8、c70c8ba；retired_data.rs、send_ledger.rs | 无产品入口 | Swift UI 已移除；发布基线仍解码保留旧 ROOM_MESSAGE 且无旧清理入口 | Tauri cleanup_is_idempotent_and_preserves_account_data；Swift 发布基线缺相应回归 | 纳入 DH-SEND-LEDGER 的整改；仅清理房间专属本机资料，普通账号/缓存/备份/未决发送保持完整 |
 | DH-ARTIFACTS／分步评估 | muse_sessions.rs、hark_native.rs、src/main.ts | 无已验完整索引 | NativeManager 中 Muse 会话产物与 NativeHarkReplies；独有预览分支另见报告 | testMuseHistoryAndArtifactsRequireConversationOwnership、testHarkRecoveryKeepsNewerReplyAndVerifiesConversation | #42 对照有归属的会话入口；完整索引/常驻入口及空间/看板需独立证据 |
-| DH-TASK-CANCEL／需求保留 | v4 Phase 2，历史参考客户端有按会话发送的 Muse 停止请求 | 原型有本机取消 | 正式版仍缺可核验的远端停止流程和终态 | 有本机取消及超时证据 | Muse 专用会话需获取一次已授权的当前生成和手动停止证据；Hark 公开产品说明未确认等价能力 |
+| DH-TASK-CANCEL／部分实现 | v4 Phase 2，历史参考客户端有按会话发送的 Muse 停止请求 | 原型有本机取消 | 已登录 Muse 账号的最近会话及搜索结果提供「在 Muse 停止生成」，打开所选账号的官方会话，由用户点击网页停止控件 | 官方网页受控会话在流式生成中停止，刷新后仍保留截断回复；正式 App 入口单独验证 | Muse 服务端取消回执及终态仍为 UNVERIFIED；Hark 公开产品说明未确认等价能力 |
 | DH-VM-CVM／外部阻断 | muse_native.rs 探针，#14 | T0，正式方式前置结论 | MuseAccountReader 认证能力诊断及现有网页入口 | 静态区分身份与 VM 错误，未见可依赖的服务端 TTL/续租证据 | d32511e 只确认 VM 已分配；#42 有 CVM 实样才验，禁止接触 recovery key |
 | DH-PLATFORM／有效 | updater.rs、UIKit、官网 WebView | T1–T3 独立 UI | ManagerPlatform、NativeManager、共享 UIKit/WebKit | 原生与原管理页均有 CI，正式清单与 IPA 摘要独立复核 | #42 核对应用内更新、登录弹窗、视频、键盘、缓存回收及系统无障碍 |
 | DH-FUTURE／未决 | v4 Phase 5 | 无正式阶段 | 现有只读预览分支 c4643c2；Share Extension、Shortcuts 等未排期 | 预览分支 11 月 30 日多次 CI 失败／取消 | 在现有分支定位 CI 后再评估可用性，具体上线范围待裁决 |

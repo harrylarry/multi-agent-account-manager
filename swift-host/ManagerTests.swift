@@ -653,6 +653,43 @@ final class ManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testMuseStopOpensOnlyTheSelectedOfficialThread() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DIEHAO_SESSION_FIXTURE"] = UUID().uuidString
+        app.launchEnvironment["DIEHAO_HISTORY_FIXTURE"] = "online"
+        app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["manager.open.Muse A"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["全局搜索"].tap()
+        let query = app.textFields["全局搜索"]
+        XCTAssertTrue(query.waitForExistence(timeout: 10))
+        query.tap()
+        query.typeText("a")
+        let hark = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Hark 缓存会话")).firstMatch
+        XCTAssertTrue(hark.waitForExistence(timeout: 15), app.debugDescription)
+        let stopEntries = app.buttons.matching(identifier: "在 Muse 停止生成")
+        let stop = stopEntries.firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(stopEntries.count, 1)
+        if !stop.isHittable { app.swipeUp() }
+        stop.tap()
+        let alert = app.alerts["在 Muse 停止生成"]
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Muse 缓存会话")).firstMatch.exists)
+        let destination = app.staticTexts["session.fixture.destination"]
+        XCTAssertFalse(destination.exists)
+        alert.buttons["返回"].tap()
+        XCTAssertFalse(destination.exists)
+
+        stop.tap()
+        alert.buttons["打开该会话"].tap()
+        XCTAssertTrue(destination.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(destination.label, "/thread/9473b732-2493-40c2-b2de-6e45a1813116")
+        assertFixtureState("已保留本账号登录态", in: app)
+    }
+
+    @MainActor
     func testNativeComposerUsesReceiptAndReadOnlyReconciliation() {
         continueAfterFailure = false
         let app = XCUIApplication()
