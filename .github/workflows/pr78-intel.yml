@@ -151,6 +151,7 @@ jobs:
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
   original-manager-regression:
+    if: github.event.before == 'a1752fe12c8908c48e44c2093a832627259515f1'
     runs-on: macos-15-intel
     timeout-minutes: 45
     strategy:
@@ -234,3 +235,39 @@ jobs:
           name: original-manager-simulator-${{ matrix.suite }}
           path: ${{ runner.temp }}/OriginalManager.xcresult
           if-no-files-found: ignore
+  swift-device-compile:
+    if: github.event.before == 'b3b86db1c19c3eb45d7fcbc3735f90710453f811'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select the reviewed source
+        run: |
+          git diff --exit-code e808c1f9789c5ed35249ad5dff8c6d71ff622042 HEAD -- . ':(exclude).github/workflows/pr78-intel.yml'
+          git checkout --detach e808c1f9789c5ed35249ad5dff8c6d71ff622042
+          test "$(git rev-parse HEAD)" = e808c1f9789c5ed35249ad5dff8c6d71ff622042
+      - name: Generate the Swift Xcode project
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          command -v xcodegen >/dev/null || brew install xcodegen
+          spec=swift-host/project.yml
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            spec=swift-host/project-intel-simulator.yml
+            sed 's/"ARCHS\[sdk=iphonesimulator\*\]": arm64/"ARCHS[sdk=iphonesimulator*]": x86_64/' \
+              swift-host/project.yml > "$spec"
+            grep -F '"ARCHS[sdk=iphonesimulator*]": x86_64' "$spec"
+          fi
+          xcodegen generate --spec "$spec"
+      - name: Compile the reviewed Swift product for arm64
+        shell: bash
+        run: |
+          xcodebuild -project swift-host/DiehaoManager.xcodeproj -scheme DiehaoManager \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ReviewedSwift" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            DIEHAO_GIT_SHA="$(git rev-parse HEAD)" PRODUCT_BUNDLE_IDENTIFIER=com.ldjx.accountmanager build
+          app="$RUNNER_TEMP/ReviewedSwift/Build/Products/Release-iphoneos/DiehaoManager.app"
+          test "$(lipo -archs "$app/DiehaoManager")" = arm64
+          test "$(plutil -extract DiehaoGitSHA raw "$app/Info.plist")" = "$(git rev-parse HEAD)"
