@@ -270,8 +270,19 @@ final class ManagerTests: XCTestCase {
         assertFixtureState("已保留本账号登录态", in: app)
         returnToManager(app)
         let web = app.webViews.firstMatch
-        web.buttons["Muse A详情"].tap()
-        web.buttons["账号额度"].tap()
+        func openQuota(_ alias: String) {
+            let detail = web.buttons["\(alias)详情"]
+            let quota = web.buttons["账号额度"]
+            XCTAssertTrue(detail.waitForExistence(timeout: 12), app.debugDescription)
+            detail.tap()
+            // The legacy page can ignore navigation while applying an account update.
+            if !quota.waitForExistence(timeout: 4), detail.isHittable {
+                detail.tap()
+            }
+            XCTAssertTrue(quota.waitForExistence(timeout: 12), app.debugDescription)
+            quota.tap()
+        }
+        openQuota("Muse A")
         let refresh = web.buttons["刷新额度"]
         refresh.tap()
         XCTAssertTrue(web.staticTexts["额度已更新。"].waitForExistence(timeout: 12), app.debugDescription)
@@ -313,8 +324,7 @@ final class ManagerTests: XCTestCase {
         top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 200)))
         let updated = web.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "额度 1/1")).firstMatch
         XCTAssertTrue(updated.waitForExistence(timeout: 12), app.debugDescription)
-        web.buttons["Hark A详情"].tap()
-        web.buttons["账号额度"].tap()
+        openQuota("Hark A")
         XCTAssertTrue(web.staticTexts["网页"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(web.staticTexts["已同步"].exists)
     }
