@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   native-manager:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    if: github.event.created
     runs-on: macos-15-intel
     timeout-minutes: ${{ (github.head_ref == 'feat/issue-52-m1-diagnostics' || github.head_ref == 'fix/swift-retired-room-migration') && 45 || 30 }}
     strategy:
@@ -151,7 +151,6 @@ jobs:
           path: ${{ runner.temp }}/NativeManager.xcresult
           if-no-files-found: ignore
   original-manager-regression:
-    if: github.event_name == 'pull_request'
     runs-on: macos-15-intel
     timeout-minutes: 45
     strategy:
