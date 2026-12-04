@@ -1,5 +1,7 @@
 # 功能迁移与验收矩阵
 
+> 本矩阵已冻结为 2026-12-04 周期档案。已测基线、实测故障及保留的安全门禁见[周期归档](archive/cycle-closeout.md)。
+
 审计基线为 Swift 0.2.1 (2) / 6fef305。路径以下均相对仓库，原 Tauri 栏以 d0a19ec 为参照，T1–T10 路径以各自 PR 头为准。T2–T10 共同位于原型分支的 native-ios/Diehao/，旧 Rust 渠道在 src-tauri/src/ 与 src-tauri/muse-native/src/，正式 Swift 在 swift-host/。同名文件按表头解析。
 
 E1 表示源码或文档证据。E2 是指定提交的自动化，单列测试名或运行。正式包各项设备状态均为 UNVERIFIED，受外部条件阻断的路径用 BLOCKED 描述。历史回执仅对应原包。

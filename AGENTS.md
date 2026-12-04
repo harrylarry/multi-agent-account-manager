@@ -1,23 +1,19 @@
 # AGENTS.md — 叠号项目开发约定
 
-> 本文件约束仓库开发。接续工作先读[有效产品规格](docs/development/product-spec.md)、[当前进度](docs/development/current-progress.md)、[技术架构](docs/development/architecture.md)及[迁移矩阵](docs/development/feature-matrix.md)。
-> [历史档案](docs/development/archive/index.md)保留 v4、v2.1/v2.2、已确认决策、Tauri Spike 和独立 Swift 证据。实质需求冲突提交用户裁决，其他独立切片继续。
-> 同容器 Swift 已通过 [PR #39](https://github.com/harrylarry/multi-agent-account-manager/pull/39) 合入。真机使用[当前指南](docs/acceptance/swift-iphone-current.md)并回填 Issue #41–#43。新功能编号使用 DH- 前缀，历史 Spike 局部编号写为 SP-，GitHub 引用保留 Issue # 或 PR #。
+> 以[产品基线与周期归档](docs/development/archive/cycle-closeout.md)核对已测 IPA、主线和现有产品限制。涉及当前需求时读取[产品规格](docs/development/product-spec.md)和[技术架构](docs/development/architecture.md)。功能矩阵、#52、历史计划和验收档案可供追溯。
 
-## 一、优先一个 Agent 连续开发
+## 一、用户驱动的单任务迭代
 
-- 尽量由同一个 Agent 连续推进整个项目或阶段，包括核查需求、设计、编码、测试、自检、更新 PR 和收尾。**不按 Agent 名字预设规划、开发、审核、集成等固定分工**。
-- 当前接手的 Agent 对当前任务完整负责。即使 Issue、PR 或代码由另一个 Agent 创建，也应在授权范围内继续，不得以“不是我的任务”“我只负责审核”为由推诿。
-- 同一时刻只推进一个主开发任务；已有 Issue/PR 必须优先沿用，不得因更换 Agent 新开重复任务或平行实现。
-- 改变用户已决定的产品功能、降低安全限制或越过审批，必须先取得用户明确同意。
-- 当前优先交付[有效产品规格](docs/development/product-spec.md)中已确认的必需功能。先收口已有 PR，再补正式 Swift 的必要实现、关键缺陷、集成和验收缺口。复用 [#52 验收与诊断体系](https://github.com/harrylarry/multi-agent-account-manager/issues/52)，按功能 ID 和实际构建在相关 Issue 保留证据。非关键工程改进留待后续版本。
-- 四项待产品裁决在影响当前交付时集中确认。保留已有有效检查，基于实际差异安排必要回归；Apple Runner 排队或缺少真机条件时继续已有且独立的工作。签名、授权及不可替代的真机操作集中安排，保留各自的证据和安全门禁。
+- 由用户提出一个明确的功能需求、使用问题或优化建议后启动迭代。当前任务由同一负责人完成需求确认、定位、实现、自检、合并准备及交付。
+- 原则上一项任务对应一个 Issue 和一个 PR。沿用仍适用的现有记录，工作范围限于该任务。历史遗留项只有在用户明确提出后才进入实施范围。
+- 以实际产品改善、对应 SHA 的可测试 IPA 和定向验收为交付。测试、诊断及文档服务于当前改动，复用已经有效的证据。
+- 涉及产品取舍、真实写入或资料安全时集中提出所需授权。完成当前任务后等待用户提出下一项需求。
 
 ## 二、GitHub 是可接续的项目记录
 
 - **版本化需求与 ADR**：长期产品约束、重要技术取舍与决策变更。
 - **GitHub Issue**：单个任务的范围、验收项、依赖、状态、阻断、下一动作。
-- **PR、commit、SHA**：实际代码、修改原因和差异；**GitHub Actions**：与 SHA 关联的测试结果；**Release/tag**：真正发布的交付。
+- PR、commit 和 SHA 记录实际差异，Actions 保存关联的验证结果。测试基线标签固定已测工件的源码，正式发布由独立 Release 记录。
 - [当前进度](docs/development/current-progress.md)保存阶段接续快照和证据链接。候选包、主要阻断或下一步变化时更新快照，逐项结果记录在关联 Issue 或 PR。
 - `.muse-graph/`、邮件、聊天可以作为辅助线索，但不得成为唯一来源，也不得与 Issue/PR 的事实冲突。图谱更新不再是每个任务的必需交接环节；需要时按其协议同步，且必须引用 Issue/PR/SHA。
 - 每次接续先读 Issue、关联 PR、最近提交与 Checks，再核对仓库代码；有分支/PR 就在原上下文继续。
@@ -49,11 +45,11 @@
 - 不得向公开仓库、Issue、PR、Actions 日志或构建产物泄漏 Cookie、token、代理密码及真实账号隐私；不要随意 force-push 已公开提交。
 - 保留 iPhone App、Muse 与 Hark、WebView 会话及本机多账号隔离、切换、代理和额度同步。协作房间已取消。现行 iPhone 正式路线为同容器 Swift，逐版本设备结果独立记录。
 - `main` 的版本号、Bundle ID（`com.ldjx.accountmanager`）、签名与发布流程不随开发分支改动；Spike 版独立的 bundle id 只在 Spike 分支使用。
-- 新增或修改业务功能时随改动补齐适用的诊断事件、验收用例与回归测试。诊断采用允许列表和关联 ID。由用户主动导出并私下交接设备报告，按实际构建回填。[M1 诊断操作与格式](docs/acceptance/diagnostics-m1.md)
+- 仅为当前改动补充必要的诊断、验收和回归。诊断采用允许列表和关联 ID。由用户主动导出并私下交接设备报告，按实际构建回填到当前 Issue。[诊断操作与格式](docs/acceptance/diagnostics-m1.md)
 
 ## 六、每次开始的动作
 
-1. `git fetch`，确认 `main`、当前 Issue、关联 PR、最近 Checks 与工作树状态。
-2. 读 Issue 的验收清单与最近一条进度评论；有分支/PR 就在原上下文续做。
-3. 只推进一个主任务。正式功能 PR 合入、正式发布、删除历史成果和改写公开历史须取得明确授权。按 `核对 → 实现 → 测试 → 更新 Issue/PR → 必要真机验收 → 合入 → 下一项` 闭环。
-4. 阻塞时记录原因、证据和可行方案，继续处理不受阻的部分，不擅自简化目标。
+1. 同步 main，核对当前 Issue、关联 PR、检查与工作树状态。
+2. 核对本任务的范围和验收要求，在对应分支或 PR 内实施。
+3. 按「核对、实现、必要测试、合并授权、IPA 交付与定向验收」完成当前任务。正式发布、日用 App 覆盖、真实服务写入、删除历史成果和改写公开历史各自需要明确授权。
+4. 阻塞时记录原因、证据和可行方案，先完成当前任务内的独立部分。

@@ -1,5 +1,7 @@
 # 当前开发进度
 
+> 2026-12-04 周期已收尾。当前产品基线与用户实测反馈见[周期归档](archive/cycle-closeout.md)。下文为历史进度快照，后续迭代由用户逐项提出。
+
 ## 交付收口
 
 - **Muse 停止范围已确认**。本版采用账号隔离 WebView 打开所选 Muse 官方会话，由用户停止生成。受控网页复验观察到回复截断且刷新后保留。Muse 原生服务端取消仍为 UNVERIFIED，留待后续开发；第三次受控测试仅在具备新的同一生成取证能力时执行。Hark 暂不加入未证实的停止能力。[产品决策与取证](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7398583346) · [Swift 入口 #78](https://github.com/harrylarry/multi-agent-account-manager/pull/78)
