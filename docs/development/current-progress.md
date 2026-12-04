@@ -2,7 +2,7 @@
 
 ## 交付收口
 
-- **仍有实现缺口**。Muse 历史参考实现对指定会话发出停止生成请求，现有证据缺少可以验证当前服务终态的回执。只允许在选定非主力账号的专用会话进行一次无风险文本生成、一次手动停止和只读终态核对。Hark 当前公开资料未确认等价入口或接口。[Muse 官方浏览器任务说明](https://www.meta.com/help/superintelligence/2124746764949121/) · [Hark 官方产品说明](https://hark.com/using-hark)
+- **Muse 停止范围已确认**。本版采用账号隔离 WebView 打开所选 Muse 官方会话，由用户停止生成。受控网页复验观察到回复截断且刷新后保留。Muse 原生服务端取消仍为 UNVERIFIED，留待后续开发；第三次受控测试仅在具备新的同一生成取证能力时执行。Hark 暂不加入未证实的停止能力。[产品决策与取证](https://github.com/harrylarry/multi-agent-account-manager/issues/52#issuecomment-7398583346) · [Swift 入口 #78](https://github.com/harrylarry/multi-agent-account-manager/pull/78)
 - **已合入，待现实样本**。Muse #66 的手动审批保留危险请求拦截、回执核验、持久审计、按账号恢复待核对队列和使用服务端确认标识的预算。本版本延期按任务自动续批及自动提交硬拒绝。Hark #65 已通过回复归属、时区、重启证明、断线恢复及旧管理页未读回归。真实审批、Hark 恢复、实时完成和授权发送各自待验。[审批补验](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47164916642/job/144462241513) · [Hark 证据](https://github.com/harrylarry/multi-agent-account-manager/actions/runs/47179805826/job/144515592578)
 - **仍需外部证据**。正式签名与原容器覆盖、真实发送及完整回复、实时指纹、真实订阅刷新、通知投递、备份实机恢复、代理 DNS 与故障阻断分别验收。代理 DNS 和 fail-closed 保持 `UNVERIFIED`。
 - **下一次集中真机入口**。沿用已经交付的双代隔离迁移 IPA，先替换工件中旧版 Python 签名校验脚本。使用修正版在本机核对两代测试签名及与日用 App 的访问组隔离。预检通过后，用合成资料做备份读回、覆盖、冷启动和回退演练。日用 App 保留原安装。正式包的同容器测试需可恢复的正式身份测试容器及独立签名匹配；真实写入仅在明确授权的非主力账号、场景和次数内执行。回传一份批次报告和脱敏签名结果即可。[双代交接与回退](https://github.com/harrylarry/multi-agent-account-manager/blob/a94b837/docs/acceptance/isolated-migration-batch.md) · [签名脚本修正版](https://github.com/harrylarry/multi-agent-account-manager/blob/74f3a7b/scripts/compare-apple-app-identity.py) · [工件差异证据](https://github.com/harrylarry/multi-agent-account-manager/issues/41#issuecomment-7385341523)

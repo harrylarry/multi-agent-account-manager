@@ -476,7 +476,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     signIn.accessibilityIdentifier = "session.fixture.login"
     signIn.isEnabled = false
     let controls = UIStackView(arrangedSubviews: [label, signIn])
-    if ProcessInfo.processInfo.environment["DIEHAO_SEND_FIXTURE"] == "1" {
+    let fixtureEnvironment = ProcessInfo.processInfo.environment
+    if fixtureEnvironment["DIEHAO_SEND_FIXTURE"] == "1" || fixtureEnvironment["DIEHAO_SEARCH_FIXTURE"] == "1" {
       let destination = UILabel()
       destination.text = entry.path
       destination.accessibilityIdentifier = "session.fixture.destination"

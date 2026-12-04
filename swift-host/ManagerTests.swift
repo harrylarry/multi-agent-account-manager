@@ -661,7 +661,13 @@ final class ManagerTests: XCTestCase {
         app.launchEnvironment["DIEHAO_SEARCH_FIXTURE"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.buttons["manager.open.Muse A"].waitForExistence(timeout: 30), app.debugDescription)
+        let muse = app.buttons["manager.open.Muse A"]
+        XCTAssertTrue(muse.waitForExistence(timeout: 30), app.debugDescription)
+        muse.tap()
+        assertFixtureState("当前账号未登录", in: app)
+        signIn(in: app)
+        assertFixtureState("已保留本账号登录态", in: app)
+        returnToManager(app)
         app.buttons["全局搜索"].tap()
         let query = app.textFields["全局搜索"]
         XCTAssertTrue(query.waitForExistence(timeout: 10))
@@ -676,7 +682,10 @@ final class ManagerTests: XCTestCase {
         if !stop.isHittable { app.swipeUp() }
         stop.tap()
         let alert = app.alerts["在 Muse 停止生成"]
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Muse 缓存会话")).firstMatch.exists)
+        let context = alert.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "Muse A", "Muse 缓存会话"
+        )).firstMatch
+        XCTAssertTrue(context.exists)
         let destination = app.staticTexts["session.fixture.destination"]
         XCTAssertFalse(destination.exists)
         alert.buttons["返回"].tap()
