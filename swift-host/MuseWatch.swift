@@ -51,6 +51,7 @@ enum MuseFingerprintReplyEvidence {
             let explicitParent = parents.contains(where: { ($0 as? String) == requestID })
             let bound = identifiers.contains { value in started.map { (value as? String) == $0 } ?? false }
             guard explicitParent || bound || (sawRequest && event == "delta.message_start") else { continue }
+            if event == "delta.text_append", !bound { continue }
             guard parents.allSatisfy({ ($0 as? String) == requestID }),
                   scopes.allSatisfy({ ($0 as? String) == conversation }),
                   let id = identifiers.first as? String, !id.isEmpty, id != requestID, id.utf8.count <= 256,
@@ -64,7 +65,7 @@ enum MuseFingerprintReplyEvidence {
                 continue
             }
             if event == "delta.text_append" {
-                guard bound, reply == nil,
+                guard reply == nil,
                       let chunk = payload["text"] as? String ?? payload["delta"] as? String else { return nil }
                 if let raw = payload["stream_seq"] ?? row["stream_seq"] {
                     guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
